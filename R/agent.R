@@ -1393,6 +1393,15 @@ Agent <- R6::R6Class(
       private$.chat$get_system_prompt()
     },
 
+    #' @description Get the summary that compaction added to the system
+    #' prompt.
+    #' @return The summary text, or `NULL` if the conversation has not been
+    #'   compacted, or its summary was dropped by
+    #'   `$set_system_prompt(keep_summary = FALSE)` or `$set_turns()`.
+    compaction_summary = function() {
+      private$.conversation_state$summary()
+    },
+
     #' @description Replace the system prompt, as ellmer's
     #' `$set_system_prompt()` does.
     #'
@@ -1789,8 +1798,7 @@ Agent <- R6::R6Class(
     save_session = function(path) {
       tryCatch(
         {
-          session <- private$build_session_payload()
-          saveRDS(session, path)
+          saveRDS(self$snapshot_session(), path)
           cli_alert_success("Session saved to {.path {path}}")
           invisible(path)
         },
@@ -1823,13 +1831,7 @@ Agent <- R6::R6Class(
     #' by [subagent_chat_activity()] come back with the conversation they were
     #' saved with; those shown for the previous conversation are dropped.
     load_session = function(path) {
-      check_conversation_lease(self, NULL)
-      if (isTRUE(private$run_active)) {
-        cli::cli_abort(
-          "Cannot load session state while this agent has an active run",
-          class = c("deputy_run_active", "deputy_error")
-        )
-      }
+      private$check_session_restorable()
       # Validate file exists
       if (!file.exists(path)) {
         abort_session_load(
@@ -1858,6 +1860,42 @@ Agent <- R6::R6Class(
         source = path
       )
       cli_alert_success("Session loaded from {.path {path}}")
+      invisible(self)
+    },
+
+    #' @description
+    #' Take a copy of the conversation in memory, without writing a file.
+    #' `$restore_session()` puts it back, in this agent or another one.
+    #'
+    #' A host that answers several conversations with one agent can keep one
+    #' snapshot per conversation and restore the right one before each run.
+    #' `$save_session()` writes the same value to an `.rds` file.
+    #'
+    #' @return A named list. It holds what `$save_session()` writes: the
+    #'   conversation (including turns removed by compaction), the system
+    #'   prompt and any compaction summary, copies of large tool results, the
+    #'   run context, file checkpoint state (when enabled) and some metadata.
+    #'   Treat it as opaque: pass it to `$restore_session()` as it is.
+    snapshot_session = function() {
+      private$build_session_payload()
+    },
+
+    #' @description
+    #' Restore a conversation taken with `$snapshot_session()`, without
+    #' reading a file. It is checked and restored as `$load_session()` checks
+    #' and restores a file, and it errors in the same cases, including while a
+    #' run is active. Nothing changes if the snapshot is rejected.
+    #'
+    #' Tools, permissions, hooks and the working directory come from the agent
+    #' you restore into, not from the snapshot. Unlike `$load_session()`, this
+    #' prints no message.
+    #'
+    #' @param snapshot A value returned by `$snapshot_session()`, or read from
+    #'   a file written by `$save_session()`.
+    #' @return The agent, invisibly.
+    restore_session = function(snapshot) {
+      private$check_session_restorable()
+      private$restore_session_payload(snapshot)
       invisible(self)
     },
 

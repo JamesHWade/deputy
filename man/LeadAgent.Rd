@@ -49,6 +49,7 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="checkpoint"><a href='../../deputy/html/Agent.html#method-Agent-checkpoint'><code>Agent$checkpoint()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="clear_tool_results"><a href='../../deputy/html/Agent.html#method-Agent-clear_tool_results'><code>Agent$clear_tool_results()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="compact"><a href='../../deputy/html/Agent.html#method-Agent-compact'><code>Agent$compact()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="compaction_summary"><a href='../../deputy/html/Agent.html#method-Agent-compaction_summary'><code>Agent$compaction_summary()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="continue_agent"><a href='../../deputy/html/Agent.html#method-Agent-continue_agent'><code>Agent$continue_agent()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="continue_agent_async"><a href='../../deputy/html/Agent.html#method-Agent-continue_agent_async'><code>Agent$continue_agent_async()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="cost"><a href='../../deputy/html/Agent.html#method-Agent-cost'><code>Agent$cost()</code></a></span></li>
@@ -91,6 +92,7 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="release_agent"><a href='../../deputy/html/Agent.html#method-Agent-release_agent'><code>Agent$release_agent()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="release_agent_graph"><a href='../../deputy/html/Agent.html#method-Agent-release_agent_graph'><code>Agent$release_agent_graph()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="resolve_tool_result"><a href='../../deputy/html/Agent.html#method-Agent-resolve_tool_result'><code>Agent$resolve_tool_result()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="restore_session"><a href='../../deputy/html/Agent.html#method-Agent-restore_session'><code>Agent$restore_session()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="restore_tool_result"><a href='../../deputy/html/Agent.html#method-Agent-restore_tool_result'><code>Agent$restore_tool_result()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="resume_approval"><a href='../../deputy/html/Agent.html#method-Agent-resume_approval'><code>Agent$resume_approval()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="retain_agent"><a href='../../deputy/html/Agent.html#method-Agent-retain_agent'><code>Agent$retain_agent()</code></a></span></li>
@@ -108,6 +110,7 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="set_tools"><a href='../../deputy/html/Agent.html#method-Agent-set_tools'><code>Agent$set_tools()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="set_turns"><a href='../../deputy/html/Agent.html#method-Agent-set_turns'><code>Agent$set_turns()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="skills"><a href='../../deputy/html/Agent.html#method-Agent-skills'><code>Agent$skills()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="snapshot_session"><a href='../../deputy/html/Agent.html#method-Agent-snapshot_session'><code>Agent$snapshot_session()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="stream"><a href='../../deputy/html/Agent.html#method-Agent-stream'><code>Agent$stream()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="stream_async"><a href='../../deputy/html/Agent.html#method-Agent-stream_async'><code>Agent$stream_async()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="token_count"><a href='../../deputy/html/Agent.html#method-Agent-token_count'><code>Agent$token_count()</code></a></span></li>
