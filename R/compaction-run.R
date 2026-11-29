@@ -3,6 +3,34 @@
 governed_compaction <- function(agent, messages, mid_run = FALSE) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
+  policy <- private$.context_policy
+  if (
+    is.null(policy$max_tokens) ||
+      !length(private$.chat$get_turns())
+  ) {
+    return(promises::promise_resolve(NULL))
+  }
+  fast <- tryCatch(
+    {
+      if (!compaction_can_continue(agent)) {
+        return(promises::promise_resolve(NULL))
+      }
+      estimate <- private$context_estimate(messages)
+      estimated <- estimate$tokens
+      threshold <- compaction_threshold(policy, mid_run)
+      if (is.null(estimated) || estimated <= threshold) {
+        return(promises::promise_resolve(NULL))
+      }
+      list(estimate = estimate, estimated = estimated)
+    },
+    error = function(error) {
+      state$failure_phase <- "compaction"
+      promises::promise_reject(error)
+    }
+  )
+  if (promises::is.promising(fast)) {
+    return(fast)
+  }
   # The operation records artifacts here so cleanup runs however it settles.
   holder <- new.env(parent = emptyenv())
   holder$artifacts <- NULL
@@ -11,7 +39,8 @@ governed_compaction <- function(agent, messages, mid_run = FALSE) {
     private,
     messages,
     holder,
-    mid_run
+    mid_run,
+    estimate = fast$estimate
   )
   operation <- promises::finally(operation, function() {
     artifacts <- holder$artifacts
@@ -30,7 +59,8 @@ governed_compaction_async <- coro::async(function(
   private,
   messages,
   holder,
-  mid_run = FALSE
+  mid_run = FALSE,
+  estimate = NULL
 ) {
   policy <- private$.context_policy
   if (
@@ -40,7 +70,9 @@ governed_compaction_async <- coro::async(function(
   ) {
     return(NULL)
   }
-  estimate <- private$context_estimate(messages)
+  if (is.null(estimate)) {
+    estimate <- private$context_estimate(messages)
+  }
   estimated <- estimate$tokens
   # Between a tool call and its result only the in-run ceiling compacts.
   threshold <- compaction_threshold(policy, mid_run)

@@ -25,15 +25,43 @@ commons_example_skip <- function() {
   skip_if_not(capabilities("png"), "PNG graphics are unavailable")
 }
 
-# A running example: its local server, a workflow and cleanup.
+commons_shared_state <- new.env(parent = emptyenv())
+
+commons_shared_fixture <- function() {
+  if (is.null(commons_shared_state$fixture)) {
+    example <- commons_example_environment()
+    fixture <- example$commons_local_fixture(delay = 0.01, slow = 0.2)
+    withr::defer(
+      {
+        fixture$close()
+        commons_shared_state$fixture <- NULL
+      },
+      envir = testthat::teardown_env()
+    )
+    commons_shared_state$example <- example
+    commons_shared_state$fixture <- fixture
+  }
+  list(
+    example = commons_shared_state$example,
+    fixture = commons_shared_state$fixture
+  )
+}
+
+# A running example: its shared local server, a fresh workflow, and cleanup.
 commons_example_local <- function(
-  slow = 0.5,
+  slow = 0.2,
   on_result = function(event) NULL,
   .local_envir = parent.frame()
 ) {
-  example <- commons_example_environment()
-  fixture <- example$commons_local_fixture(delay = 0.01, slow = slow)
-  withr::defer(fixture$close(), envir = .local_envir)
+  if (identical(slow, 0.2)) {
+    shared <- commons_shared_fixture()
+    example <- shared$example
+    fixture <- shared$fixture
+  } else {
+    example <- commons_example_environment()
+    fixture <- example$commons_local_fixture(delay = 0.01, slow = slow)
+    withr::defer(fixture$close(), envir = .local_envir)
+  }
   workflow <- example$commons_example_workflow(fixture, on_result = on_result)
   withr::defer(
     example$commons_example_release(workflow),
@@ -89,6 +117,7 @@ test_that("concurrent Commons specialists, a grandchild and a failure share one 
   local <- commons_example_local()
   workflow <- local$workflow
   root <- workflow$root
+  requests_before <- length(local$fixture$requests())
   activity_enable(root, function() "demo-user", 0.02)
   warnings <- character()
   seen <- withCallingHandlers(
@@ -102,8 +131,14 @@ test_that("concurrent Commons specialists, a grandchild and a failure share one 
 
   # Both specialists were in flight together: each asked its model before
   # the other's last request, which a sequential run never does.
+  all_requests <- local$fixture$requests()
+  run_requests <- if (requests_before > 0L) {
+    all_requests[-seq_len(requests_before)]
+  } else {
+    all_requests
+  }
   roles <- vapply(
-    local$fixture$requests(),
+    run_requests,
     function(request) sub("^commons-", "", request$body$model),
     character(1)
   )
@@ -245,7 +280,7 @@ test_that("a second delegation to the same Commons specialist is numbered", {
 
 test_that("cancelling a slow Commons specialist stops only that work", {
   commons_example_skip()
-  local <- commons_example_local(slow = 0.5)
+  local <- commons_example_local(slow = 0.2)
   root <- local$workflow$root
   activity_enable(root, function() "demo-user", 0.02)
   stream <- root$stream_async(
@@ -291,9 +326,9 @@ test_that("a reopened conversation shows the same receipt links, cards, and reco
   skip_if_not_installed("bslib")
   skip_if_not_installed("commonmark")
   skip_if_not_installed("xml2")
-  example <- commons_example_environment()
-  fixture <- example$commons_local_fixture(delay = 0.01)
-  withr::defer(fixture$close())
+  shared <- commons_shared_fixture()
+  example <- shared$example
+  fixture <- shared$fixture
   effects <- example$commons_example_effects()
   store <- shinychat::FileConversationStore$new(withr::local_tempdir())
   options <- shinychat::history_options(
@@ -504,9 +539,9 @@ test_that("a failed delivery reaches each Commons specialist as a tool error", {
 
 test_that("Commons specialists outside the strict configuration are refused", {
   commons_example_skip()
-  example <- commons_example_environment()
-  fixture <- example$commons_local_fixture(delay = 0.01)
-  withr::defer(fixture$close())
+  shared <- commons_shared_fixture()
+  example <- shared$example
+  fixture <- shared$fixture
   data <- example$commons_example_data()
   layer <- example$commons_example_layer(
     data,

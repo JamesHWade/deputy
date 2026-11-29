@@ -268,33 +268,61 @@ empty_run_stream <- coro::async_generator(function() {
   if (FALSE) coro::yield("unreachable")
 })
 
-collect_governed_stream_async <- coro::async(function(stream, state) {
-  repeat {
-    chunk <- coro::await(stream())
-    if (coro::is_exhausted(chunk)) {
-      break
+collect_governed_stream_async <- function(stream, state) {
+  finish <- function() {
+    result <- state$result
+    if (is.null(result)) {
+      cli_abort("The governed run ended without an AgentResult")
+    }
+    result
+  }
+  step <- function() {
+    repeat {
+      next_chunk <- tryCatch(
+        stream(),
+        error = function(error) promises::promise_reject(error)
+      )
+      if (promises::is.promising(next_chunk)) {
+        return(promises::then(next_chunk, function(chunk) {
+          if (coro::is_exhausted(chunk)) {
+            return(finish())
+          }
+          step()
+        }))
+      }
+      if (coro::is_exhausted(next_chunk)) {
+        return(tryCatch(
+          promises::promise_resolve(finish()),
+          error = function(error) promises::promise_reject(error)
+        ))
+      }
     }
   }
-  result <- state$result
-  if (is.null(result)) {
-    cli_abort("The governed run ended without an AgentResult")
-  }
-  result
-})
+  step()
+}
 
-sync_stream_adapter <- coro::generator(function(agent, async_stream) {
-  repeat {
-    chunk <- agent$.__enclos_env__$private$resolve_promise(
-      async_stream()
-    )
-    if (coro::is_exhausted(chunk)) {
-      break
+sync_stream_adapter <- function(agent, async_stream) {
+  exhausted <- FALSE
+  private <- agent$.__enclos_env__$private
+  iter <- function(arg, close = FALSE) {
+    if (isTRUE(close)) {
+      exhausted <<- TRUE
+      return(coro::exhausted())
     }
-    coro::yield(chunk)
+    if (exhausted) {
+      return(coro::exhausted())
+    }
+    chunk <- private$resolve_promise(async_stream())
+    if (coro::is_exhausted(chunk)) {
+      exhausted <<- TRUE
+      return(coro::exhausted())
+    }
+    chunk
   }
-})
+  structure(iter, class = "coro_generator_instance")
+}
 
-event_stream_generator <- coro::generator(function(
+event_stream_generator <- function(
   agent,
   async_stream,
   state,
@@ -302,26 +330,37 @@ event_stream_generator <- coro::generator(function(
 ) {
   next_event <- 1L
   exhausted <- FALSE
-  repeat {
-    while (next_event <= length(state$events)) {
-      event <- state$events[[next_event]]
-      next_event <- next_event + 1L
-      if (
-        isTRUE(include_partial_messages) ||
-          !identical(event$type, "text")
-      ) {
-        coro::yield(event)
+  closed <- FALSE
+  private <- agent$.__enclos_env__$private
+  iter <- function(arg, close = FALSE) {
+    if (isTRUE(close)) {
+      closed <<- TRUE
+      return(coro::exhausted())
+    }
+    if (closed) {
+      return(coro::exhausted())
+    }
+    repeat {
+      while (next_event <= length(state$events)) {
+        event <- state$events[[next_event]]
+        next_event <<- next_event + 1L
+        if (
+          isTRUE(include_partial_messages) ||
+            !identical(event$type, "text")
+        ) {
+          return(event)
+        }
       }
+      if (isTRUE(exhausted)) {
+        closed <<- TRUE
+        return(coro::exhausted())
+      }
+      chunk <- private$resolve_promise(async_stream())
+      exhausted <<- coro::is_exhausted(chunk)
     }
-    if (isTRUE(exhausted)) {
-      break
-    }
-    chunk <- agent$.__enclos_env__$private$resolve_promise(
-      async_stream()
-    )
-    exhausted <- coro::is_exhausted(chunk)
   }
-})
+  structure(iter, class = "coro_generator_instance")
+}
 
 governed_stream_start_pass <- function(
   private,

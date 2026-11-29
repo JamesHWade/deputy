@@ -220,140 +220,154 @@ lead_parallel_delegate <- function(
     merge_usage_limits(usage_limits, lead$usage_limits)
   }
   context <- merge_run_context(lead$run_context, run_context)
-  coro::async(function() {
-    check_conversation_lease(lead, NULL)
-    check_no_active_run(private)
-    state <- private$new_run_state()
-    controller <- list(cancel = function(reason = "interrupted") {
-      for (id in names(private$active_subagents)) {
-        lead$interrupt_subagent(id, reason)
-      }
-    })
-    completed <- FALSE
-    admitted <- character()
-    on.exit(
-      {
-        if (!completed) {
-          state$reason <- "error"
-        }
-        for (id in admitted) {
-          lead_settle_delegation(
-            lead,
-            id,
-            stop_reason = private$stop_reason %||%
-              if (completed) "not_started" else "batch_error"
-          )
-          release_delegation_binding(lead, id)
-        }
-        private$finish_run(state)
-      },
-      add = TRUE
-    )
-    labels <- lapply(
-      selected$tasks,
-      delegation_task_label,
-      max_bytes = private$delegation_max_bytes
-    )
-    initialize_agent_run(lead, state, labels, limits, context, controller)
-    # No task is admitted until the batch's own start hooks have answered.
-    started <- run_start_hooks(lead, state, labels)
-    if (promises::is.promising(started)) {
-      coro::await(started)
-    }
-    count <- length(selected$tasks)
-    # Admit every selected task before preparing children. Failed preparation
-    # must retain the failing record and unstarted siblings without paid work.
-    batch <- parallel_admit_batch(lead, selected, state, context)
-    admitted <- batch$admitted
-    prepared <- batch$prepared
-    # A batch that was stopped at its start admits its tasks, so each has a
-    # record, and prepares none of them: no input is resolved and no
-    # Subagent is made.
-    if (!isTRUE(private$should_stop)) {
-      prepared <- parallel_prepare_batch(lead, private, prepared, limits)
-    }
-    outcomes <- rep(
-      list(list(
-        result = NULL,
-        error = NULL,
-        status = "not_started"
-      )),
-      count
-    )
-    names(outcomes) <- names(selected$tasks)
-    next_index <- 1L
-    while (next_index <= count && !isTRUE(private$should_stop)) {
-      limit <- usage_limit_status(
-        private$current_run_usage(),
-        limits,
-        require_followup = TRUE
-      )
-      if (!is.null(limit)) {
-        private$mark_usage_limit(limit)
-        break
-      }
-      remaining <- private$derive_subagent_usage_limits(
-        agent_definition("batch", "Batch allocation", "Respond once.")
-      )
-      wave_size <- min(
-        selected$max_active,
-        count - next_index + 1L,
-        remaining$max_requests %||% Inf
-      )
-      indices <- seq.int(next_index, length.out = wave_size)
-      promises <- parallel_build_wave(
-        lead,
-        private,
-        prepared,
-        indices,
-        remaining,
-        state
-      )
-      wave_outcomes <- coro::await(promises::promise_all(.list = promises))
-      outcomes[indices] <- wave_outcomes
-      next_index <- next_index + wave_size
-    }
-    for (id in admitted) {
-      lead_settle_delegation(
-        lead,
-        id,
-        stop_reason = private$stop_reason %||% "not_started"
-      )
-    }
-    statuses <- vapply(outcomes, `[[`, character(1), "status")
-    if (isTRUE(private$should_stop)) {
-      state$reason <- private$stop_reason %||% "interrupted"
-    } else if (any(statuses == "failed")) {
-      state$reason <- "delegation_error"
-    } else if (any(statuses != "completed")) {
-      state$reason <- "delegation_stopped"
-    } else {
-      state$reason <- "complete"
-    }
-    completed <- TRUE
-    # The batch waits for its own Stop and SessionEnd hooks, as a streamed run
-    # does. A batch has no answer of its own, so Stop cannot send it on.
-    stopped <- private$stop_in_body(state)
-    if (promises::is.promising(stopped)) {
-      coro::await(stopped)
-    }
-    ended <- private$session_end_in_body(state)
-    if (promises::is.promising(ended)) {
-      coro::await(ended)
-    }
-    private$finish_run(state)
-    list(
-      mode = "stateless",
-      results = lapply(outcomes, `[[`, "result"),
-      outcomes = stats::setNames(
-        lapply(admitted, function(id) {
-          delegation_outcome(private$subagent_runs[[id]])
-        }),
-        names(selected$tasks)
-      ),
-      errors = lapply(outcomes, `[[`, "error"),
-      status = statuses,
-      run = state$result
-    )
-  })()
+  lead_parallel_delegate_async(
+    lead = lead,
+    private = private,
+    selected = selected,
+    limits = limits,
+    context = context
+  )
 }
+
+lead_parallel_delegate_async <- coro::async(function(
+  lead,
+  private,
+  selected,
+  limits,
+  context
+) {
+  check_conversation_lease(lead, NULL)
+  check_no_active_run(private)
+  state <- private$new_run_state()
+  controller <- list(cancel = function(reason = "interrupted") {
+    for (id in names(private$active_subagents)) {
+      lead$interrupt_subagent(id, reason)
+    }
+  })
+  completed <- FALSE
+  admitted <- character()
+  on.exit(
+    {
+      if (!completed) {
+        state$reason <- "error"
+      }
+      for (id in admitted) {
+        lead_settle_delegation(
+          lead,
+          id,
+          stop_reason = private$stop_reason %||%
+            if (completed) "not_started" else "batch_error"
+        )
+        release_delegation_binding(lead, id)
+      }
+      private$finish_run(state)
+    },
+    add = TRUE
+  )
+  labels <- lapply(
+    selected$tasks,
+    delegation_task_label,
+    max_bytes = private$delegation_max_bytes
+  )
+  initialize_agent_run(lead, state, labels, limits, context, controller)
+  # No task is admitted until the batch's own start hooks have answered.
+  started <- run_start_hooks(lead, state, labels)
+  if (promises::is.promising(started)) {
+    coro::await(started)
+  }
+  count <- length(selected$tasks)
+  # Admit every selected task before preparing children. Failed preparation
+  # must retain the failing record and unstarted siblings without paid work.
+  batch <- parallel_admit_batch(lead, selected, state, context)
+  admitted <- batch$admitted
+  prepared <- batch$prepared
+  # A batch that was stopped at its start admits its tasks, so each has a
+  # record, and prepares none of them: no input is resolved and no
+  # Subagent is made.
+  if (!isTRUE(private$should_stop)) {
+    prepared <- parallel_prepare_batch(lead, private, prepared, limits)
+  }
+  outcomes <- rep(
+    list(list(
+      result = NULL,
+      error = NULL,
+      status = "not_started"
+    )),
+    count
+  )
+  names(outcomes) <- names(selected$tasks)
+  next_index <- 1L
+  while (next_index <= count && !isTRUE(private$should_stop)) {
+    limit <- usage_limit_status(
+      private$current_run_usage(),
+      limits,
+      require_followup = TRUE
+    )
+    if (!is.null(limit)) {
+      private$mark_usage_limit(limit)
+      break
+    }
+    remaining <- private$derive_subagent_usage_limits(
+      agent_definition("batch", "Batch allocation", "Respond once.")
+    )
+    wave_size <- min(
+      selected$max_active,
+      count - next_index + 1L,
+      remaining$max_requests %||% Inf
+    )
+    indices <- seq.int(next_index, length.out = wave_size)
+    promises <- parallel_build_wave(
+      lead,
+      private,
+      prepared,
+      indices,
+      remaining,
+      state
+    )
+    wave_outcomes <- coro::await(promises::promise_all(.list = promises))
+    outcomes[indices] <- wave_outcomes
+    next_index <- next_index + wave_size
+  }
+  for (id in admitted) {
+    lead_settle_delegation(
+      lead,
+      id,
+      stop_reason = private$stop_reason %||% "not_started"
+    )
+  }
+  statuses <- vapply(outcomes, `[[`, character(1), "status")
+  if (isTRUE(private$should_stop)) {
+    state$reason <- private$stop_reason %||% "interrupted"
+  } else if (any(statuses == "failed")) {
+    state$reason <- "delegation_error"
+  } else if (any(statuses != "completed")) {
+    state$reason <- "delegation_stopped"
+  } else {
+    state$reason <- "complete"
+  }
+  completed <- TRUE
+  # The batch waits for its own Stop and SessionEnd hooks, as a streamed run
+  # does. A batch has no answer of its own, so Stop cannot send it on.
+  stopped <- private$stop_in_body(state)
+  if (promises::is.promising(stopped)) {
+    coro::await(stopped)
+  }
+  ended <- private$session_end_in_body(state)
+  if (promises::is.promising(ended)) {
+    coro::await(ended)
+  }
+  private$finish_run(state)
+  list(
+    mode = "stateless",
+    results = lapply(outcomes, `[[`, "result"),
+    outcomes = stats::setNames(
+      lapply(admitted, function(id) {
+        delegation_outcome(private$subagent_runs[[id]])
+      }),
+      names(selected$tasks)
+    ),
+    errors = lapply(outcomes, `[[`, "error"),
+    status = statuses,
+    run = state$result
+  )
+})

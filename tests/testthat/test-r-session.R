@@ -38,6 +38,41 @@ test_that("R sessions reuse variables, queue dependencies and isolate owners", {
     fixed = TRUE
   )
   expect_identical(getwd(), before)
+  # Intermediate callr progress conditions preserve the worker and result.
+  progress <- r_session_await(session$run(paste(
+    "x <- 41; signalCondition(structure(list(message='progress'),",
+    "class=c('callr_message','condition'))); x + 1"
+  )))
+  expect_identical(progress@extra$deputy_r$outcome, "complete")
+  expect_match(r_session_text(progress), "42")
+  expect_match(r_session_text(r_session_await(session$run("x"))), "41")
+  expect_identical(session$status()$generation, 1L)
+
+  # Agent clones and same-ID Agents cannot read or cancel the original owner.
+  expect_error(
+    agent$clone(),
+    "different Agent",
+    class = "deputy_tool_registration"
+  )
+  same_id_other <- Agent$new(
+    chat = create_mock_chat(),
+    working_dir = agent$working_dir,
+    agent_id = agent$agent_id,
+    session_id = agent$session_id()
+  )
+  expect_error(
+    same_id_other$register_tools(session$tools()),
+    "different Agent",
+    class = "deputy_tool_registration"
+  )
+  pending_owned <- session$run("Sys.sleep(0.05); x + 1")
+  cancel_active_r_session_tools(
+    session$tools(),
+    same_id_other,
+    same_id_other$run_context
+  )
+  expect_match(r_session_text(r_session_await(pending_owned)), "42")
+
   session$close()
   expect_identical(session$status()$state, "closed")
   expect_null(session$status()$pid)
@@ -136,13 +171,42 @@ test_that("base and ggplot2 figures preserve drawing updates and ordered conditi
     as.character(unserialize(serialize(result, NULL))@extra$display$html),
     display
   )
+  if (requireNamespace("patchwork", quietly = TRUE)) {
+    for (grid_code in c(
+      "grid::grid.newpage(); grid::grid.rect(); grid::grid.text('Grid figure')",
+      "p <- ggplot2::ggplot(data.frame(x=1:3), ggplot2::aes(x,x)) + ggplot2::geom_point(); patchwork::wrap_plots(p,p)"
+    )) {
+      comp <- r_session_await(session$run(grid_code))
+      expect_identical(comp@extra$deputy_r$outcome, "complete")
+      expect_length(
+        Filter(function(x) inherits(x, "ellmer::ContentImage"), comp@value),
+        1L
+      )
+    }
+  }
+  if (requireNamespace("htmlwidgets", quietly = TRUE)) {
+    widget <- r_session_await(session$run(
+      "htmlwidgets::createWidget('example', list(x=1))"
+    ))
+    expect_identical(widget@extra$deputy_r$outcome, "unsupported_output")
+    expect_match(
+      r_session_text(widget),
+      "No interactive widget or rich table was saved",
+      fixed = TRUE
+    )
+    expect_length(
+      Filter(function(x) inherits(x, "ellmer::ContentImage"), widget@value),
+      0L
+    )
+  }
 })
 
 test_that("timeouts and cancellation discard dependent queued code and restart honestly", {
   directory <- withr::local_tempdir()
   agent <- Agent$new(chat = create_mock_chat(), working_dir = directory)
-  # Instrumented workers need time to initialize even for a simple expression.
-  session <- RSession$new(agent, timeout = 10)
+  # Instrumented workers need time to initialize, covered by startup_timeout.
+  # Once warm, a 2s execution timeout is plenty for `x <- 2` and keeps timeout fast.
+  session <- RSession$new(agent, timeout = 2)
   withr::defer(session$close())
   initial <- r_session_await(session$run("x <- 2"))
   expect_identical(initial@extra$deputy_r$outcome, "complete")
@@ -248,91 +312,6 @@ test_that("idle worker loss and garbage collection release live state", {
   }
   expect_false(orphan_pid %in% ps::ps_pids())
   expect_false(child_pid %in% ps::ps_pids())
-})
-
-test_that("grid and patchwork compositions yield native figures and widgets fail explicitly", {
-  skip_if_not_installed("patchwork")
-  agent <- Agent$new(
-    chat = create_mock_chat(),
-    working_dir = withr::local_tempdir()
-  )
-  session <- RSession$new(agent)
-  withr::defer(session$close())
-  for (code in c(
-    "grid::grid.newpage(); grid::grid.rect(); grid::grid.text('Grid figure')",
-    "p <- ggplot2::ggplot(data.frame(x=1:3), ggplot2::aes(x,x)) + ggplot2::geom_point(); patchwork::wrap_plots(p,p)"
-  )) {
-    result <- r_session_await(session$run(code))
-    expect_identical(result@extra$deputy_r$outcome, "complete")
-    expect_length(
-      Filter(function(x) inherits(x, "ellmer::ContentImage"), result@value),
-      1L
-    )
-  }
-  skip_if_not_installed("htmlwidgets")
-  result <- r_session_await(session$run(
-    "htmlwidgets::createWidget('example', list(x=1))"
-  ))
-  expect_identical(result@extra$deputy_r$outcome, "unsupported_output")
-  expect_match(
-    r_session_text(result),
-    "No interactive widget or rich table was saved",
-    fixed = TRUE
-  )
-  expect_length(
-    Filter(function(x) inherits(x, "ellmer::ContentImage"), result@value),
-    0L
-  )
-})
-
-test_that("Agent clones cannot read or cancel the original R owner", {
-  agent <- Agent$new(
-    chat = create_mock_chat(),
-    working_dir = withr::local_tempdir()
-  )
-  session <- RSession$new(agent)
-  withr::defer(session$close())
-  r_session_await(session$run("x <- 27"))
-  agent$register_tools(session$tools())
-  expect_error(
-    agent$clone(),
-    "different Agent",
-    class = "deputy_tool_registration"
-  )
-  expect_match(r_session_text(r_session_await(session$run("x"))), "27")
-  expect_identical(session$status()$generation, 1L)
-  # Equal public identifiers are not proof of identical process-local ownership.
-  other <- Agent$new(
-    chat = create_mock_chat(),
-    working_dir = agent$working_dir,
-    agent_id = agent$agent_id,
-    session_id = agent$session_id()
-  )
-  expect_error(
-    other$register_tools(session$tools()),
-    "different Agent",
-    class = "deputy_tool_registration"
-  )
-  pending <- session$run("Sys.sleep(0.1); x + 1")
-  cancel_active_r_session_tools(session$tools(), other, other$run_context)
-  expect_match(r_session_text(r_session_await(pending)), "28")
-})
-
-test_that("intermediate callr progress conditions preserve the worker and terminal result", {
-  agent <- Agent$new(
-    chat = create_mock_chat(),
-    working_dir = withr::local_tempdir()
-  )
-  session <- RSession$new(agent)
-  withr::defer(session$close())
-  result <- r_session_await(session$run(paste(
-    "x <- 41; signalCondition(structure(list(message='progress'),",
-    "class=c('callr_message','condition'))); x + 1"
-  )))
-  expect_identical(result@extra$deputy_r$outcome, "complete")
-  expect_match(r_session_text(result), "42")
-  expect_match(r_session_text(r_session_await(session$run("x"))), "41")
-  expect_identical(session$status()$generation, 1L)
 })
 
 test_that("RSession rejects invalid integer options with deputy_r_session", {

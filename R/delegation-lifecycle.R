@@ -253,65 +253,28 @@ record_delegation_hook_errors <- function(lead, id, errors) {
 
 # Both callers reserve usage before starting this promise. Always release it,
 # including when a start observer cancels before the child's first request.
-lead_run_delegation <- function(
+lead_run_delegation_async <- function(
   lead,
+  private,
+  usage_owner,
+  usage_private,
   id,
   child,
   definition,
   task,
-  limits = NULL,
-  run = NULL,
-  usage_owner = lead
+  limits,
+  run
 ) {
-  private <- lead$.__enclos_env__$private
-  usage_private <- usage_owner$.__enclos_env__$private
-  coro::async(function() {
-    on.exit(
-      {
-        usage_private$release_delegation_usage(id)
-        private$active_subagents[[id]] <- NULL
-        release_delegation_binding(lead, id)
-      },
-      add = TRUE
-    )
-    result <- NULL
-    error <- NULL
-    started <- FALSE
-    tryCatch(
-      {
-        if (
-          !isTRUE(private$should_stop) &&
-            is.null(private$subagent_runs[[id]]$cancel_reason)
-        ) {
-          record <- private$subagent_runs[[id]]
-          record$status <- "running"
-          record$started_at <- Sys.time()
-          private$subagent_runs[[id]] <- record
-          private$active_subagents[[id]] <- child
-          lead_observe_status(lead, id, "running")
-          started <- TRUE
-          fired <- lead_delegation_hook(lead, id, "SubagentStart", definition)
-          if (promises::is.promising(fired)) {
-            coro::await(fired)
-          }
-          if (
-            !isTRUE(private$should_stop) &&
-              is.null(private$subagent_runs[[id]]$cancel_reason)
-          ) {
-            result <- coro::await(
-              if (is.null(run)) {
-                child$run_async(task, usage_limits = limits)
-              } else {
-                run()
-              }
-            )
-          }
-        }
-      },
-      error = function(condition) {
-        error <<- condition
-      }
-    )
+  cleanup <- function() {
+    usage_private$release_delegation_usage(id)
+    private$active_subagents[[id]] <- NULL
+    release_delegation_binding(lead, id)
+  }
+  result <- NULL
+  error <- NULL
+  started <- FALSE
+
+  finish <- function() {
     record <- lead_settle_delegation(
       lead,
       id,
@@ -328,32 +291,144 @@ lead_run_delegation <- function(
       usage_private$current_external_usage %||% AgentUsage(),
       record$usage %||% AgentUsage()
     )
-    if (started) {
-      tryCatch(
-        {
-          fired <- lead_delegation_hook(lead, id, "SubagentStop")
-          if (promises::is.promising(fired)) {
-            coro::await(fired)
-          }
-        },
-        error = function(condition) {
-          error <<- condition
-          record <- private$subagent_runs[[id]]
-          record$hook_error <- paste(
-            c(record$hook_error, conditionMessage(condition)),
-            collapse = "\n"
-          )
-          record$status <- "failed"
-          record$error <- conditionMessage(condition)
-          private$subagent_runs[[id]] <- record
-        }
+    emit_done <- function() {
+      lead_observe_status(lead, id, "settled")
+      list(
+        result = result,
+        error = error,
+        status = private$subagent_runs[[id]]$status
       )
     }
-    lead_observe_status(lead, id, "settled")
-    list(
-      result = result,
-      error = error,
-      status = private$subagent_runs[[id]]$status
+    record_stop_error <- function(condition) {
+      error <<- condition
+      record <- private$subagent_runs[[id]]
+      record$hook_error <- paste(
+        c(record$hook_error, conditionMessage(condition)),
+        collapse = "\n"
+      )
+      record$status <- "failed"
+      record$error <- conditionMessage(condition)
+      private$subagent_runs[[id]] <- record
+      emit_done()
+    }
+    if (!started) {
+      return(promises::promise_resolve(emit_done()))
+    }
+    fired <- tryCatch(
+      lead_delegation_hook(lead, id, "SubagentStop"),
+      error = function(condition) condition
     )
-  })()
+    if (inherits(fired, "condition")) {
+      return(promises::promise_resolve(record_stop_error(fired)))
+    }
+    if (promises::is.promising(fired)) {
+      promises::then(
+        fired,
+        onFulfilled = function(ignored) emit_done(),
+        onRejected = record_stop_error
+      )
+    } else {
+      promises::promise_resolve(emit_done())
+    }
+  }
+
+  run_child <- function() {
+    if (
+      isTRUE(private$should_stop) ||
+        !is.null(private$subagent_runs[[id]]$cancel_reason)
+    ) {
+      return(finish())
+    }
+    child_promise <- tryCatch(
+      if (is.null(run)) {
+        child$run_async(task, usage_limits = limits)
+      } else {
+        run()
+      },
+      error = function(condition) condition
+    )
+    if (inherits(child_promise, "condition")) {
+      error <<- child_promise
+      return(finish())
+    }
+    if (promises::is.promising(child_promise)) {
+      promises::then(
+        child_promise,
+        onFulfilled = function(val) {
+          result <<- val
+          finish()
+        },
+        onRejected = function(condition) {
+          error <<- condition
+          finish()
+        }
+      )
+    } else {
+      result <<- child_promise
+      finish()
+    }
+  }
+
+  step <- tryCatch(
+    {
+      if (
+        !isTRUE(private$should_stop) &&
+          is.null(private$subagent_runs[[id]]$cancel_reason)
+      ) {
+        record <- private$subagent_runs[[id]]
+        record$status <- "running"
+        record$started_at <- Sys.time()
+        private$subagent_runs[[id]] <- record
+        private$active_subagents[[id]] <- child
+        lead_observe_status(lead, id, "running")
+        started <- TRUE
+        fired <- lead_delegation_hook(lead, id, "SubagentStart", definition)
+        if (promises::is.promising(fired)) {
+          promises::then(
+            fired,
+            onFulfilled = function(ignored) run_child(),
+            onRejected = function(condition) {
+              error <<- condition
+              finish()
+            }
+          )
+        } else {
+          run_child()
+        }
+      } else {
+        finish()
+      }
+    },
+    error = function(condition) {
+      error <<- condition
+      finish()
+    }
+  )
+  promises::finally(step, cleanup)
+}
+
+lead_run_delegation <- function(
+  lead,
+  id,
+  child,
+  definition,
+  task,
+  limits = NULL,
+  run = NULL,
+  usage_owner = lead
+) {
+  private <- lead$.__enclos_env__$private
+  usage_private <- usage_owner$.__enclos_env__$private
+  lead_run_delegation_async(
+    lead = lead,
+    private = private,
+    usage_owner = usage_owner,
+    usage_private = usage_private,
+    id = id,
+    child = child,
+    definition = definition,
+    task = task,
+    limits = limits,
+    run = run
+  )
 }

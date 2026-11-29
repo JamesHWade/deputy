@@ -11,13 +11,8 @@ test_that("callback results survive RDS and timed hook subprocesses", {
     PermissionResultDeny("blocked", TRUE)
   )
   saveRDS(list(values = values, output = output), path)
-  restored <- callr::r(
+  restored <- run_in_deputy_worker(
     function(path, package_path, hook_timeout) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
       data <- readRDS(path)
       values <- data$values
       classes <- list(
@@ -51,7 +46,7 @@ test_that("callback results survive RDS and timed hook subprocesses", {
           package_path <- package_path
           function(...) {
             if (file.exists(file.path(package_path, "R", "agent.R"))) {
-              pkgload::load_all(package_path, quiet = TRUE)
+              pkgload::load_all(package_path, quiet = TRUE, helpers = FALSE)
             } else {
               library(deputy, lib.loc = dirname(package_path))
             }

@@ -94,6 +94,39 @@ job_process_test_usage <- function(record) {
   usage
 }
 
+job_process_worker_cache <- new.env(parent = emptyenv())
+
+# Two persistent background R sessions let cross-process job tests keep real
+# OS process boundaries (distinct PIDs and memory spaces) without repeating
+# `pkgload::load_all()` for every creator, runner, and inspection step.
+job_process_worker <- function(role = c("creator", "runner")) {
+  role <- match.arg(role)
+  session <- get0(role, envir = job_process_worker_cache, inherits = FALSE)
+  if (!is.null(session) && session$is_alive()) {
+    return(session)
+  }
+  package_path <- job_process_test_package()
+  session <- callr::r_session$new(
+    options = callr::r_session_options(libpath = .libPaths())
+  )
+  session$run(
+    function(package_path, load_package) {
+      load_package(package_path)
+      invisible(NULL)
+    },
+    args = list(
+      package_path = package_path,
+      load_package = job_process_test_load
+    )
+  )
+  assign(role, session, envir = job_process_worker_cache)
+  withr::defer(
+    try(session$close(), silent = TRUE),
+    envir = testthat::teardown_env()
+  )
+  session
+}
+
 job_process_test_requirements <- function() {
   skip_if_not_installed("pkgload")
   skip_if_not_installed("httpuv")
@@ -152,9 +185,8 @@ test_that("a queued job survives its creator process and is consumed once", {
   expect_true(is.character(path))
   expect_length(path, 1L)
 
-  first <- callr::r(
-    function(package_path, path, directory, url, load_package) {
-      load_package(package_path)
+  first <- job_process_worker("runner")$run(
+    function(path, directory, url) {
       bind <- function(...) {
         deputy::Agent$new(
           chat = ellmer::chat_openai_compatible(
@@ -183,20 +215,16 @@ test_that("a queued job survives its creator process and is consumed once", {
       deputy::job_read(path)
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       path = path,
       directory = directory,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
   expect_identical(job_process_test_status(first), "completed")
   expect_length(server$requests(), 1L)
 
-  second <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
+  second <- job_process_worker("creator")$run(
+    function(path) {
       # A terminal job must be inspectable without recreating a provider,
       # binding an Agent, or dispatching another request.
       deputy::job_run(
@@ -213,12 +241,7 @@ test_that("a queued job survives its creator process and is consumed once", {
       )
       deputy::job_read(path)
     },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(job_process_test_status(second), "completed")
   expect_length(server$requests(), 1L)
@@ -235,9 +258,8 @@ test_that("a killed worker leaves an indeterminate effect without retry", {
   marker <- file.path(directory, "effect.txt")
   package_path <- job_process_test_package()
 
-  path <- callr::r(
-    function(package_path, directory, marker, url, load_package) {
-      load_package(package_path)
+  path <- job_process_worker("creator")$run(
+    function(directory, marker, url) {
       kill_after <- FALSE
       tool <- ellmer::tool(
         function(value) {
@@ -284,27 +306,13 @@ test_that("a killed worker leaves an indeterminate effect without retry", {
       )
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       directory = directory,
       marker = marker,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
 
-  allocation <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
-      deputy::job_read(path)$allocation
-    },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
-  )
+  allocation <- job_read(path)$allocation
 
   worker <- callr::r_bg(
     function(package_path, path, directory, marker, url, load_package) {
@@ -382,9 +390,8 @@ test_that("a killed worker leaves an indeterminate effect without retry", {
   expect_identical(worker$get_exit_status(), -9L)
   expect_identical(readLines(marker), "once")
 
-  recovered <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
+  recovered <- job_process_worker("runner")$run(
+    function(path) {
       deputy::job_run(
         path,
         bind = function(...) stop("indeterminate job unexpectedly rebound"),
@@ -399,12 +406,7 @@ test_that("a killed worker leaves an indeterminate effect without retry", {
       )
       deputy::job_read(path)
     },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(job_process_test_status(recovered), "indeterminate")
   expect_identical(readLines(marker), "once")
@@ -431,11 +433,9 @@ test_that("a pending approval resumes in a new process without replaying complet
   approvals <- file.path(directory, "approvals")
   dir.create(approvals)
   marker <- file.path(directory, "effects.txt")
-  package_path <- job_process_test_package()
 
-  path <- callr::r(
-    function(package_path, directory, approvals, marker, url, load_package) {
-      load_package(package_path)
+  path <- job_process_worker("creator")$run(
+    function(directory, approvals, marker, url) {
       tool <- ellmer::tool(
         function(value) {
           cat(value, "\n", file = marker, append = TRUE, sep = "")
@@ -487,27 +487,15 @@ test_that("a pending approval resumes in a new process without replaying complet
       )
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       directory = directory,
       approvals = approvals,
       marker = marker,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
 
-  first <- callr::r(
-    function(
-      package_path,
-      path,
-      directory,
-      approvals,
-      marker,
-      url,
-      load_package
-    ) {
-      load_package(package_path)
+  first <- job_process_worker("runner")$run(
+    function(path, directory, approvals, marker, url) {
       tool <- ellmer::tool(
         function(value) {
           cat(value, "\n", file = marker, append = TRUE, sep = "")
@@ -564,31 +552,19 @@ test_that("a pending approval resumes in a new process without replaying complet
       deputy::job_read(path)
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       path = path,
       directory = directory,
       approvals = approvals,
       marker = marker,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
   expect_identical(job_process_test_status(first), "approval_pending")
   expect_identical(readLines(marker), "a")
   expect_length(server$requests(), 2L)
 
-  second <- callr::r(
-    function(
-      package_path,
-      path,
-      directory,
-      approvals,
-      marker,
-      url,
-      load_package
-    ) {
-      load_package(package_path)
+  second <- job_process_worker("creator")$run(
+    function(path, directory, approvals, marker, url) {
       tool <- ellmer::tool(
         function(value) {
           cat(value, "\n", file = marker, append = TRUE, sep = "")
@@ -646,15 +622,12 @@ test_that("a pending approval resumes in a new process without replaying complet
       deputy::job_read(path)
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       path = path,
       directory = directory,
       approvals = approvals,
       marker = marker,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
   expect_identical(job_process_test_status(second), "completed")
   expect_identical(readLines(marker), c("a", "b"))
@@ -668,10 +641,8 @@ test_that("queued cancellation completes without provider IO during recovery", {
     stream = FALSE
   )))
   directory <- withr::local_tempdir(pattern = "deputy-job-process-cancel-")
-  package_path <- job_process_test_package()
-  path <- callr::r(
-    function(package_path, directory, url, load_package) {
-      load_package(package_path)
+  path <- job_process_worker("creator")$run(
+    function(directory, url) {
       agent <- deputy::Agent$new(
         chat = ellmer::chat_openai_compatible(
           base_url = url,
@@ -695,17 +666,13 @@ test_that("queued cancellation completes without provider IO during recovery", {
       )
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       directory = directory,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
 
-  cancelled <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
+  cancelled <- job_process_worker("runner")$run(
+    function(path) {
       deputy::job_cancel(
         path,
         authorize = function(job) {
@@ -720,18 +687,12 @@ test_that("queued cancellation completes without provider IO during recovery", {
       )
       deputy::job_read(path)
     },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(job_process_test_status(cancelled), "cancelled")
 
-  recovered <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
+  recovered <- job_process_worker("creator")$run(
+    function(path) {
       deputy::job_run(
         path,
         bind = function(...) stop("cancelled job unexpectedly rebound"),
@@ -746,12 +707,7 @@ test_that("queued cancellation completes without provider IO during recovery", {
       )
       deputy::job_read(path)
     },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(job_process_test_status(recovered), "cancelled")
   expect_length(server$requests(), 0L)
@@ -790,9 +746,8 @@ test_that("host cancellation uses the independent control store while a worker i
   cleanup_marker <- file.path(directory, "cleanup.txt")
   package_path <- job_process_test_package()
 
-  path <- callr::r(
-    function(package_path, directory, url, load_package) {
-      load_package(package_path)
+  path <- job_process_worker("creator")$run(
+    function(directory, url) {
       agent <- deputy::Agent$new(
         chat = ellmer::chat_openai_compatible(
           base_url = url,
@@ -816,12 +771,9 @@ test_that("host cancellation uses the independent control store while a worker i
       )
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       directory = directory,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
 
   worker <- callr::r_bg(
@@ -868,23 +820,15 @@ test_that("host cancellation uses the independent control store while a worker i
   )
   withr::defer(worker$kill())
 
-  cancel_ready <- file.path(directory, "cancel-ready")
-  cancel_go <- file.path(directory, "cancel-go")
-  cancel_result <- file.path(directory, "cancel-result.rds")
-  controller <- callr::r_bg(
-    function(
-      package_path,
-      path,
-      ready,
-      go,
-      result_path,
-      load_package
-    ) {
-      load_package(package_path)
-      file.create(ready)
-      while (!file.exists(go)) {
-        Sys.sleep(0.02)
-      }
+  controller <- job_process_worker("runner")
+  job_process_test_wait_until(
+    function() length(server$requests()) >= 1L || !worker$is_alive(),
+    "the provider request before cancellation"
+  )
+  expect_length(server$requests(), 1L)
+
+  requested <- controller$run(
+    function(path) {
       authorize <- function(job) {
         list(
           job_id = job$id,
@@ -893,53 +837,14 @@ test_that("host cancellation uses the independent control store while a worker i
           context_revision = job$context_revision
         )
       }
-      value <- deputy::job_cancel(
+      deputy::job_cancel(
         path,
         authorize = authorize,
         reason = "user_cancelled"
       )
-      result_temp <- paste0(result_path, ".tmp")
-      saveRDS(
-        value,
-        result_temp
-      )
-      file.rename(result_temp, result_path)
     },
-    args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
-      path = path,
-      ready = cancel_ready,
-      go = cancel_go,
-      result_path = cancel_result
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
-  withr::defer(controller$kill())
-  job_process_test_wait_until(
-    function() file.exists(cancel_ready) || !controller$is_alive(),
-    "the preloaded cancellation controller"
-  )
-  expect_true(file.exists(cancel_ready))
-
-  job_process_test_wait_until(
-    function() length(server$requests()) >= 1L || !worker$is_alive(),
-    "the provider request before cancellation"
-  )
-  expect_length(server$requests(), 1L)
-
-  file.create(cancel_go)
-  job_process_test_wait_until(
-    function() file.exists(cancel_result) || !controller$is_alive(),
-    "the persisted cancellation result"
-  )
-  expect_true(file.exists(cancel_result))
-  requested <- readRDS(cancel_result)
-  controller$wait(timeout = 60000)
-  expect_false(controller$is_alive())
-  if (!identical(controller$get_exit_status(), 0L)) {
-    controller$get_result()
-  }
   expect_true(requested$status %in% c("running", "cancelled", "indeterminate"))
   expect_false(file.exists(provider_release))
 
@@ -953,17 +858,9 @@ test_that("host cancellation uses the independent control store while a worker i
   if (!identical(worker$get_exit_status(), 0L)) {
     worker$get_result()
   }
-  settled <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
-      deputy::job_read(path)
-    },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+  settled <- controller$run(
+    function(path) deputy::job_read(path),
+    args = list(path = path)
   )
   expect_true(settled$status %in% c("cancelled", "indeterminate"))
   expect_false(identical(settled$status, "completed"))
@@ -979,10 +876,8 @@ test_that("a binding failure is terminal and does not dispatch a provider reques
     stream = FALSE
   )))
   directory <- withr::local_tempdir(pattern = "deputy-job-process-failure-")
-  package_path <- job_process_test_package()
-  path <- callr::r(
-    function(package_path, directory, url, load_package) {
-      load_package(package_path)
+  path <- job_process_worker("creator")$run(
+    function(directory, url) {
       agent <- deputy::Agent$new(
         chat = ellmer::chat_openai_compatible(
           base_url = url,
@@ -1006,17 +901,13 @@ test_that("a binding failure is terminal and does not dispatch a provider reques
       )
     },
     args = list(
-      package_path = package_path,
-      load_package = job_process_test_load,
       directory = directory,
       url = server$url
-    ),
-    libpath = .libPaths()
+    )
   )
 
-  failed <- callr::r(
-    function(package_path, path, load_package) {
-      load_package(package_path)
+  failed <- job_process_worker("runner")$run(
+    function(path) {
       try(
         deputy::job_run(
           path,
@@ -1034,12 +925,7 @@ test_that("a binding failure is terminal and does not dispatch a provider reques
       )
       deputy::job_read(path)
     },
-    args = list(
-      package_path = package_path,
-      path = path,
-      load_package = job_process_test_load
-    ),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(job_process_test_status(failed), "failed")
   expect_length(server$requests(), 0L)

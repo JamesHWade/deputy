@@ -34,13 +34,8 @@ test_that("Skill serialization preserves values and explicit host rebinding", {
   )
   saveRDS(list(skill = skill, tool = counter), rds_path)
 
-  restored <- callr::r(
-    function(rds_path, yaml_path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  restored <- run_in_deputy_worker(
+    function(rds_path, yaml_path) {
       values <- readRDS(rds_path)
       skill <- values$skill
       from_yaml <- agent_definition_read(
@@ -86,8 +81,7 @@ test_that("Skill serialization preserves values and explicit host rebinding", {
     },
     args = list(
       rds_path = rds_path,
-      yaml_path = yaml_path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
+      yaml_path = yaml_path
     )
   )
   expect_identical(restored$class, TRUE)

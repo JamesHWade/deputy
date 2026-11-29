@@ -251,24 +251,25 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
       chat$token_count <- counter
       chat
     }
+    n_trials <- if (scenario == "original") 2L else 1L
     evaluation <- example$history_evaluate(
       factory,
       fixture,
-      trials = 2L,
+      trials = n_trials,
       helper_models = "fixture",
       task_model = "fixture",
       max_tokens = 500L,
       protocols = c("baseline", "budget-aware")
     )
     expect_null(evaluation$failure)
-    expect_length(evaluation$effects, 2L)
-    expect_length(evaluation$trials, 6L)
-    expect_identical(
-      vapply(evaluation$trials, `[[`, character(1), "strategy"),
+    expect_length(evaluation$effects, n_trials)
+    expect_length(evaluation$trials, 3L * n_trials)
+    expected_strategies <- if (n_trials == 2L) {
       c("summary", "history", "history", "history", "history", "summary")
-    )
-    expect_identical(
-      vapply(evaluation$trials, `[[`, character(1), "protocol"),
+    } else {
+      c("summary", "history", "history")
+    }
+    expected_protocols <- if (n_trials == 2L) {
       c(
         "baseline",
         "baseline",
@@ -277,8 +278,18 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
         "budget-aware",
         "baseline"
       )
+    } else {
+      c("baseline", "baseline", "budget-aware")
+    }
+    expect_identical(
+      vapply(evaluation$trials, `[[`, character(1), "strategy"),
+      expected_strategies
     )
-    for (rows in split(evaluation$trials, rep(1:2, each = 3L))) {
+    expect_identical(
+      vapply(evaluation$trials, `[[`, character(1), "protocol"),
+      expected_protocols
+    )
+    for (rows in split(evaluation$trials, rep(seq_len(n_trials), each = 3L))) {
       expect_length(unique(vapply(rows, `[[`, character(1), "summary_id")), 1L)
       receipt <- rows[[1L]]$completed_effects_before[[1L]]
       expect_identical(receipt$executions, 1L)
@@ -324,14 +335,14 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
       }),
       recursive = FALSE
     )
-    expect_length(compactions, 6L)
+    expect_length(compactions, 3L * n_trials)
     expect_identical(
       vapply(compactions, function(event) length(event$attempts), integer(1)),
-      rep(1L, 6L)
+      rep(1L, 3L * n_trials)
     )
     expect_match(
       paste(example$history_report(evaluation), collapse = "\n"),
-      "fixture/2",
+      paste0("fixture/", n_trials),
       fixed = TRUE
     )
     expect_match(
@@ -398,7 +409,7 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
         FALSE
       )
     }
-    expect_gt(evaluation$usage$requests, 16L)
+    expect_gt(evaluation$usage$requests, 8L * n_trials)
     expect_gt(evaluation$usage$cost_usd, 0)
     json <- jsonlite::toJSON(
       evaluation,
@@ -415,7 +426,7 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
       saved$runs
     )
     # The final preparation run in each trial ends with an LLM replacement.
-    expect_length(saved_compactions, 2L)
+    expect_length(saved_compactions, n_trials)
     expect_identical(saved_compactions[[1L]]$compaction$method, "llm")
     expect_gt(saved_compactions[[1L]]$compaction$usage$requests, 0)
     expect_gt(

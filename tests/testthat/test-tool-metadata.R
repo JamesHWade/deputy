@@ -148,14 +148,25 @@ test_that("released MCP transport preserves origin, annotations and connection i
   skip_if_mcptools_unqualified()
   skip_if_not_installed("yaml")
   fixture <- normalizePath(test_path("fixtures", "mcp-annotations.R"))
-  # Isolate mcptools' process-global connection registry from other tests.
-  result <- callr::r(
-    function(package, fixture, helpers) {
-      if (file.exists(file.path(package, "R", "agent.R"))) {
-        pkgload::load_all(package, quiet = TRUE)
-      } else {
-        library(deputy)
-      }
+  # Isolate mcptools' process-global connection registry from the test host.
+  result <- run_in_deputy_worker(
+    function(fixture, helpers) {
+      on.exit(
+        {
+          if (isNamespaceLoaded("mcptools")) {
+            ns <- asNamespace("mcptools")
+            servers <- ns$the$mcp_servers
+            for (name in names(servers)) {
+              try(
+                ns$mcp_transport_close(servers[[name]]$transport),
+                silent = TRUE
+              )
+            }
+            ns$the$mcp_servers <- list()
+          }
+        },
+        add = TRUE
+      )
       test_helpers <- new.env(parent = asNamespace("deputy"))
       sys.source(file.path(helpers, "helper-mocks.R"), envir = test_helpers)
       sys.source(file.path(helpers, "helper-runtime.R"), envir = test_helpers)
@@ -163,7 +174,7 @@ test_that("released MCP transport preserves origin, annotations and connection i
       on.exit(unlink(config))
       server <- list(
         command = file.path(R.home("bin"), "Rscript"),
-        args = list(fixture)
+        args = list("--vanilla", "--default-packages=NULL", fixture)
       )
       jsonlite::write_json(
         list(
@@ -305,7 +316,12 @@ test_that("released MCP transport preserves origin, annotations and connection i
         tools = reloaded
       )
       empty_server <- server
-      empty_server$args <- list(fixture, "empty")
+      empty_server$args <- list(
+        "--vanilla",
+        "--default-packages=NULL",
+        fixture,
+        "empty"
+      )
       jsonlite::write_json(
         list(mcpServers = list(evidence = empty_server)),
         config,
@@ -343,7 +359,10 @@ test_that("released MCP transport preserves origin, annotations and connection i
       )
       configure <- function(name, mode = character()) {
         selected <- server
-        selected$args <- c(list(fixture), as.list(mode))
+        selected$args <- c(
+          list("--vanilla", "--default-packages=NULL", fixture),
+          as.list(mode)
+        )
         jsonlite::write_json(
           list(mcpServers = stats::setNames(list(selected), name)),
           config,
@@ -363,6 +382,15 @@ test_that("released MCP transport preserves origin, annotations and connection i
       )
       configure("evidence")
       refresher$load_mcp(config)
+      before_preconnect_failure <- refresher$get_tools()
+      suppressWarnings(refresher$load_mcp(
+        paste0(config, "-missing"),
+        replace = TRUE
+      ))
+      preconnect_preserved <- identical(
+        before_preconnect_failure,
+        refresher$get_tools()
+      )
       configure("evidence", "renamed")
       refresher$load_mcp(config, replace = TRUE)
       renamed <- list(
@@ -391,15 +419,6 @@ test_that("released MCP transport preserves origin, annotations and connection i
       failure_status <- tail(refresher$mcp_status(), 1L)
       configure("evidence")
       refresher$load_mcp(config, replace = TRUE)
-      before_preconnect_failure <- refresher$get_tools()
-      suppressWarnings(refresher$load_mcp(
-        paste0(config, "-missing"),
-        replace = TRUE
-      ))
-      preconnect_preserved <- identical(
-        before_preconnect_failure,
-        refresher$get_tools()
-      )
       registration_failure <- tryCatch(
         refresher$load_mcp(config),
         error = conditionMessage
@@ -477,7 +496,6 @@ test_that("released MCP transport preserves origin, annotations and connection i
       )
     },
     args = list(
-      package = normalizePath(test_path("..", "..")),
       fixture = fixture,
       helpers = normalizePath(test_path())
     )

@@ -36,39 +36,43 @@ test_that("independent connections preserve exact selection, state and ownership
   expect_null(a$close())
 })
 
-test_that("catalogue discovery does not authorize resource or prompt access", {
-  config <- mcp_test_config()
-  agent <- Agent$new(chat = create_mock_chat())
-  connection <- McpConnection$new(
-    config$path,
+test_that("catalogue discovery, authorization and multi-connection capability tools work together", {
+  first_config <- mcp_test_config()
+  second_config <- mcp_test_config()
+  agent <- Agent$new(
+    chat = create_mock_chat(),
+    permissions = Permissions(web = TRUE)
+  )
+  first <- McpConnection$new(
+    first_config$path,
     "fixture",
     agent,
     resources = "fixture://allowed",
     prompts = "summarize"
   )
-  withr::defer(connection$close())
-  first <- mcp_test_await(connection$discover("resources"))
-  second <- mcp_test_await(connection$discover(
+  withr::defer(first$close())
+  first_page <- mcp_test_await(first$discover("resources"))
+  second_page <- mcp_test_await(first$discover(
     "resources",
-    first$result$nextCursor
+    first_page$result$nextCursor
   ))
-  expect_identical(second$result$resources[[1]]$uri, "fixture://denied")
-  expect_named(connection$tools(), character())
+  expect_identical(second_page$result$resources[[1]]$uri, "fixture://denied")
+  expect_named(first$tools(), character())
   expect_length(agent$get_tools(), 0L)
-  before <- readLines(config$log)
+  before <- readLines(first_config$log)
   expect_error(
-    connection$read_resource("fixture://denied"),
+    first$read_resource("fixture://denied"),
     class = "deputy_permission_denied"
   )
   expect_error(
-    connection$get_prompt("unlisted"),
+    first$get_prompt("unlisted"),
     class = "deputy_permission_denied"
   )
-  expect_identical(readLines(config$log), before)
-  resource <- mcp_test_await(connection$read_resource("fixture://allowed"))
+  expect_identical(readLines(first_config$log), before)
+  resource <- mcp_test_await(first$read_resource("fixture://allowed"))
   expect_identical(resource$source$operation, "resources/read")
   expect_identical(resource$result$contents[[1]]$text, "resource empty")
-  prompt <- mcp_test_await(connection$get_prompt(
+  prompt <- mcp_test_await(first$get_prompt(
     "summarize",
     list(topic = "evidence")
   ))
@@ -78,11 +82,11 @@ test_that("catalogue discovery does not authorize resource or prompt access", {
   )
   expect_length(agent$get_turns(), 0L)
   expect_error(
-    mcp_test_await(connection$discover("resource_templates")),
+    mcp_test_await(first$discover("resource_templates")),
     "unavailable"
   )
-  expect_identical(connection$status()$state, "idle")
-  capability_tools <- connection$capability_tools()
+  expect_identical(first$status()$state, "idle")
+  capability_tools <- first$capability_tools()
   expect_named(capability_tools, c("mcp_read_resource", "mcp_get_prompt"))
   deny <- permissions_check(
     Permissions(web = FALSE),
@@ -95,12 +99,12 @@ test_that("catalogue discovery does not authorize resource or prompt access", {
   )
   expect_s7_class(deny, PermissionResultDeny)
   for (cursor in c("", "  ")) {
-    page <- mcp_test_await(connection$discover("resources", cursor = cursor))
+    page <- mcp_test_await(first$discover("resources", cursor = cursor))
     expect_identical(page$source$operation, "resources/list")
     expect_identical(page$result$resources[[1]]$uri, "fixture://denied")
   }
   for (topic in c("", "  ")) {
-    blank <- mcp_test_await(connection$get_prompt(
+    blank <- mcp_test_await(first$get_prompt(
       "summarize",
       list(topic = topic)
     ))
@@ -111,13 +115,69 @@ test_that("catalogue discovery does not authorize resource or prompt access", {
   }
   for (invalid in list(1, NA_character_, character(), c("one", "two"), NULL)) {
     expect_error(
-      connection$get_prompt("summarize", list(topic = invalid)),
+      first$get_prompt("summarize", list(topic = invalid)),
       "argument"
     )
   }
   expect_error(
-    connection$discover("resources", cursor = NA_character_),
+    first$discover("resources", cursor = NA_character_),
     "cursor"
+  )
+
+  # Register resource and prompt tools from two connections on the same Agent.
+  second <- McpConnection$new(
+    second_config$path,
+    "fixture",
+    agent,
+    resources = "fixture://allowed",
+    prompts = "summarize"
+  )
+  withr::defer(second$close())
+  agent$register_tools(c(
+    first$capability_tools(prefix = "first"),
+    second$capability_tools(prefix = "second")
+  ))
+  expect_named(
+    agent$get_tools(),
+    c(
+      "first_read_resource",
+      "first_get_prompt",
+      "second_read_resource",
+      "second_get_prompt"
+    )
+  )
+  first_reads_before <- sum(readLines(first_config$log) == "resources/read ")
+  first_prompts_before <- sum(readLines(first_config$log) == "prompts/get ")
+  for (prefix in c("first", "second")) {
+    connection <- if (prefix == "first") first else second
+    for (operation in c("read_resource", "get_prompt")) {
+      tool <- agent$get_tools()[[paste(prefix, operation, sep = "_")]]
+      result <- mcp_test_await(
+        if (operation == "read_resource") {
+          tool(uri = "fixture://allowed")
+        } else {
+          tool(name = "summarize")
+        }
+      )
+      expect_identical(
+        result$source$connection_id,
+        connection$status()$connection_id
+      )
+    }
+  }
+  expect_equal(
+    sum(readLines(first_config$log) == "resources/read ") - first_reads_before,
+    1L
+  )
+  expect_equal(
+    sum(readLines(first_config$log) == "prompts/get ") - first_prompts_before,
+    1L
+  )
+  expect_equal(sum(readLines(second_config$log) == "resources/read "), 1L)
+  expect_equal(sum(readLines(second_config$log) == "prompts/get "), 1L)
+  expect_error(
+    first$capability_tools(prefix = "invalid prefix"),
+    class = "deputy_mcp_connection"
   )
 })
 
@@ -308,199 +368,7 @@ test_that("resource-only and prompt-only servers need no tool catalogue", {
   }
 })
 
-test_that("host tool calls bind caller values and omit unsupplied arguments", {
-  config <- mcp_test_config()
-  agent <- Agent$new(chat = create_mock_chat())
-  connection <- McpConnection$new(
-    config$path,
-    "fixture",
-    agent,
-    tools = "state"
-  )
-  withr::defer(connection$close())
-  tool <- connection$tools()$state
-  received <- local({
-    operation <- "set"
-    descriptor <- "caller value"
-    forced <- 0L
-    result <- mcp_test_await(tool(operation = operation, value = {
-      forced <- forced + 1L
-      descriptor
-    }))
-    expect_identical(forced, 1L)
-    result
-  })
-  expect_match(paste(received), "caller value")
-  expect_match(paste(mcp_test_await(tool(operation = "has_value"))), "FALSE")
-  expect_match(
-    paste(mcp_test_await(tool(operation = "has_value", value = "supplied"))),
-    "TRUE"
-  )
-})
-
-test_that("an intermediate startup condition does not replace initialization results", {
-  noisy <- mcp_worker_start
-  body(noisy) <- bquote({
-    signalCondition(structure(
-      list(message = "fixture startup message"),
-      class = c("callr_message", "message", "condition")
-    ))
-    Sys.sleep(0.05)
-    .(body(noisy))
-  })
-  local_mocked_bindings(mcp_worker_start = noisy)
-  config <- mcp_test_config()
-  agent <- Agent$new(chat = create_mock_chat())
-  expect_message(
-    connection <- McpConnection$new(
-      config$path,
-      "fixture",
-      agent,
-      tools = "state"
-    ),
-    "fixture startup message"
-  )
-  withr::defer(connection$close())
-  expect_identical(connection$status()$state, "idle")
-  expect_match(
-    paste(mcp_test_await(connection$tools()$state(operation = "get"))),
-    "empty"
-  )
-})
-
-test_that("intermediate worker conditions do not settle or desynchronize requests", {
-  noisy <- mcp_worker_request
-  body(noisy) <- bquote({
-    if (operation != "close") {
-      signalCondition(structure(
-        list(message = "fixture worker message"),
-        class = c("callr_message", "message", "condition")
-      ))
-      Sys.sleep(0.05)
-    }
-    .(body(noisy))
-  })
-  local_mocked_bindings(mcp_worker_request = noisy)
-  config <- mcp_test_config()
-  agent <- Agent$new(chat = create_mock_chat())
-  connection <- McpConnection$new(
-    config$path,
-    "fixture",
-    agent,
-    tools = "state"
-  )
-  withr::defer(connection$close())
-  tool <- connection$tools()$state
-  expect_message(
-    result <- mcp_test_await(tool(operation = "set", value = "retained")),
-    "fixture worker message"
-  )
-  expect_match(paste(result), "retained")
-  expect_identical(connection$status()$state, "idle")
-  expect_message(
-    next_result <- mcp_test_await(tool(operation = "get")),
-    "fixture worker message"
-  )
-  expect_match(paste(next_result), "retained")
-  expect_identical(connection$status()$state, "idle")
-})
-
-test_that("one Agent can register resource and prompt tools from two connections", {
-  first_config <- mcp_test_config()
-  second_config <- mcp_test_config()
-  agent <- Agent$new(
-    chat = create_mock_chat(),
-    permissions = Permissions(web = TRUE)
-  )
-  first <- McpConnection$new(
-    first_config$path,
-    "fixture",
-    agent,
-    resources = "fixture://allowed",
-    prompts = "summarize"
-  )
-  withr::defer(first$close())
-  second <- McpConnection$new(
-    second_config$path,
-    "fixture",
-    agent,
-    resources = "fixture://allowed",
-    prompts = "summarize"
-  )
-  withr::defer(second$close())
-  agent$register_tools(c(
-    first$capability_tools(prefix = "first"),
-    second$capability_tools(prefix = "second")
-  ))
-  expect_named(
-    agent$get_tools(),
-    c(
-      "first_read_resource",
-      "first_get_prompt",
-      "second_read_resource",
-      "second_get_prompt"
-    )
-  )
-  for (prefix in c("first", "second")) {
-    connection <- if (prefix == "first") first else second
-    for (operation in c("read_resource", "get_prompt")) {
-      tool <- agent$get_tools()[[paste(prefix, operation, sep = "_")]]
-      result <- mcp_test_await(
-        if (operation == "read_resource") {
-          tool(uri = "fixture://allowed")
-        } else {
-          tool(name = "summarize")
-        }
-      )
-      expect_identical(
-        result$source$connection_id,
-        connection$status()$connection_id
-      )
-    }
-  }
-  for (config in list(first_config, second_config)) {
-    expect_equal(sum(readLines(config$log) == "resources/read "), 1L)
-    expect_equal(sum(readLines(config$log) == "prompts/get "), 1L)
-  }
-  expect_error(
-    first$capability_tools(prefix = "invalid prefix"),
-    class = "deputy_mcp_connection"
-  )
-})
-
-test_that("a clone cannot dispatch after loading a different owner context", {
-  config <- mcp_test_config()
-  agent <- Agent$new(chat = create_mock_chat())
-  connection <- McpConnection$new(
-    config$path,
-    "fixture",
-    agent,
-    tools = "state"
-  )
-  withr::defer(connection$close())
-  agent$register_tools(connection$tools())
-  clone <- agent$clone()
-  saved <- Agent$new(
-    chat = create_mock_chat(),
-    run_context = list(reader_id = "other-reader")
-  )
-  path <- tempfile(fileext = ".rds")
-  saved$save_session(path)
-  clone$load_session(path)
-  before <- readLines(config$log)
-  expect_error(
-    clone$get_tools()$state(operation = "set", value = "wrong-owner"),
-    "different Agent",
-    class = "deputy_tool_registration"
-  )
-  expect_identical(readLines(config$log), before)
-  expect_match(
-    paste(mcp_test_await(connection$tools()$state(operation = "get"))),
-    "empty"
-  )
-})
-
-test_that("a run context override cannot dispatch through another owner binding", {
+test_that("owner bindings block mismatched clones/contexts and bind caller values", {
   config <- mcp_test_config()
   agent <- NULL
   denial <- NULL
@@ -523,7 +391,25 @@ test_that("a run context override cannot dispatch through another owner binding"
   )
   withr::defer(connection$close())
   agent$register_tools(connection$tools())
+
+  # A clone cannot dispatch after loading a different owner context.
+  clone <- agent$clone()
+  saved <- Agent$new(
+    chat = create_mock_chat(),
+    run_context = list(reader_id = "other-reader")
+  )
+  path <- tempfile(fileext = ".rds")
+  saved$save_session(path)
+  clone$load_session(path)
   before <- readLines(config$log)
+  expect_error(
+    clone$get_tools()$state(operation = "set", value = "wrong-owner"),
+    "different Agent",
+    class = "deputy_tool_registration"
+  )
+  expect_identical(readLines(config$log), before)
+
+  # A run context override cannot dispatch through another owner binding.
   agent$run_sync(
     "Read fixture state.",
     run_context = list(reader_id = "other-reader")
@@ -534,6 +420,79 @@ test_that("a run context override cannot dispatch through another owner binding"
     paste(mcp_test_await(connection$tools()$state(operation = "get"))),
     "empty"
   )
+
+  # Host tool calls bind caller values and omit unsupplied arguments.
+  tool <- connection$tools()$state
+  received <- local({
+    operation <- "set"
+    descriptor <- "caller value"
+    forced <- 0L
+    result <- mcp_test_await(tool(operation = operation, value = {
+      forced <- forced + 1L
+      descriptor
+    }))
+    expect_identical(forced, 1L)
+    result
+  })
+  expect_match(paste(received), "caller value")
+  expect_match(paste(mcp_test_await(tool(operation = "has_value"))), "FALSE")
+  expect_match(
+    paste(mcp_test_await(tool(operation = "has_value", value = "supplied"))),
+    "TRUE"
+  )
+})
+
+test_that("intermediate startup and worker conditions do not disrupt requests", {
+  noisy_start <- mcp_worker_start
+  body(noisy_start) <- bquote({
+    signalCondition(structure(
+      list(message = "fixture startup message"),
+      class = c("callr_message", "message", "condition")
+    ))
+    Sys.sleep(0.05)
+    .(body(noisy_start))
+  })
+  noisy_request <- mcp_worker_request
+  body(noisy_request) <- bquote({
+    if (operation != "close") {
+      signalCondition(structure(
+        list(message = "fixture worker message"),
+        class = c("callr_message", "message", "condition")
+      ))
+      Sys.sleep(0.05)
+    }
+    .(body(noisy_request))
+  })
+  local_mocked_bindings(
+    mcp_worker_start = noisy_start,
+    mcp_worker_request = noisy_request
+  )
+  config <- mcp_test_config()
+  agent <- Agent$new(chat = create_mock_chat())
+  expect_message(
+    connection <- McpConnection$new(
+      config$path,
+      "fixture",
+      agent,
+      tools = "state"
+    ),
+    "fixture startup message"
+  )
+  withr::defer(connection$close())
+  expect_identical(connection$status()$state, "idle")
+  tool <- connection$tools()$state
+  expect_message(
+    result <- mcp_test_await(tool(operation = "set", value = "retained")),
+    "fixture worker message"
+  )
+  expect_match(paste(result), "retained")
+  expect_identical(connection$status()$state, "idle")
+  expect_message(
+    next_result <- mcp_test_await(tool(operation = "get")),
+    "fixture worker message"
+  )
+  expect_match(paste(next_result), "retained")
+  expect_identical(connection$status()$state, "idle")
 })
 
 test_that("both gates accept exactly the shared list of qualified releases", {

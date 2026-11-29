@@ -169,7 +169,13 @@ test_that("delegations record the conversation the lead answered in", {
 test_that("subagent records are saved with the conversation and restored read-only", {
   counter <- new.env()
   counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
+  store_dir <- tempfile("deputy-history-seed-")
+  dir.create(store_dir, recursive = TRUE)
+  withr::defer(
+    unlink(store_dir, recursive = TRUE),
+    envir = testthat::teardown_env()
+  )
+  store <- HistoryTestStore$new(store_dir)
   lead <- history_lead(
     history_root_server(),
     history_sales_server(),
@@ -183,6 +189,13 @@ test_that("subagent records are saved with the conversation and restored read-on
     expect_identical(status$saved, 1L)
     expect_null(status$error)
   })
+  if (is.null(history_template_cache$saved_dir)) {
+    history_template_cache$saved_dir <- store_dir
+    history_template_cache$conversation <- conversation
+    history_template_cache$saved_record <- store$saved[[conversation]]
+    history_template_cache$delegation_id <-
+      lead$inspect_subagents("viewer")[[1L]]$outcome$runtime$delegation_id
+  }
   expect_identical(counter$calls, 1L)
   saved <- store$saved[[conversation]]$values$deputy_subagents
   expect_identical(saved$format, "deputy_conversation_subagents")
@@ -226,13 +239,10 @@ test_that("subagent records are saved with the conversation and restored read-on
 
 test_that("a restored conversation keeps its saved subagents as it continues", {
   counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  first <- history_lead(history_root_server(), history_sales_server(), counter)
-  conversation <- NULL
-  history_session(first, store, function(session, chat, saver) {
-    conversation <<- history_submit(session, chat, store, "Revenue?")
-  })
+  counter$calls <- 1L
+  seed <- history_saved_store_copy()
+  store <- seed$store
+  conversation <- seed$conversation
   second <- history_lead(history_root_server(), history_sales_server(), counter)
   history_session(second, store, function(session, chat, saver) {
     session$setInputs(chat_history_select = list(id = conversation))
@@ -254,10 +264,7 @@ test_that("a restored conversation keeps its saved subagents as it continues", {
       character(1)
     )
     expect_length(unique(ids), 2L)
-    expect_identical(
-      ids[[1L]],
-      first$inspect_subagents("viewer")[[1L]]$outcome$runtime$delegation_id
-    )
+    expect_identical(ids[[1L]], seed$delegation_id)
   })
   expect_identical(counter$calls, 2L)
 })
@@ -265,12 +272,9 @@ test_that("a restored conversation keeps its saved subagents as it continues", {
 test_that("saved and live subagents keep to the disclosure bound together", {
   counter <- new.env()
   counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  first <- history_lead(history_root_server(), history_sales_server(), counter)
-  conversation <- NULL
-  history_session(first, store, function(session, chat, saver) {
-    conversation <<- history_submit(session, chat, store, "Revenue?")
-  })
+  seed <- history_saved_store_copy()
+  store <- seed$store
+  conversation <- seed$conversation
   second <- history_lead(history_root_server(), history_sales_server(), counter)
   history_session(
     second,
@@ -302,7 +306,7 @@ test_that("saved and live subagents keep to the disclosure bound together", {
   )
 })
 
-test_that("each conversation saves only its own subagents", {
+test_that("conversations isolate saved subagents, bounds, and event bursts", {
   counter <- new.env()
   counter$calls <- 0L
   store <- HistoryTestStore$new(withr::local_tempdir())
@@ -325,10 +329,27 @@ test_that("each conversation saves only its own subagents", {
     store,
     function(session, chat, saver) {
       ids[["one"]] <<- history_submit(session, chat, store, "One?")
+      first <- lead$list_subagents()$delegation_id[[1L]]
+      # Room for one subagent's view, not for two: the first conversation's
+      # subagent must not crowd out the second conversation.
+      one <- length(serialize(
+        lead$inspect_subagents("viewer"),
+        NULL,
+        version = 3
+      ))
+      lead$.__enclos_env__$private$.delegation_disclosure <-
+        DelegationDisclosure(
+          authorize = function(requester, scope) identical(requester, "viewer"),
+          max_bytes = round(one * 1.5)
+        )
       session$setInputs(chat_history_new = 1L)
       session$flushReact()
       expect_null(saver$restored())
       ids[["two"]] <<- history_submit(session, chat, store, "Two?")
+      expect_error(
+        lead$inspect_subagents("viewer"),
+        class = "deputy_disclosure_bound"
+      )
       panel <- session$userData$panel
       session$elapse(200)
       views <- panel$views()
@@ -337,7 +358,43 @@ test_that("each conversation saves only its own subagents", {
         views[[1L]]$outcome$runtime$host_conversation_id,
         ids[["two"]]
       )
+
+      # A burst of events from the first conversation's subagent, more than
+      # the disclosure bound holds at once, must not crowd out the open one.
+      lead$.__enclos_env__$private$.delegation_disclosure <- history_disclosure()
+      id <- views[[1L]]$outcome$runtime$delegation_id
+      session$setInputs(`panel-selected` = id)
+      session$elapse(200)
+      expect_identical(panel$selected(), id)
+      lead$.__enclos_env__$private$.delegation_disclosure <-
+        DelegationDisclosure(
+          authorize = function(requester, scope) identical(requester, "viewer"),
+          max_bytes = length(serialize(panel$views(), NULL, version = 3)) +
+            20000
+        )
+      for (i in seq_len(40L)) {
+        lead_observe_event(
+          lead,
+          first,
+          list(
+            type = "text",
+            data = list(text = strrep("x", 20000L)),
+            timestamp = Sys.time()
+          )
+        )
+      }
+      session$elapse(200)
+      views <- panel$views()
+      expect_length(views, 1L)
+      expect_identical(
+        views[[1L]]$outcome$runtime$host_conversation_id,
+        ids[["two"]]
+      )
+      expect_identical(panel$selected(), id)
+      expect_no_match(panel$notice() %||% "", "unavailable")
+
       # Opening the first conversation shows its subagent instead.
+      lead$.__enclos_env__$private$.delegation_disclosure <- history_disclosure()
       session$setInputs(chat_history_select = list(id = ids[["one"]]))
       session$elapse(200)
       views <- panel$views()
@@ -362,129 +419,12 @@ test_that("each conversation saves only its own subagents", {
   }
 })
 
-test_that("other conversations' subagents don't crowd out the open one", {
-  counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  root <- local_runtime_server(list(
-    runtime_reply(tool = "ask_sales", arguments = list(task = "One?")),
-    runtime_reply("Lead: one."),
-    runtime_reply(tool = "ask_sales", arguments = list(task = "Two?")),
-    runtime_reply("Lead: two.")
-  ))
-  sales <- local_runtime_server(list(
-    runtime_reply(tool = "call_measure"),
-    runtime_reply("One is 60."),
-    runtime_reply(tool = "call_measure"),
-    runtime_reply("Two is 60.")
-  ))
-  lead <- history_lead(root, sales, counter)
-  history_session(
-    lead,
-    store,
-    function(session, chat, saver) {
-      history_submit(session, chat, store, "One?")
-      # Room for one subagent's view, not for two.
-      one <- length(serialize(
-        lead$inspect_subagents("viewer"),
-        NULL,
-        version = 3
-      ))
-      lead$.__enclos_env__$private$.delegation_disclosure <-
-        DelegationDisclosure(
-          authorize = function(requester, scope) identical(requester, "viewer"),
-          max_bytes = round(one * 1.5)
-        )
-      session$setInputs(chat_history_new = 1L)
-      session$flushReact()
-      two <- history_submit(session, chat, store, "Two?")
-      expect_error(
-        lead$inspect_subagents("viewer"),
-        class = "deputy_disclosure_bound"
-      )
-      panel <- session$userData$panel
-      session$elapse(200)
-      views <- panel$views()
-      expect_length(views, 1L)
-      expect_identical(views[[1L]]$outcome$runtime$host_conversation_id, two)
-    },
-    panel = TRUE
-  )
-})
-
-test_that("other conversations' events don't crowd out the open one", {
-  counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  root <- local_runtime_server(list(
-    runtime_reply(tool = "ask_sales", arguments = list(task = "One?")),
-    runtime_reply("Lead: one."),
-    runtime_reply(tool = "ask_sales", arguments = list(task = "Two?")),
-    runtime_reply("Lead: two.")
-  ))
-  sales <- local_runtime_server(list(
-    runtime_reply(tool = "call_measure"),
-    runtime_reply("One is 60."),
-    runtime_reply(tool = "call_measure"),
-    runtime_reply("Two is 60.")
-  ))
-  lead <- history_lead(root, sales, counter)
-  history_session(
-    lead,
-    store,
-    function(session, chat, saver) {
-      history_submit(session, chat, store, "One?")
-      first <- lead$list_subagents()$delegation_id[[1L]]
-      session$setInputs(chat_history_new = 1L)
-      session$flushReact()
-      two <- history_submit(session, chat, store, "Two?")
-      panel <- session$userData$panel
-      session$elapse(200)
-      expect_length(panel$views(), 1L)
-      id <- panel$views()[[1L]]$outcome$runtime$delegation_id
-      session$setInputs(`panel-selected` = id)
-      session$elapse(200)
-      expect_identical(panel$selected(), id)
-      # A burst of events from the first conversation's subagent, more than
-      # the disclosure bound holds at once.
-      lead$.__enclos_env__$private$.delegation_disclosure <-
-        DelegationDisclosure(
-          authorize = function(requester, scope) identical(requester, "viewer"),
-          max_bytes = length(serialize(panel$views(), NULL, version = 3)) +
-            20000
-        )
-      for (i in seq_len(40L)) {
-        lead_observe_event(
-          lead,
-          first,
-          list(
-            type = "text",
-            data = list(text = strrep("x", 20000L)),
-            timestamp = Sys.time()
-          )
-        )
-      }
-      session$elapse(200)
-      views <- panel$views()
-      expect_length(views, 1L)
-      expect_identical(views[[1L]]$outcome$runtime$host_conversation_id, two)
-      # The open subagent stays selected, with no failure shown.
-      expect_identical(panel$selected(), id)
-      expect_no_match(panel$notice() %||% "", "unavailable")
-    },
-    panel = TRUE
-  )
-})
-
 test_that("the subagent panel shows saved subagents read-only", {
   counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  lead <- history_lead(history_root_server(), history_sales_server(), counter)
-  conversation <- NULL
-  history_session(lead, store, function(session, chat, saver) {
-    conversation <<- history_submit(session, chat, store, "Revenue?")
-  })
+  counter$calls <- 1L
+  seed <- history_saved_store_copy()
+  store <- seed$store
+  conversation <- seed$conversation
   restored <- history_lead(NULL, NULL, counter)
   history_session(
     restored,
@@ -511,13 +451,10 @@ test_that("the subagent panel shows saved subagents read-only", {
 
 test_that("saved subagents show to a requester who can't see live ones", {
   counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  lead <- history_lead(history_root_server(), history_sales_server(), counter)
-  conversation <- NULL
-  history_session(lead, store, function(session, chat, saver) {
-    conversation <<- history_submit(session, chat, store, "Revenue?")
-  })
+  counter$calls <- 1L
+  seed <- history_saved_store_copy()
+  store <- seed$store
+  conversation <- seed$conversation
   # The reopening session may read saved conversations, not live subagents.
   restored <- history_lead(NULL, NULL, counter)
   restored$.__enclos_env__$private$.delegation_disclosure <-
@@ -546,7 +483,7 @@ test_that("saved subagents show to a requester who can't see live ones", {
   expect_identical(counter$calls, 1L)
 })
 
-test_that("live subagents show to a requester who can't see saved ones", {
+test_that("live subagents, status and redaction respect saved-record disclosure", {
   counter <- new.env()
   counter$calls <- 0L
   store <- HistoryTestStore$new(withr::local_tempdir())
@@ -557,42 +494,10 @@ test_that("live subagents show to a requester who can't see saved ones", {
     function(session, chat, saver) {
       history_submit(session, chat, store, "Revenue?")
       expect_length(saver$restored(), 1L)
+      expect_identical(saver$status()$saved, 1L)
+
       # The requester may read live subagents, not the conversation's
       # saved records.
-      lead$.__enclos_env__$private$.delegation_disclosure <-
-        DelegationDisclosure(
-          authorize = function(requester, scope) {
-            identical(requester, "viewer") &&
-              is.null(scope$chat_conversation_id)
-          }
-        )
-      panel <- session$userData$panel
-      session$elapse(200)
-      views <- panel$views()
-      expect_length(views, 1L)
-      id <- views[[1L]]$outcome$runtime$delegation_id
-      session$setInputs(`panel-selected` = id)
-      session$elapse(200)
-      expect_identical(panel$selected(), id)
-      expect_no_match(panel$notice() %||% "", "unavailable")
-    },
-    panel = TRUE
-  )
-})
-
-test_that("status counts saved subagents only for requesters who may see them", {
-  counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  lead <- history_lead(history_root_server(), history_sales_server(), counter)
-  history_session(
-    lead,
-    store,
-    function(session, chat, saver) {
-      history_submit(session, chat, store, "Revenue?")
-      expect_identical(saver$status()$saved, 1L)
-      # The requester may read live subagents, not the conversation's saved
-      # records.
       lead$.__enclos_env__$private$.delegation_disclosure <-
         DelegationDisclosure(
           authorize = function(requester, scope) {
@@ -607,23 +512,18 @@ test_that("status counts saved subagents only for requesters who may see them", 
         list(running = 0L, transcripts = 0L, children = 0L)
       )
       expect_match(status$error, "not available")
-    }
-  )
-})
 
-test_that("a redactor that removes the conversation keeps live subagents", {
-  counter <- new.env()
-  counter$calls <- 0L
-  store <- HistoryTestStore$new(withr::local_tempdir())
-  lead <- history_lead(history_root_server(), history_sales_server(), counter)
-  history_session(
-    lead,
-    store,
-    function(session, chat, saver) {
-      history_submit(session, chat, store, "Revenue?")
-      # The views leave out which conversation a subagent ran in, and the
-      # requester may not read the saved records, so only the live
-      # subagent can be listed.
+      panel <- session$userData$panel
+      session$elapse(200)
+      views <- panel$views()
+      expect_length(views, 1L)
+      id <- views[[1L]]$outcome$runtime$delegation_id
+      session$setInputs(`panel-selected` = id)
+      session$elapse(200)
+      expect_identical(panel$selected(), id)
+      expect_no_match(panel$notice() %||% "", "unavailable")
+
+      # A redactor that removes the conversation still keeps live subagents.
       lead$.__enclos_env__$private$.delegation_disclosure <-
         DelegationDisclosure(
           authorize = function(requester, scope) {
@@ -635,7 +535,6 @@ test_that("a redactor that removes the conversation keeps live subagents", {
             view
           }
         )
-      panel <- session$userData$panel
       session$elapse(200)
       views <- panel$views()
       expect_length(views, 1L)

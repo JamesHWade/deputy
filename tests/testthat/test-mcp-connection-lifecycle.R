@@ -91,7 +91,7 @@ test_that("registry changes cannot detach an active MCP call from interruption",
   }
 })
 
-test_that("clones do not retain the original Agent's pending executions", {
+test_that("clones and mismatched contexts cannot cancel an owner's active MCP requests", {
   config <- mcp_test_config()
   owner <- Agent$new(chat = create_mock_chat())
   connection <- McpConnection$new(
@@ -107,6 +107,8 @@ test_that("clones do not retain the original Agent's pending executions", {
   clone <- owner$clone()
   expect_length(clone$get_tools(), 0L)
   expect_match(paste(mcp_test_await(first)), "empty")
+
+  # A clone does not retain the original Agent's pending executions.
   later_request <- connection$tools()$state(operation = "slow")
   clone$add_hook(HookMatcher("UserPromptSubmit", callback = function(...) {
     clone$interrupt()
@@ -118,20 +120,11 @@ test_that("clones do not retain the original Agent's pending executions", {
   expect_identical(connection$status()$state, "busy")
   expect_match(paste(mcp_test_await(later_request)), "empty")
   expect_identical(connection$status()$state, "idle")
-})
 
-test_that("interruption cannot cancel MCP requests owned by a different context", {
+  # Neither a loaded different-owner session nor a run_context override can
+  # cancel an active request owned by the original context.
+  owner$register_tools(connection$tools())
   for (scenario in c("loaded", "run")) {
-    config <- mcp_test_config()
-    owner <- Agent$new(chat = create_mock_chat())
-    connection <- McpConnection$new(
-      config$path,
-      "fixture",
-      owner,
-      tools = "state"
-    )
-    withr::defer(connection$close())
-    owner$register_tools(connection$tools())
     actor <- if (scenario == "loaded") owner$clone() else owner
     if (scenario == "loaded") {
       saved <- Agent$new(
@@ -165,6 +158,5 @@ test_that("interruption cannot cancel MCP requests owned by a different context"
       paste(mcp_test_await(connection$tools()$state(operation = "get"))),
       "empty"
     )
-    connection$close()
   }
 })

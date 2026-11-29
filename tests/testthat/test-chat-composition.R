@@ -260,7 +260,7 @@ test_that("composition retains failed and cancelled invocations without retry", 
 test_that("composition rejects failed specialists with a bounded outcome", {
   child <- owned_test_agent()
   child$.__enclos_env__$private$.chat$stream_async <- function(...) {
-    abort_deputy(strrep("application failure ", 10000L))
+    abort_deputy(strrep("application failure ", 400L))
   }
   setup <- composition_parent(child)
 
@@ -280,7 +280,7 @@ test_that("composition rejects failed specialists with a bounded outcome", {
   expect_lt(nchar(tool_error, type = "bytes"), 4096L)
   expect_match(tool_error, "application failure", fixed = TRUE)
   expect_identical(
-    grepl(strrep("application failure ", 10000L), tool_error, fixed = TRUE),
+    grepl(strrep("application failure ", 400L), tool_error, fixed = TRUE),
     FALSE
   )
   expect_identical(

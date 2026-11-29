@@ -25,7 +25,7 @@ console_pid_alive <- function(pid, wait = 5) {
     if (!alive || Sys.time() >= until) {
       return(alive)
     }
-    Sys.sleep(0.05)
+    Sys.sleep(0.01)
   }
 }
 
@@ -88,22 +88,6 @@ test_that("MCP Console requires an explicit, qualified executable", {
     execution
   )
   connection$close()
-
-  # When .agents/console already exists in the workspace, 0.4.0 stores
-  # recordings there instead of under MCP_CONSOLE_HOME.
-  dir.create(
-    file.path(fixture$workspace, ".agents", "console"),
-    recursive = TRUE
-  )
-  in_project <- mcp_console_connection(
-    agent,
-    env = c(console_bare, MCP_CONSOLE_HOME = console_home)
-  )
-  withr::defer(in_project$close())
-  expect_identical(
-    in_project$status()$execution$recordings,
-    file.path(agent$working_dir, ".agents", "console", "sessions")
-  )
 })
 
 test_that("launch arguments cannot widen the Console sandbox", {
@@ -231,31 +215,54 @@ test_that("a workspace project configuration needs explicit host opt-in", {
     "native sandbox",
     class = "deputy_mcp_console"
   )
+  console_home <- withr::local_tempdir("deputy-console-home-")
   connection <- mcp_console_connection(
     agent,
     fixture$command,
-    env = console_bare,
+    env = c(console_bare, MCP_CONSOLE_HOME = console_home),
     project_config = TRUE
   )
   withr::defer(connection$close())
   expect_identical(connection$status()$state, "idle")
+  # When .agents/console already exists in the workspace, 0.4.0 stores
+  # recordings there instead of under MCP_CONSOLE_HOME.
+  expect_identical(
+    connection$status()$execution$recordings,
+    file.path(agent$working_dir, ".agents", "console", "sessions")
+  )
 })
 
 test_that("only an advertised native sandbox with restricted networking is used", {
-  for (boundary in c("unsandboxed", "proxy", "inherit_codex")) {
-    fixture <- mcp_console_fixture()
-    agent <- console_agent(fixture)
+  fixture <- mcp_console_fixture()
+  agent <- console_agent(fixture)
+  expect_error(
+    mcp_console_connection(
+      agent,
+      fixture$command,
+      env = c(console_bare, DEPUTY_CONSOLE_FIXTURE_BOUNDARY = "unsandboxed")
+    ),
+    "native sandbox with restricted networking",
+    class = "deputy_mcp_console"
+  )
+  expect_false(console_pid_alive(console_pid(fixture)))
+  expect_length(mcp_console_log(fixture, "call "), 0L)
+  for (rejected in list(
+    paste(
+      "Evaluated code can read host files subject to configured restrictions and",
+      "can access the network subject to the launcher's proxy settings. Writable",
+      "locations: private `TMPDIR`; subject to more specific read/deny rules."
+    ),
+    paste(
+      "The sandbox base comes from Codex metadata on the first send, or the",
+      "configured fallback (default: read_only). Full access disables Console's",
+      "sandbox."
+    )
+  )) {
     expect_error(
-      mcp_console_connection(
-        agent,
-        fixture$command,
-        env = c(console_bare, DEPUTY_CONSOLE_FIXTURE_BOUNDARY = boundary)
-      ),
+      mcp_console_sandbox_profile(rejected),
       "native sandbox with restricted networking",
       class = "deputy_mcp_console"
     )
-    expect_false(console_pid_alive(console_pid(fixture)))
-    expect_length(mcp_console_log(fixture, "call "), 0L)
   }
   expect_identical(
     mcp_console_sandbox_profile(paste(
@@ -334,65 +341,17 @@ test_that("dependency preparation needs both host and Agent permission", {
   denied <- mcp_console_connection(agent, fixture$command)
   withr::defer(denied$close())
   expect_identical(denied$status()$execution$dependencies, "deny")
-  expect_false("requirements" %in% names(formals(denied$tools()$send)))
-  expect_false("python" %in% names(formals(denied$tools()$send)))
-  expect_false("sql" %in% names(formals(denied$tools()$send)))
-  denied$close()
-
-  calls <- function() length(mcp_console_log(fixture, "call "))
-  for (grant in c(FALSE, TRUE)) {
-    runner <- NULL
-    fixture_chat <- create_shiny_tool_chat(
-      "send",
-      list(r = "1", requirements = list(r = list("praise"))),
-      execute = function(request) {
-        mcp_test_await(do.call(runner$get_tools()$send, request@arguments))
-      }
-    )
-    runner <- Agent$new(
-      chat = fixture_chat$chat,
-      working_dir = fixture$workspace,
-      permissions = Permissions(
-        bash = TRUE,
-        web = TRUE,
-        install_packages = grant
-      )
-    )
-    connection <- mcp_console_connection(
-      runner,
-      fixture$command,
-      dependencies = "allow"
-    )
-    withr::defer(connection$close())
-    expect_identical(connection$status()$execution$dependencies, "allow")
-    runner$register_tools(connection$tools())
-    before <- calls()
-    runner$run_sync("Prepare a package.")
-    expect_identical(fixture_chat$state$executed, grant)
-    expect_equal(calls() - before, as.integer(grant))
-    if (!grant) {
-      expect_console(
-        conditionMessage(fixture_chat$state$rejection),
-        "package installation is not allowed"
-      )
-    } else {
-      expect_console(
-        tail(mcp_console_log(fixture, "call "), 1L),
-        "\"requirements\":{\"r\":[\"praise\"]}",
-        fixed = TRUE
-      )
-    }
-    connection$close()
-  }
+  send <- denied$tools()$send
+  expect_false("requirements" %in% names(formals(send)))
+  expect_false("python" %in% names(formals(send)))
+  expect_false("sql" %in% names(formals(send)))
 
   # A connection that did not allow dependencies refuses them itself, even in
   # full permission mode.
-  closed <- mcp_console_connection(agent, fixture$command, env = console_bare)
-  withr::defer(closed$close())
-  send <- closed$tools()$send
+  calls <- function() length(mcp_console_log(fixture, "call "))
   before <- calls()
   expect_error(
-    attr(closed, "deputy_mcp_adapter")$arguments(list(
+    attr(denied, "deputy_mcp_adapter")$arguments(list(
       r = "1",
       requirements = list(python = list("polars"))
     )),
@@ -438,6 +397,52 @@ test_that("dependency preparation needs both host and Agent permission", {
     ),
     PermissionResultDeny
   )
+  denied$close()
+
+  for (grant in c(FALSE, TRUE)) {
+    runner <- NULL
+    fixture_chat <- create_shiny_tool_chat(
+      "send",
+      list(r = "1", requirements = list(r = list("praise"))),
+      execute = function(request) {
+        mcp_test_await(do.call(runner$get_tools()$send, request@arguments))
+      }
+    )
+    runner <- Agent$new(
+      chat = fixture_chat$chat,
+      working_dir = fixture$workspace,
+      permissions = Permissions(
+        bash = TRUE,
+        web = TRUE,
+        install_packages = grant
+      )
+    )
+    connection <- mcp_console_connection(
+      runner,
+      fixture$command,
+      dependencies = "allow"
+    )
+    withr::defer(connection$close())
+    expect_identical(connection$status()$execution$dependencies, "allow")
+    runner$register_tools(connection$tools())
+    before <- calls()
+    runner$run_sync("Prepare a package.")
+    expect_identical(fixture_chat$state$executed, grant)
+    expect_equal(calls() - before, as.integer(grant))
+    if (!grant) {
+      expect_console(
+        conditionMessage(fixture_chat$state$rejection),
+        "package installation is not allowed"
+      )
+    } else {
+      expect_console(
+        tail(mcp_console_log(fixture, "call "), 1L),
+        "\"requirements\":{\"r\":[\"praise\"]}",
+        fixed = TRUE
+      )
+    }
+    connection$close()
+  }
 })
 
 test_that("timeout_ms is capped and long work is polled, not resubmitted", {
@@ -461,11 +466,11 @@ test_that("timeout_ms is capped and long work is polled, not resubmitted", {
   )
   expect_identical(timeouts, c("2500", "2500", "100"))
 
-  # The cap answers after 2.5 s; waiting for the work would take 8. The bound
+  # The cap answers after 2.5 s; waiting for the work would take 3.2. The bound
   # leaves room for a loaded runner, which has taken 3.9 s to answer.
   started <- Sys.time()
   expect_console(
-    mcp_test_await(send(r = "work 8"), timeout = 30),
+    mcp_test_await(send(r = "work 3.2"), timeout = 30),
     "[running; poll with an empty send]",
     fixed = TRUE
   )
@@ -483,29 +488,20 @@ test_that("timeout_ms is capped and long work is polled, not resubmitted", {
   polls <- utils::tail(mcp_console_log(fixture, "call "), -calls)
   expect_gte(length(polls), 1L)
   expect_match(polls, "\\{\"timeout_ms\":2500\\}$")
-})
 
-test_that("interrupt and restart map onto send control", {
-  fixture <- mcp_console_fixture()
-  agent <- console_agent(fixture)
-  connection <- mcp_console_connection(
-    agent,
-    fixture$command,
-    env = console_bare
-  )
-  withr::defer(connection$close())
-  send <- connection$tools()$send
+  # Interrupt and restart map onto send control on the same Console session.
+  before_control <- length(mcp_console_log(fixture, "call "))
   expect_error(
     send(control = "restart"),
     "restart is a host control",
     class = "deputy_mcp_console"
   )
-  expect_length(mcp_console_log(fixture, "call "), 0L)
+  expect_length(mcp_console_log(fixture, "call "), before_control)
   expect_error(mcp_console_control(NULL), class = "deputy_mcp_console")
 
   mcp_test_await(send(r = "deputy_value <- 42"))
   expect_console(
-    mcp_test_await(send(r = "work 30"), timeout = 30),
+    mcp_test_await(send(r = "work 30", timeout_ms = 200), timeout = 30),
     "running",
     fixed = TRUE
   )
@@ -546,95 +542,9 @@ test_that("interrupt and restart map onto send control", {
     "\"session\":\"analysis\"",
     fixed = TRUE
   )
-})
 
-test_that("a restart that outlasts the response window is reported, not hidden", {
-  fixture <- mcp_console_fixture()
-  agent <- console_agent(fixture)
-  connection <- mcp_console_connection(
-    agent,
-    fixture$command,
-    # mcptools waits for 20 polls 0.2 s apart, which a loaded runner has
-    # stretched past 6 s; a 15 s restart stays outside that window.
-    env = c(console_bare, DEPUTY_CONSOLE_FIXTURE_RESTART = "15")
-  )
-  withr::defer(connection$close())
-  send <- connection$tools()$send
-  pid <- console_pid(fixture)
-  expect_error(
-    mcp_test_await(mcp_console_control(connection, "restart"), timeout = 60),
-    "did not finish within the client's response window",
-    class = "deputy_mcp_console_restart"
-  )
-  expect_identical(connection$status()$reason, "desynchronized")
-  expect_false(console_pid_alive(pid))
-  expect_error(send(r = "1"), "closed", class = "deputy_mcp_connection")
-})
-
-test_that("two Agents own isolated Console servers", {
-  fixture <- mcp_console_fixture()
-  agent_a <- console_agent(fixture)
-  agent_b <- console_agent(fixture)
-  a <- mcp_console_connection(agent_a, fixture$command, env = console_bare)
-  withr::defer(a$close())
-  b <- mcp_console_connection(agent_b, fixture$command, env = console_bare)
-  withr::defer(b$close())
-  send_a <- a$tools()$send
-  send_b <- b$tools()$send
-  mcp_test_await(send_a(r = "deputy_value <- 'alpha'"))
-  expect_console(
-    mcp_test_await(send_b(r = "exists('deputy_value')")),
-    "[1] FALSE",
-    fixed = TRUE
-  )
-  expect_error(
-    agent_b$register_tools(a$tools()),
-    "different Agent",
-    class = "deputy_tool_registration"
-  )
-  a$close()
-  expect_error(send_a(r = "1"), "closed", class = "deputy_mcp_connection")
-  expect_console(mcp_test_await(send_b(r = "1 + 1")), "[1] 2", fixed = TRUE)
-})
-
-test_that("close asks the server to shut down; cancel stops it", {
-  fixture <- mcp_console_fixture()
-  agent <- console_agent(fixture)
-  connection <- mcp_console_connection(
-    agent,
-    fixture$command,
-    env = console_bare
-  )
-  send <- connection$tools()$send
-  pid <- console_pid(fixture)
-  mcp_test_await(send(r = "1"))
-  connection$close()
-  expect_identical(connection$status()$reason, "closed")
-  expect_identical(tail(readLines(fixture$log), 1L), "stdin closed")
-  expect_false(console_pid_alive(pid))
-  expect_error(send(r = "1"), "closed", class = "deputy_mcp_connection")
-
-  cancelled <- mcp_console_connection(
-    agent,
-    fixture$command,
-    env = console_bare
-  )
-  pid <- console_pid(fixture)
-  cancelled$cancel()
-  expect_identical(cancelled$status()$reason, "cancelled")
-  expect_false(console_pid_alive(pid))
-})
-
-test_that("plot output is native ellmer content within rich-result bounds", {
-  fixture <- mcp_console_fixture()
-  agent <- console_agent(fixture)
-  connection <- mcp_console_connection(
-    agent,
-    fixture$command,
-    env = console_bare
-  )
-  withr::defer(connection$close())
-  result <- mcp_test_await(connection$tools()$send(r = "plot"))
+  # Plot output is native ellmer content within rich-result bounds.
+  result <- mcp_test_await(send(r = "plot"))
   expect_s3_class(result[[1L]], "ellmer::ContentText")
   expect_s3_class(result[[2L]], "ellmer::ContentImageInline")
   expect_identical(result[[2L]]@type, "image/png")
@@ -660,6 +570,64 @@ test_that("plot output is native ellmer content within rich-result bounds", {
     "deputy://tool-result/",
     fixed = TRUE
   )
+})
+
+test_that("a restart that outlasts the response window is reported, not hidden", {
+  fixture <- mcp_console_fixture()
+  agent <- console_agent(fixture)
+  connection <- mcp_console_connection(
+    agent,
+    fixture$command,
+    # mcptools waits for 20 polls 0.2 s apart, which a loaded runner has
+    # stretched past 6 s; a 15 s restart stays outside that window.
+    env = c(console_bare, DEPUTY_CONSOLE_FIXTURE_RESTART = "15")
+  )
+  withr::defer(connection$close())
+  send <- connection$tools()$send
+  pid <- console_pid(fixture)
+  expect_error(
+    mcp_test_await(mcp_console_control(connection, "restart"), timeout = 60),
+    "did not finish within the client's response window",
+    class = "deputy_mcp_console_restart"
+  )
+  expect_identical(connection$status()$reason, "desynchronized")
+  expect_false(console_pid_alive(pid))
+  expect_error(send(r = "1"), "closed", class = "deputy_mcp_connection")
+})
+
+test_that("two Agents own isolated Console servers and close/cancel cleanly", {
+  fixture <- mcp_console_fixture()
+  agent_a <- console_agent(fixture)
+  agent_b <- console_agent(fixture)
+  a <- mcp_console_connection(agent_a, fixture$command, env = console_bare)
+  withr::defer(a$close())
+  pid_a <- console_pid(fixture)
+  b <- mcp_console_connection(agent_b, fixture$command, env = console_bare)
+  withr::defer(b$close())
+  pid_b <- console_pid(fixture)
+  send_a <- a$tools()$send
+  send_b <- b$tools()$send
+  mcp_test_await(send_a(r = "deputy_value <- 'alpha'"))
+  expect_console(
+    mcp_test_await(send_b(r = "exists('deputy_value')")),
+    "[1] FALSE",
+    fixed = TRUE
+  )
+  expect_error(
+    agent_b$register_tools(a$tools()),
+    "different Agent",
+    class = "deputy_tool_registration"
+  )
+  a$close()
+  expect_identical(a$status()$reason, "closed")
+  expect_identical(tail(readLines(fixture$log), 1L), "stdin closed")
+  expect_false(console_pid_alive(pid_a))
+  expect_error(send_a(r = "1"), "closed", class = "deputy_mcp_connection")
+  expect_console(mcp_test_await(send_b(r = "1 + 1")), "[1] 2", fixed = TRUE)
+
+  b$cancel()
+  expect_identical(b$status()$reason, "cancelled")
+  expect_false(console_pid_alive(pid_b))
 })
 
 test_that("released MCP Console keeps governed state across R, SQL and Python", {

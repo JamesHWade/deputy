@@ -182,13 +182,8 @@ test_that("cross-process locks block writers without blocking inspection", {
   path <- approval_store_create(directory, record)
   lock <- approval_store_lock(path)
   withr::defer(approval_store_unlock(lock))
-  result <- callr::r(
-    function(path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  result <- run_in_deputy_worker(
+    function(path) {
       read <- getFromNamespace("approval_store_read", "deputy")
       lock <- getFromNamespace("approval_store_lock", "deputy")
       list(
@@ -198,8 +193,7 @@ test_that("cross-process locks block writers without blocking inspection", {
         })
       )
     },
-    args = list(path, getNamespaceInfo(asNamespace("deputy"), "path")),
-    libpath = .libPaths()
+    args = list(path = path)
   )
   expect_identical(result$record, record)
   expect_identical(result$error, "busy")
