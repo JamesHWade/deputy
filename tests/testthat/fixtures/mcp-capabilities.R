@@ -9,10 +9,12 @@ capabilities <- if (length(args) > 1L) {
 } else {
   c("tools", "resources", "prompts")
 }
-capabilities <- stats::setNames(
-  rep(list(object), length(capabilities)),
-  capabilities
-)
+capabilities <- rep(list(object), length(capabilities))
+names(capabilities) <- if (length(args) > 1L) {
+  strsplit(args[[2L]], ",", fixed = TRUE)[[1L]]
+} else {
+  c("tools", "resources", "prompts")
+}
 repeat {
   line <- readLines(input, 1L, warn = FALSE)
   if (!length(line)) {
@@ -65,7 +67,7 @@ repeat {
           value <- arguments$value
         }
         if (identical(arguments$operation, "slow")) {
-          Sys.sleep(2)
+          Sys.sleep(0.5)
         }
         if (identical(arguments$operation, "crash")) {
           quit(save = "no", status = 7)

@@ -52,8 +52,32 @@ install_request_callbacks <- function(agent) {
   invisible(NULL)
 }
 
-# Defined once so coro reuses its state machine for every model request.
-request_start_async <- coro::async(function(agent, private, turns) {
+request_start_async <- function(agent, private, turns) {
+  on_error <- function(error) {
+    retain_pending_tool_results(agent, turns)
+    rlang::cnd_signal(error)
+  }
+  run_after_hooks <- function() {
+    # All tool results have settled; ellmer has not stored or dispatched
+    # the pending user turn yet. Count its contents without appending it.
+    # Compaction rewrites the system prompt and the turns the model is
+    # working from, so inside a run it waits for the next run unless the
+    # context has passed the policy's in-run ceiling.
+    state <- private$current_run_state
+    if (state$task_requests > 0L && !isTRUE(state$wrap_up_active)) {
+      pending <- utils::tail(turns, 1L)[[1L]]
+      compacted <- private$maybe_auto_compact(
+        messages = pending@contents,
+        mid_run = TRUE
+      )
+      if (promises::is.promising(compacted)) {
+        return(promises::then(compacted, function(ignored) {
+          begin_model_request(agent)
+        }))
+      }
+    }
+    begin_model_request(agent)
+  }
   tryCatch(
     {
       # PostToolUse promises are waited for here because ellmer does not wait
@@ -61,30 +85,26 @@ request_start_async <- coro::async(function(agent, private, turns) {
       # begin_model_request().
       held <- private$take_held_hooks()
       if (length(held)) {
-        coro::await(promises::promise_all(.list = held))
+        promises::then(
+          promises::promise_all(.list = held),
+          function(ignored) run_after_hooks()
+        ) |>
+          promises::catch(on_error)
+      } else {
+        res <- run_after_hooks()
+        if (promises::is.promising(res)) {
+          promises::catch(res, on_error)
+        } else {
+          promises::promise_resolve(res)
+        }
       }
-
-      # All tool results have settled; ellmer has not stored or dispatched
-      # the pending user turn yet. Count its contents without appending it.
-      # Compaction rewrites the system prompt and the turns the model is
-      # working from, so inside a run it waits for the next run unless the
-      # context has passed the policy's in-run ceiling.
-      state <- private$current_run_state
-      if (state$task_requests > 0L && !isTRUE(state$wrap_up_active)) {
-        pending <- utils::tail(turns, 1L)[[1L]]
-        coro::await(private$maybe_auto_compact(
-          messages = pending@contents,
-          mid_run = TRUE
-        ))
-      }
-      begin_model_request(agent)
     },
     error = function(error) {
       retain_pending_tool_results(agent, turns)
-      rlang::cnd_signal(error)
+      promises::promise_reject(error)
     }
   )
-})
+}
 
 retain_pending_tool_results <- function(agent, request_turns) {
   pending <- utils::tail(request_turns, 1L)[[1L]]

@@ -27,6 +27,8 @@ mcp_test_config <- function(
         fixture = list(
           command = file.path(R.home("bin"), "Rscript"),
           args = list(
+            "--vanilla",
+            "--default-packages=NULL",
             normalizePath(test_path("fixtures", "mcp-capabilities.R")),
             log,
             paste(capabilities, collapse = ",")
@@ -52,7 +54,10 @@ mcp_slow_config <- function(.local_envir = parent.frame()) {
   file.create(log)
   fixture <- normalizePath(test_path("fixtures", "mcp-slow.R"))
   rscript <- file.path(R.home("bin"), "Rscript")
-  server <- list(command = rscript, args = list(fixture, log))
+  server <- list(
+    command = rscript,
+    args = list("--vanilla", "--default-packages=NULL", fixture, log)
+  )
   path <- withr::local_tempfile(fileext = ".json", .local_envir = .local_envir)
   jsonlite::write_json(
     list(mcpServers = list(slow = server)),
@@ -89,6 +94,7 @@ mcp_console_fixture <- function(.local_envir = parent.frame()) {
       paste(
         "exec",
         shQuote(file.path(R.home("bin"), "Rscript")),
+        "--vanilla --default-packages=NULL",
         shQuote(fixture),
         shQuote(log),
         "\"$@\""

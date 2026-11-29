@@ -62,6 +62,9 @@ jobs:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
       TESTTHAT_CPUS: 4
+      # coro::async() / async_generator() build a fresh state-machine closure
+      # per call; disabling JIT avoids recompiling and discarding it each time.
+      R_ENABLE_JIT: 0
 
     steps:
       - uses: actions/checkout@v4
@@ -98,6 +101,9 @@ jobs:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
       TESTTHAT_CPUS: 4
+      # coro::async() / async_generator() build a fresh state-machine closure
+      # per call; disabling JIT avoids recompiling and discarding it each time.
+      R_ENABLE_JIT: 0
 
     steps:
       - uses: actions/checkout@v4

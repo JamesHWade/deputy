@@ -82,13 +82,8 @@ test_that("an ending prints and survives saveRDS in a fresh process", {
   )
   saveRDS(endings, path)
 
-  restored <- callr::r(
-    function(path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  restored <- run_in_deputy_worker(
+    function(path) {
       values <- readRDS(path)
       ns <- asNamespace("deputy")
       list(
@@ -103,10 +98,7 @@ test_that("an ending prints and survives saveRDS in a fresh process", {
         output = lapply(values, function(value) capture.output(print(value)))
       )
     },
-    args = list(
-      path = path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
-    )
+    args = list(path = path)
   )
 
   expect_true(all(unlist(restored$classes)))

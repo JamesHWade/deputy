@@ -102,16 +102,31 @@ r_session_tool_agent_event <- function(private, type, record, ...) {
 
 r_session_tool_notify_observers <- function(private, phase, payload) {
   callbacks <- private[[paste0(".tool_", phase, "_observers")]]
+  if (!length(callbacks)) {
+    return(promises::promise_resolve(invisible(NULL)))
+  }
   r_session_tool_notify_async(callbacks, payload)
 }
 
-# Defined once so coro reuses its state machine for every notification.
-r_session_tool_notify_async <- coro::async(function(callbacks, payload) {
-  for (callback in callbacks) {
-    coro::await(callback(payload))
+r_session_tool_notify_async <- function(callbacks, payload) {
+  idx <- 1L
+  n <- length(callbacks)
+  step <- function() {
+    while (idx <= n) {
+      cb <- callbacks[[idx]]
+      idx <<- idx + 1L
+      res <- tryCatch(
+        cb(payload),
+        error = function(error) promises::promise_reject(error)
+      )
+      if (promises::is.promising(res)) {
+        return(promises::then(res, function(ignored) step()))
+      }
+    }
+    promises::promise_resolve(invisible(NULL))
   }
-  invisible(NULL)
-})
+  step()
+}
 
 r_session_tool_notify <- function(private, message, record, ...) {
   do.call(
@@ -439,76 +454,19 @@ r_session_tool_dispatcher <- function(
     }
 
     pending <- TRUE
-    coro::async(function() {
-      value <- tryCatch(
-        {
-          live()
-          admitted <- with_r_session_tool_context(
-            tool_context,
-            private$handle_tool_request(request)
-          )
-          # A hook may answer with a promise. A denial or a stop rejects it,
-          # as a plain denial throws.
-          if (promises::is.promising(admitted)) {
-            coro::await(admitted)
-          }
-          coro::await(r_session_tool_notify_observers(
-            private,
-            "request",
-            request
-          ))
-          live()
-          selected_current(name)
-          execution <- private$begin_tool_execution(name, request_id)
-          if (!is_nonempty_string(execution)) {
-            r_session_tool_dispatch_abort(
-              "Nested tool execution could not be admitted."
-            )
-          }
-          resolved <- arguments
-          if (
-            !identical(
-              tool_metadata(selected[[name]]$source)$source$type,
-              "mcp"
-            )
-          ) {
-            resolved <- private$resolve_tool_arguments(name, arguments)
-          }
-          coro::await(with_r_session_tool_context(
-            tool_context,
-            private$execute_tool(selected[[name]]$source, resolved, execution)
-          ))
-        },
-        error = identity
-      )
-      if (inherits(value, "condition")) {
-        result <- tryCatch(settle(error = value), error = identity)
-      } else {
-        result <- tryCatch(settle(value = value), error = identity)
-      }
-      # Governance has already recorded the outcome. User observers receive
-      # the same request identity without adding synthetic model turns.
-      if (
-        isTRUE(private$run_active) && identical(private$current_run_id, run_id)
-      ) {
-        if (inherits(result, "condition")) {
-          content <- ellmer::ContentToolResult(
-            error = result,
-            request = request
-          )
-        } else {
-          content <- ellmer::ContentToolResult(
-            value = result,
-            request = request
-          )
-        }
-        coro::await(r_session_tool_notify_observers(private, "result", content))
-      }
-      if (inherits(result, "condition")) {
-        stop(result)
-      }
-      result
-    })()
+    r_session_tool_dispatch_async(
+      private = private,
+      live = live,
+      settle = settle,
+      selected = selected,
+      selected_current = selected_current,
+      name = name,
+      request = request,
+      request_id = request_id,
+      arguments = arguments,
+      tool_context = tool_context,
+      run_id = run_id
+    )
   }
 
   # Settle every request still in flight when the enclosing R execution
@@ -551,3 +509,84 @@ r_session_tool_dispatcher <- function(
   attr(invoke, "deputy_r_session_run_id") <- run_id
   invoke
 }
+
+r_session_tool_dispatch_async <- coro::async(function(
+  private,
+  live,
+  settle,
+  selected,
+  selected_current,
+  name,
+  request,
+  request_id,
+  arguments,
+  tool_context,
+  run_id
+) {
+  value <- tryCatch(
+    {
+      live()
+      admitted <- with_r_session_tool_context(
+        tool_context,
+        private$handle_tool_request(request)
+      )
+      # A hook may answer with a promise. A denial or a stop rejects it,
+      # as a plain denial throws.
+      if (promises::is.promising(admitted)) {
+        coro::await(admitted)
+      }
+      coro::await(r_session_tool_notify_observers(
+        private,
+        "request",
+        request
+      ))
+      live()
+      selected_current(name)
+      execution <- private$begin_tool_execution(name, request_id)
+      if (!is_nonempty_string(execution)) {
+        r_session_tool_dispatch_abort(
+          "Nested tool execution could not be admitted."
+        )
+      }
+      resolved <- arguments
+      if (
+        !identical(
+          tool_metadata(selected[[name]]$source)$source$type,
+          "mcp"
+        )
+      ) {
+        resolved <- private$resolve_tool_arguments(name, arguments)
+      }
+      coro::await(with_r_session_tool_context(
+        tool_context,
+        private$execute_tool(selected[[name]]$source, resolved, execution)
+      ))
+    },
+    error = identity
+  )
+  if (inherits(value, "condition")) {
+    result <- tryCatch(settle(error = value), error = identity)
+  } else {
+    result <- tryCatch(settle(value = value), error = identity)
+  }
+  # Governance has already recorded the outcome. User observers receive
+  # the same request identity without adding synthetic model turns.
+  if (isTRUE(private$run_active) && identical(private$current_run_id, run_id)) {
+    if (inherits(result, "condition")) {
+      content <- ellmer::ContentToolResult(
+        error = result,
+        request = request
+      )
+    } else {
+      content <- ellmer::ContentToolResult(
+        value = result,
+        request = request
+      )
+    }
+    coro::await(r_session_tool_notify_observers(private, "result", content))
+  }
+  if (inherits(result, "condition")) {
+    stop(result)
+  }
+  result
+})

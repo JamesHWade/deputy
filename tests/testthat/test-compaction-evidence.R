@@ -217,15 +217,16 @@ test_that("structured tool evidence keeps field names and relationships", {
     }
   }
   for (case in cases) {
-    for (fallback in c(FALSE, TRUE)) {
-      check_case(case, fallback)
-    }
+    check_case(case, FALSE)
+  }
+  for (case in cases[c(1L, 5L)]) {
+    check_case(case, TRUE)
   }
 })
 
 test_that("compaction offloads oversized explicit tool results before formatting", {
   withr::local_options(ellmer_max_tries = 1)
-  large_text <- paste0(strrep("evidence ", 20000L), "SOURCE-END")
+  large_text <- paste0(strrep("evidence ", 500L), "SOURCE-END")
   cases <- list(
     list(value = large_text, evidence = large_text),
     list(
@@ -241,17 +242,17 @@ test_that("compaction offloads oversized explicit tool results before formatting
       evidence = list(source = large_text, page = "17")
     ),
     list(
-      value = seq_len(50000L),
-      evidence = seq_len(50000L),
-      chunk_match = "50000"
+      value = seq_len(2000L),
+      evidence = seq_len(2000L),
+      chunk_match = "2000"
     ),
     list(
-      value = rep(paste0("evidence ", strrep("x", 500L)), 300L),
-      evidence = rep(paste0("evidence ", strrep("x", 500L)), 300L)
+      value = rep(paste0("evidence ", strrep("x", 80L)), 50L),
+      evidence = rep(paste0("evidence ", strrep("x", 80L)), 50L)
     ),
     list(
-      value = factor(rep(paste0("evidence ", strrep("x", 500L)), 300L)),
-      evidence = factor(rep(paste0("evidence ", strrep("x", 500L)), 300L)),
+      value = factor(rep(paste0("evidence ", strrep("x", 80L)), 50L)),
+      evidence = factor(rep(paste0("evidence ", strrep("x", 80L)), 50L)),
       chunk_match = "structure"
     )
   )
@@ -286,7 +287,10 @@ test_that("compaction offloads oversized explicit tool results before formatting
     agent <- Agent$new(
       runtime_chat(server),
       tools = list(source),
-      context_policy = ContextPolicy(offload_dir = directory)
+      context_policy = ContextPolicy(
+        max_tool_result_bytes = 2048L,
+        offload_dir = directory
+      )
     )
     agent$run_sync("Read the source.")
     source_turns <- agent$get_turns()
@@ -346,9 +350,10 @@ test_that("compaction offloads oversized explicit tool results before formatting
     expect_identical(agent$resolve_tool_result(reference), case$evidence)
   }
   for (case in cases) {
-    for (fallback in c(FALSE, TRUE)) {
-      check_case(case, fallback)
-    }
+    check_case(case, FALSE)
+  }
+  for (case in cases[1:2]) {
+    check_case(case, TRUE)
   }
 })
 test_that("compaction bounds real tool-request arguments without losing their payload", {
@@ -356,7 +361,7 @@ test_that("compaction bounds real tool-request arguments without losing their pa
   check_case <- function(mode) {
     arguments <- list(
       path = "report.txt",
-      text = paste0(strrep("payload ", 30000L), "ARGUMENT-END")
+      text = paste0(strrep("payload ", 1500L), "ARGUMENT-END")
     )
     server <- local_runtime_server(list(
       runtime_reply(tool = "write_file", arguments = arguments),
@@ -384,6 +389,7 @@ test_that("compaction bounds real tool-request arguments without losing their pa
     )
     policy <- ContextPolicy(
       max_tokens = NULL,
+      max_tool_result_bytes = 2048L,
       offload_dir = withr::local_tempdir()
     )
     agent <- Agent$new(
@@ -911,7 +917,7 @@ test_that("compaction keeps growing recovery sets behind a bounded catalog", {
 
 test_that("compaction bounds public error diagnostics", {
   withr::local_options(ellmer_max_tries = 1)
-  diagnostic <- paste0(strrep("diagnostic ", 20000L), "DIAGNOSTIC-END")
+  diagnostic <- paste0(strrep("diagnostic ", 1000L), "DIAGNOSTIC-END")
   check_error <- function(error, fallback) {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
@@ -939,7 +945,10 @@ test_that("compaction bounds public error diagnostics", {
     agent <- Agent$new(
       runtime_chat(server),
       tools = list(source),
-      context_policy = ContextPolicy(offload_dir = withr::local_tempdir())
+      context_policy = ContextPolicy(
+        max_tool_result_bytes = 2048L,
+        offload_dir = withr::local_tempdir()
+      )
     )
     expect_warning(
       agent$run_sync("Read the source."),

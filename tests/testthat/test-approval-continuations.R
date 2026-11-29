@@ -195,9 +195,12 @@ test_that("approval restart preserves classed session results and checkpoint met
       class = "checkpoint_report"
     )
   )
-  # Keeping every lifecycle revision would exceed the default 50 MiB store
-  # during resume even though each individual state fits comfortably.
-  metadata$payload <- rep(as.raw(1), 12 * 1024^2)
+  # Cap the store at 512 KiB so five 150 KiB revisions exercise the same
+  # multi-revision pruning path as 12 MiB revisions under the 50 MiB default.
+  local_mocked_bindings(
+    approval_store_limit = function(max_bytes) min(max_bytes, 512 * 1024)
+  )
+  metadata$payload <- rep(as.raw(1), 150 * 1024)
   effects <- character()
   tool <- ellmer::tool(
     function(value) {
@@ -762,7 +765,7 @@ check_interrupted_approval <- function(abrupt = FALSE) {
   child <- callr::r_bg(
     function(package_path, path, directory, receipt, url, abrupt) {
       if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
+        pkgload::load_all(package_path, quiet = TRUE, helpers = FALSE)
       } else {
         library(deputy, lib.loc = dirname(package_path))
       }

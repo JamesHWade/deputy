@@ -97,7 +97,7 @@ test_that("an execution timeout settles the pending nested request", {
       "invisible(jsonlite::toJSON(1)); cat('warm')",
       "x <- tools$fetch(); cat('unreachable')"
     ),
-    timeout = 5
+    timeout = 0.4
   )
   # A first governed run starts the worker and loads the bridge's
   # dependencies, so the timed execution only has to send its request.
@@ -122,89 +122,110 @@ test_that("an execution timeout settles the pending nested request", {
 
   expect_true(is.function(resolve_late))
   resolve_late("late result")
-  r_bridge_run_later(0.5)
+  r_bridge_run_later(0.1)
   expect_identical(fixture$agent$last_run(), run)
   expect_identical(fixture$session$status()$queued, 0L)
 })
 
-test_that("worker rejects NA arguments instead of sending the string NA", {
-  calls <- 0L
-  fixture <- local_r_tool_journey(
-    r_bridge_test_tool(
-      function(x) {
-        calls <<- calls + 1L
-        x
-      },
-      arguments = list(x = ellmer::type_array(ellmer::type_number()))
-    ),
-    paste(
-      "tryCatch(tools$fetch(x = c(1, NA)),",
-      "error = function(e) cat('caught:', conditionMessage(e)))"
-    )
-  )
-  fixture$agent$chat("Send a missing value.")
-  text <- r_bridge_outer_text(fixture$agent)
-  expect_match(text, "caught:", fixed = TRUE)
-  expect_match(text, "without NA", fixed = TRUE)
-  expect_identical(calls, 0L)
-  expect_identical(fixture$agent$last_run()$usage$tool_calls, 1L)
-})
-
-test_that("sequential nested calls in one execution get distinct request IDs", {
+test_that("bridge validates NA args, assigns distinct IDs, preserves async data and MCP paths", {
+  na_calls <- 0L
   seen <- character()
-  fixture <- local_r_tool_journey(
-    r_bridge_test_tool(
-      function(x) {
-        seen <<- c(seen, x)
-        paste0("got ", x)
-      },
-      arguments = list(x = ellmer::type_string())
-    ),
-    paste(
-      ".deputy_tool_counter <- 0L;",
-      "a <- tools$fetch(x = 'first'); .deputy_tool_counter <- 0L;",
-      "b <- tools$fetch(x = 'second'); cat(a, b)"
-    )
-  )
-  fixture$agent$chat("Fetch twice.")
-  expect_identical(seen, c("first", "second"))
-  expect_match(
-    r_bridge_outer_text(fixture$agent),
-    "got first got second",
-    fixed = TRUE
-  )
-  expect_identical(fixture$agent$last_run()$usage$tool_calls, 3L)
-  ids <- vapply(
-    r_bridge_nested_ends(fixture$agent),
-    function(event) event$tool_call_id,
-    character(1)
-  )
-  expect_length(ids, 2L)
-  expect_false(anyDuplicated(ids) > 0L)
-})
-
-test_that("async tools preserve data attributes and notify async observers", {
   value <- list(
     matrix = matrix(1:6, 2),
     date = as.Date("2026-01-02"),
     factor = factor(c("b", "a"), levels = c("a", "b")),
     nothing = NULL
   )
-  fixture <- local_r_tool_journey(
-    r_bridge_test_tool(function() {
-      promises::promise(function(resolve, reject) {
-        later::later(function() resolve(value), 0.01)
-      })
-    }),
-    paste(
-      "x <- tools$fetch(); stopifnot(is.matrix(x$matrix),",
-      "identical(dim(x$matrix), c(2L,3L)), inherits(x$date,'Date'),",
-      "identical(levels(x$factor), c('a','b')), is.null(x$nothing)); cat('data retained')"
+  mcp_received <- NULL
+  mcp_tool <- ellmer::tool(
+    function(path) {
+      mcp_received <<- path
+      "remote contents"
+    },
+    name = "read_file",
+    description = "Read a remote file.",
+    arguments = list(path = ellmer::type_string("Remote path.")),
+    convert = FALSE,
+    annotations = ellmer::tool_annotations(
+      read_only_hint = TRUE,
+      open_world_hint = FALSE
     )
   )
+  attr(mcp_tool, "deputy_tool_source") <- list(
+    type = "mcp",
+    server = "fixture",
+    tool = "read_file"
+  )
+  tools <- list(
+    r_bridge_test_tool(
+      function(x) {
+        na_calls <<- na_calls + 1L
+        x
+      },
+      name = "fetch_num",
+      arguments = list(x = ellmer::type_array(ellmer::type_number()))
+    ),
+    r_bridge_test_tool(
+      function(x) {
+        seen <<- c(seen, x)
+        paste0("got ", x)
+      },
+      name = "fetch_str",
+      arguments = list(x = ellmer::type_string())
+    ),
+    r_bridge_test_tool(
+      function() {
+        promises::promise(function(resolve, reject) {
+          later::later(function() resolve(value), 0.01)
+        })
+      },
+      name = "fetch_async"
+    ),
+    mcp_tool
+  )
+  steps <- c(
+    paste(
+      "tryCatch(tools$fetch_num(x = c(1, NA)),",
+      "error = function(e) cat('caught:', conditionMessage(e)))"
+    ),
+    paste(
+      ".deputy_tool_counter <- 0L;",
+      "a <- tools$fetch_str(x = 'first'); .deputy_tool_counter <- 0L;",
+      "b <- tools$fetch_str(x = 'second'); cat(a, b)"
+    ),
+    paste(
+      "x <- tools$fetch_async(); stopifnot(is.matrix(x$matrix),",
+      "identical(dim(x$matrix), c(2L,3L)), inherits(x$date,'Date'),",
+      "identical(levels(x$factor), c('a','b')), is.null(x$nothing)); cat('data retained')"
+    ),
+    "cat(tools$read_file(path='relative.txt'))"
+  )
+  replies <- unlist(
+    lapply(steps, function(step) {
+      list(
+        runtime_reply(tool = "run_r_code", arguments = list(code = step)),
+        runtime_reply("done")
+      )
+    }),
+    recursive = FALSE
+  )
+  server <- local_runtime_server(replies)
+  agent <- Agent$new(
+    chat = runtime_chat(server),
+    tools = tools,
+    permissions = Permissions(r_code = TRUE),
+    working_dir = withr::local_tempdir()
+  )
+  session <- RSession$new(
+    agent,
+    tools = c("fetch_num", "fetch_str", "fetch_async", "read_file"),
+    timeout = 30
+  )
+  withr::defer(session$close())
+  agent$register_tools(session$tools())
   observed <- list()
-  fixture$agent$on_tool_result(function(result) {
-    if (!identical(result@request@name, "fetch")) {
+  agent$on_tool_result(function(result) {
+    if (!identical(result@request@name, "fetch_async")) {
       return(NULL)
     }
     promises::promise(function(resolve, reject) {
@@ -217,78 +238,115 @@ test_that("async tools preserve data attributes and notify async observers", {
       )
     })
   })
-  fixture$agent$chat("Fetch and inspect data.")
-  expect_match(
-    r_bridge_outer_text(fixture$agent),
-    "data retained",
-    fixed = TRUE
+
+  # 1. Worker rejects NA arguments instead of sending the string NA.
+  agent$chat("Send a missing value.")
+  text <- r_bridge_outer_text(agent)
+  expect_match(text, "caught:", fixed = TRUE)
+  expect_match(text, "without NA", fixed = TRUE)
+  expect_identical(na_calls, 0L)
+  expect_identical(agent$last_run()$usage$tool_calls, 1L)
+
+  # 2. Sequential nested calls in one execution get distinct request IDs.
+  agent$chat("Fetch twice.")
+  expect_identical(seen, c("first", "second"))
+  expect_match(r_bridge_outer_text(agent), "got first got second", fixed = TRUE)
+  expect_identical(agent$last_run()$usage$tool_calls, 3L)
+  ids <- vapply(
+    r_bridge_nested_ends(agent, name = "fetch_str"),
+    function(event) event$tool_call_id,
+    character(1)
   )
+  expect_length(ids, 2L)
+  expect_false(anyDuplicated(ids) > 0L)
+
+  # 3. Async tools preserve data attributes and notify async observers.
+  agent$chat("Fetch and inspect data.")
+  expect_match(r_bridge_outer_text(agent), "data retained", fixed = TRUE)
   expect_length(observed, 1L)
   expect_identical(observed[[1L]]@value, value)
-  expect_identical(fixture$agent$last_run()$usage$tool_calls, 2L)
-  nested <- Filter(
-    function(event) {
-      identical(event$type, "tool_end") &&
-        identical(event$tool_name, "fetch")
-    },
-    fixture$agent$last_run()$events
-  )[[1L]]
+  expect_identical(agent$last_run()$usage$tool_calls, 2L)
+  nested <- r_bridge_nested_ends(agent, name = "fetch_async")[[1L]]
   expect_match(nested$r_session_execution_id, "^r_call_")
   expect_identical(nested$r_session_generation, "1")
+
+  # 4. MCP-origin file tools retain remote path semantics.
+  agent$chat("Read the remote file.")
+  expect_identical(mcp_received, "relative.txt")
+  expect_match(r_bridge_outer_text(agent), "remote contents", fixed = TRUE)
 })
 
 test_that("nested limits and pending approval prevent effects", {
   calls <- 0L
+  pending_mode <- FALSE
   tool <- r_bridge_test_tool(function() {
     calls <<- calls + 1L
     "effect"
   })
-  limited <- local_r_tool_journey(
-    tool,
-    "tools$fetch()",
-    usage_limits = UsageLimits(max_tool_calls = 1)
-  )
-  suppressWarnings(limited$agent$chat("Try the tool."))
-  expect_identical(calls, 0L)
-  expect_identical(limited$agent$last_run()$stop_reason, "tool_call_limit")
-  expect_identical(limited$agent$last_run()$usage$tool_calls, 2L)
-  expect_length(limited$server$requests(), 1L)
-
-  pending <- local_r_tool_journey(
-    tool,
-    "tools$fetch()",
+  # The first run stops on max_tool_calls after 1 model request; the second
+  # completes in 2 requests.
+  server <- local_runtime_server(list(
+    runtime_reply(
+      tool = "run_r_code",
+      arguments = list(code = "tools$fetch()")
+    ),
+    runtime_reply(
+      tool = "run_r_code",
+      arguments = list(code = "tools$fetch()")
+    ),
+    runtime_reply("done")
+  ))
+  agent <- Agent$new(
+    chat = runtime_chat(server),
+    tools = list(tool),
     permissions = Permissions(
       r_code = TRUE,
       can_use_tool = function(tool_name, ...) {
-        if (identical(tool_name, "fetch")) {
+        if (pending_mode && identical(tool_name, "fetch")) {
           PermissionResultPending("Review first")
         } else {
           PermissionResultAllow()
         }
       }
-    )
+    ),
+    working_dir = withr::local_tempdir()
   )
-  suppressWarnings(pending$agent$chat("Try the tool."))
+  session <- RSession$new(agent, tools = tool@name, timeout = 30)
+  withr::defer(session$close())
+  agent$register_tools(session$tools())
+
+  suppressWarnings(agent$run_sync(
+    "Try the tool.",
+    usage_limits = UsageLimits(max_tool_calls = 1)
+  ))
+  expect_identical(calls, 0L)
+  expect_identical(agent$last_run()$stop_reason, "tool_call_limit")
+  expect_identical(agent$last_run()$usage$tool_calls, 2L)
+  expect_length(server$requests(), 1L)
+
+  pending_mode <- TRUE
+  suppressWarnings(agent$chat("Try the tool."))
   expect_identical(calls, 0L)
   expect_match(
-    r_bridge_outer_text(pending$agent),
+    r_bridge_outer_text(agent),
     "cannot suspend for approval",
     fixed = TRUE
   )
-  expect_null(pending$agent$pending_approval())
+  expect_null(agent$pending_approval())
 })
 
-test_that("async request observer rejection is awaited before the effect", {
+test_that("async observer and PreToolUse denials are awaited before the effect", {
   calls <- 0L
+  reject_observer <- TRUE
   fixture <- local_r_tool_journey(
     r_bridge_test_tool(function() {
       calls <<- calls + 1L
       "effect"
     }),
-    "tools$fetch()"
+    c("tools$fetch()", "tools$fetch()")
   )
   fixture$agent$on_tool_request(function(request) {
-    if (identical(request@name, "fetch")) {
+    if (reject_observer && identical(request@name, "fetch")) {
       return(promises::promise_reject(simpleError("observer denied")))
     }
     NULL
@@ -300,6 +358,21 @@ test_that("async request observer rejection is awaited before the effect", {
     "observer denied",
     fixed = TRUE
   )
+
+  reject_observer <- FALSE
+  fixture$agent$add_hook(HookMatcher(
+    event = "PreToolUse",
+    pattern = "^fetch$",
+    callback = function(tool_name, tool_input, context) {
+      later_value(
+        HookResultPreToolUse(permission = "deny", reason = "Not this one"),
+        0.05
+      )
+    }
+  ))
+  suppressWarnings(fixture$agent$chat("Try the tool."))
+  expect_identical(calls, 0L)
+  expect_match(r_bridge_outer_text(fixture$agent), "Not this one", fixed = TRUE)
 })
 
 test_that("cancelled async tool results never enter the next run", {
@@ -445,41 +518,6 @@ test_that("direct host calls cannot borrow a bridge and selection requires raw t
   expect_snapshot(error = TRUE, RSession$new(durable, tools = "fetch"))
 })
 
-test_that("MCP-origin file tools retain remote path semantics", {
-  received <- NULL
-  tool <- ellmer::tool(
-    function(path) {
-      received <<- path
-      "remote contents"
-    },
-    name = "read_file",
-    description = "Read a remote file.",
-    arguments = list(path = ellmer::type_string("Remote path.")),
-    convert = FALSE,
-    annotations = ellmer::tool_annotations(
-      read_only_hint = TRUE,
-      open_world_hint = FALSE
-    )
-  )
-  attr(tool, "deputy_tool_source") <- list(
-    type = "mcp",
-    server = "fixture",
-    tool = "read_file"
-  )
-  fixture <- local_r_tool_journey(
-    tool,
-    "cat(tools$read_file(path='relative.txt'))"
-  )
-  fixture$agent$chat("Read the remote file.")
-  expect_identical(received, "relative.txt")
-  expect_match(
-    r_bridge_outer_text(fixture$agent),
-    "remote contents",
-    fixed = TRUE
-  )
-})
-
-
 test_that("replacing a selected tool during an observer prevents its effect", {
   calls <- 0L
   fixture <- local_r_tool_journey(
@@ -518,33 +556,48 @@ test_that("replacing a selected tool during an observer prevents its effect", {
   )
 })
 
-test_that("transient mailbox read failures retry within the call deadline", {
+test_that("transient mailbox read and stat failures retry within the call deadline", {
   calls <- 0L
   reads <- 0L
+  stat_reads <- 0L
+  fail_stat <- FALSE
   read_bytes <- r_session_tool_read_bytes
-  local_mocked_bindings(r_session_tool_read_bytes = function(...) {
-    reads <<- reads + 1L
-    if (reads == 1L) {
-      warning("Temporary mailbox read warning.", call. = FALSE)
-      stop("Temporary mailbox I/O failure.")
+  file_info <- r_session_tool_file_info
+  local_mocked_bindings(
+    r_session_tool_read_bytes = function(...) {
+      reads <<- reads + 1L
+      if (reads == 1L) {
+        warning("Temporary mailbox read warning.", call. = FALSE)
+        stop("Temporary mailbox I/O failure.")
+      }
+      read_bytes(...)
+    },
+    r_session_tool_file_info = function(path) {
+      if (fail_stat) {
+        stat_reads <<- stat_reads + 1L
+        if (stat_reads == 1L) {
+          return(data.frame(size = NA_real_))
+        }
+      }
+      file_info(path)
     }
-    read_bytes(...)
-  })
+  )
   fixture <- local_r_tool_journey(
     r_bridge_test_tool(function() {
       calls <<- calls + 1L
-      promises::promise(function(resolve, reject) {
-        later::later(function() resolve("retried result"), 0.05)
-      })
+      if (calls == 1L) {
+        promises::promise(function(resolve, reject) {
+          later::later(function() resolve("retried result"), 0.05)
+        })
+      } else {
+        "metadata recovered"
+      }
     }),
-    c("invisible(jsonlite::toJSON(1)); cat('warm')", "cat(tools$fetch())"),
+    c("cat(tools$fetch())", "cat(tools$fetch())"),
     timeout = 5
   )
 
-  fixture$agent$chat("Warm up the R session.")
-  expect_identical(fixture$agent$last_run()$stop_reason, "complete")
   fixture$agent$chat("Retry the mailbox read.")
-
   expect_gt(reads, 1L)
   expect_identical(calls, 1L)
   expect_match(
@@ -553,34 +606,11 @@ test_that("transient mailbox read failures retry within the call deadline", {
     fixed = TRUE
   )
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
-})
 
-test_that("mailbox stat failures retry when metadata becomes available", {
-  calls <- 0L
-  reads <- 0L
-  file_info <- r_session_tool_file_info
-  local_mocked_bindings(r_session_tool_file_info = function(path) {
-    reads <<- reads + 1L
-    if (reads == 1L) {
-      return(data.frame(size = NA_real_))
-    }
-    file_info(path)
-  })
-  fixture <- local_r_tool_journey(
-    r_bridge_test_tool(function() {
-      calls <<- calls + 1L
-      "metadata recovered"
-    }),
-    c("invisible(jsonlite::toJSON(1)); cat('warm')", "cat(tools$fetch())"),
-    timeout = 5
-  )
-
-  fixture$agent$chat("Warm up the R session.")
-  expect_identical(fixture$agent$last_run()$stop_reason, "complete")
+  fail_stat <- TRUE
   fixture$agent$chat("Retry the mailbox metadata read.")
-
-  expect_gt(reads, 1L)
-  expect_identical(calls, 1L)
+  expect_gt(stat_reads, 1L)
+  expect_identical(calls, 2L)
   expect_match(
     r_bridge_outer_text(fixture$agent),
     "metadata recovered",
@@ -607,9 +637,9 @@ test_that("permanent mailbox I/O failures remain bounded by the call deadline", 
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(7)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(1.5)"
     ),
-    timeout = 5
+    timeout = 0.4
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
@@ -629,7 +659,7 @@ test_that("permanent mailbox I/O failures remain bounded by the call deadline", 
     "Could not determine the size",
     fixed = TRUE
   )
-  expect_lt(elapsed, 8)
+  expect_lt(elapsed, 5)
 })
 
 test_that("permanent mailbox read warnings and errors remain bounded", {
@@ -651,9 +681,9 @@ test_that("permanent mailbox read warnings and errors remain bounded", {
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(7)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(1.5)"
     ),
-    timeout = 5
+    timeout = 0.4
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
@@ -678,7 +708,7 @@ test_that("permanent mailbox read warnings and errors remain bounded", {
     "Permanent mailbox I/O failure",
     fixed = TRUE
   )
-  expect_lt(elapsed, 8)
+  expect_lt(elapsed, 5)
 })
 
 test_that("mailbox protocol errors are not retried", {
@@ -698,7 +728,7 @@ test_that("mailbox protocol errors are not retried", {
       "unexpected effect"
     }),
     c("invisible(jsonlite::toJSON(1)); cat('warm')", "tools$fetch()"),
-    timeout = 5
+    timeout = 0.4
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
@@ -713,33 +743,7 @@ test_that("mailbox protocol errors are not retried", {
   expect_identical(reads, 1L)
   expect_identical(calls, 0L)
   expect_match(r_bridge_outer_text(fixture$agent), "timed_out|timed out")
-  expect_lt(elapsed, 8)
-})
-
-test_that("a nested tool call waits for a PreToolUse hook's promised denial", {
-  calls <- 0L
-  fixture <- local_r_tool_journey(
-    r_bridge_test_tool(function() {
-      calls <<- calls + 1L
-      "effect"
-    }),
-    "tools$fetch()"
-  )
-  fixture$agent$add_hook(HookMatcher(
-    event = "PreToolUse",
-    pattern = "^fetch$",
-    callback = function(tool_name, tool_input, context) {
-      later_value(
-        HookResultPreToolUse(permission = "deny", reason = "Not this one"),
-        0.05
-      )
-    }
-  ))
-
-  suppressWarnings(fixture$agent$chat("Try the tool."))
-
-  expect_identical(calls, 0L)
-  expect_match(r_bridge_outer_text(fixture$agent), "Not this one", fixed = TRUE)
+  expect_lt(elapsed, 5)
 })
 
 test_that("an interrupt while a nested tool call's hook is pending keeps the tool from running", {

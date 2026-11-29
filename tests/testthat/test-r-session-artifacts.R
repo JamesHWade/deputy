@@ -73,16 +73,30 @@ expect_rich_artifact <- function(result, expected = 1L) {
   invisible(artifacts)
 }
 
+rich_producer_cache <- new.env(parent = emptyenv())
+
 expect_rich_producer <- function(code, package, renderer) {
   skip_if_not_installed(package)
-  directory <- withr::local_tempdir("deputy-r-rich-work-")
-  artifact_dir <- withr::local_tempdir("deputy-r-rich-store-")
-  session <- RSession$new(
-    rich_artifact_agent(directory),
-    artifact_dir = artifact_dir,
-    artifact_owner_id = paste0("tenant-rich-", package)
-  )
-  withr::defer(session$close())
+  session <- get0("session", envir = rich_producer_cache, inherits = FALSE)
+  if (is.null(session) || identical(session$status()$state, "closed")) {
+    directory <- tempfile("deputy-r-rich-work-")
+    artifact_dir <- tempfile("deputy-r-rich-store-")
+    dir.create(directory, recursive = TRUE)
+    dir.create(artifact_dir, recursive = TRUE)
+    session <- RSession$new(
+      rich_artifact_agent(directory),
+      artifact_dir = artifact_dir,
+      artifact_owner_id = "tenant-rich-producers"
+    )
+    assign("session", session, envir = rich_producer_cache)
+    withr::defer(
+      {
+        try(session$close(), silent = TRUE)
+        unlink(c(directory, artifact_dir), recursive = TRUE)
+      },
+      envir = testthat::teardown_env()
+    )
+  }
 
   result <- r_session_await(session$run(code))
   artifacts <- expect_rich_artifact(result)
@@ -119,6 +133,39 @@ test_that("plotly artifacts retain provenance and reopen for the same owner", {
   expect_match(frame, "srcdoc=", fixed = TRUE)
   expect_match(frame, "Content-Security-Policy", fixed = TRUE)
   expect_match(frame, "default-src", fixed = TRUE)
+
+  # Multiple artifacts, ordinary text, and errors stay ordered on the warm worker.
+  ordered <- r_session_await(session$run(paste(
+    "cat('before\\n');",
+    "plotly::plot_ly(x = 1:3, y = c(3, 1, 2), type = 'scatter');",
+    "cat('between\\n');",
+    "plotly::plot_ly(x = 1:3, y = c(1, 2, 3), type = 'scatter');",
+    "cat('after\\n')"
+  )))
+  ordered_artifacts <- expect_rich_artifact(ordered, expected = 2L)
+  ids <- vapply(ordered_artifacts, function(x) x$artifact$id, character(1))
+  expect_length(unique(ids), 2L)
+  text <- r_session_text(ordered)
+  positions <- vapply(
+    c("before", "between", "after"),
+    function(marker) regexpr(marker, text, fixed = TRUE),
+    integer(1)
+  )
+  expect_true(all(positions > 0L))
+  expect_true(all(diff(positions) > 0L))
+
+  failed <- r_session_await(session$run(paste(
+    "cat('partial\\n');",
+    "plotly::plot_ly(x = 1:2, y = 2:1, type = 'scatter');",
+    "stop('expected rich-output failure')"
+  )))
+  expect_identical(failed@extra$deputy_r$outcome, "error")
+  expect_length(rich_artifact_segments(failed), 1L)
+  expect_match(
+    r_session_text(failed),
+    "expected rich-output failure",
+    fixed = TRUE
+  )
 
   session$close()
   reopened <- RSession$new(
@@ -164,55 +211,6 @@ test_that("plotly artifacts retain provenance and reopen for the same owner", {
   )
 })
 
-test_that("rich output keeps ordinary text, multiple artifacts and errors ordered", {
-  skip_if_not_installed("plotly")
-
-  directory <- withr::local_tempdir("deputy-r-rich-order-work-")
-  artifact_dir <- withr::local_tempdir("deputy-r-rich-order-store-")
-  session <- RSession$new(
-    rich_artifact_agent(
-      directory,
-      agent_id = "agent-rich-order",
-      session_id = "session-rich-order"
-    ),
-    artifact_dir = artifact_dir,
-    artifact_owner_id = "tenant-rich-order"
-  )
-  withr::defer(session$close())
-
-  result <- r_session_await(session$run(paste(
-    "cat('before\\n');",
-    "plotly::plot_ly(x = 1:3, y = c(3, 1, 2), type = 'scatter');",
-    "cat('between\\n');",
-    "plotly::plot_ly(x = 1:3, y = c(1, 2, 3), type = 'scatter');",
-    "cat('after\\n')"
-  )))
-  artifacts <- expect_rich_artifact(result, expected = 2L)
-  ids <- vapply(artifacts, function(x) x$artifact$id, character(1))
-  expect_length(unique(ids), 2L)
-  text <- r_session_text(result)
-  positions <- vapply(
-    c("before", "between", "after"),
-    function(marker) regexpr(marker, text, fixed = TRUE),
-    integer(1)
-  )
-  expect_true(all(positions > 0L))
-  expect_true(all(diff(positions) > 0L))
-
-  failed <- r_session_await(session$run(paste(
-    "cat('partial\\n');",
-    "plotly::plot_ly(x = 1:2, y = 2:1, type = 'scatter');",
-    "stop('expected rich-output failure')"
-  )))
-  expect_identical(failed@extra$deputy_r$outcome, "error")
-  expect_length(rich_artifact_segments(failed), 1L)
-  expect_match(
-    r_session_text(failed),
-    "expected rich-output failure",
-    fixed = TRUE
-  )
-})
-
 test_that("DT values use the rich artifact contract", {
   expect_rich_producer(
     paste(
@@ -252,7 +250,10 @@ test_that("flextable values use the rich artifact contract", {
 })
 
 test_that("a rich result that exceeds the output budget is not published", {
-  skip_if_not_installed("plotly")
+  use_gt <- requireNamespace("gt", quietly = TRUE)
+  if (!use_gt) {
+    skip_if_not_installed("plotly")
+  }
   directory <- withr::local_tempdir("deputy-r-rich-budget-work-")
   artifact_dir <- withr::local_tempdir("deputy-r-rich-budget-store-")
   session <- RSession$new(
@@ -263,9 +264,12 @@ test_that("a rich result that exceeds the output budget is not published", {
   )
   withr::defer(session$close())
 
-  result <- r_session_await(session$run(
+  code <- if (use_gt) {
+    "gt::gt(data.frame(x = 1:2, y = c('A', 'B')))"
+  } else {
     "plotly::plot_ly(x = 1:3, y = c(3, 1, 2), type = 'scatter')"
-  ))
+  }
+  result <- r_session_await(session$run(code))
   expect_true(
     result@extra$deputy_r$outcome %in%
       c(
@@ -283,21 +287,27 @@ test_that("a rich result that exceeds the output budget is not published", {
 })
 
 test_that("saved rich tool displays survive load and a fresh R process", {
-  skip_if_not_installed("plotly")
+  use_gt <- requireNamespace("gt", quietly = TRUE)
+  if (!use_gt) {
+    skip_if_not_installed("plotly")
+  }
   skip_if_not_installed("pkgload")
 
   directory <- withr::local_tempdir("deputy-r-rich-agent-work-")
   artifact_dir <- withr::local_tempdir("deputy-r-rich-agent-store-")
   session_path <- file.path(directory, "rich-session.rds")
+  rich_code <- if (use_gt) {
+    "gt::gt(data.frame(x = 1:2, y = c('A', 'B')))"
+  } else {
+    paste(
+      "plotly::plot_ly(x = 1:3, y = c(3, 1, 2),",
+      "type = 'scatter', mode = 'markers')"
+    )
+  }
   server <- local_runtime_server(list(
     runtime_reply(
       tool = "run_r_code",
-      arguments = list(
-        code = paste(
-          "plotly::plot_ly(x = 1:3, y = c(3, 1, 2),",
-          "type = 'scatter', mode = 'markers')"
-        )
-      )
+      arguments = list(code = rich_code)
     ),
     runtime_reply("done")
   ))
@@ -352,19 +362,8 @@ test_that("saved rich tool displays survive load and a fresh R process", {
   expect_match(display, id, fixed = TRUE)
   expect_false(grepl("<iframe", display, fixed = TRUE))
 
-  package_dir <- getNamespaceInfo(asNamespace("deputy"), "path")
-  portable <- callr::r(
-    function(package_dir, session_path, work_dir, store, artifact_id) {
-      if (base::file.exists(base::file.path(package_dir, "R", "agent.R"))) {
-        base::getExportedValue("pkgload", "load_all")(
-          package_dir,
-          quiet = TRUE,
-          helpers = FALSE
-        )
-      } else {
-        package_lib <- base::dirname(package_dir)
-        base::library("deputy", lib.loc = package_lib, character.only = TRUE)
-      }
+  portable <- run_in_deputy_worker(
+    function(session_path, work_dir, store, artifact_id) {
       saved <- base::readRDS(session_path)
       saved_contents <- base::unlist(
         base::lapply(saved$turns, function(turn) turn@contents),
@@ -400,7 +399,6 @@ test_that("saved rich tool displays survive load and a fresh R process", {
       )
     },
     list(
-      package_dir = package_dir,
       session_path = session_path,
       work_dir = directory,
       store = artifact_dir,

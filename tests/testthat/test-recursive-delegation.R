@@ -420,7 +420,7 @@ test_that("graph exhaustion preserves the host error policy", {
 
 test_that("concurrent siblings share dispatch allowance and settle independently", {
   response <- runtime_reply("evidence")
-  attr(response, "fixture_delay") <- 0.15
+  attr(response, "fixture_delay") <- 0.05
   server <- local_runtime_server(list(response))
   root <- Agent$new(runtime_chat(server), permissions = permissions_full())
   children <- lapply(c("a", "b"), function(name) {
@@ -547,7 +547,7 @@ test_that("a failed grandchild preserves partial evidence and settles its tree",
 
 test_that("finite graph cost permits in-flight siblings but rejects missing settled cost", {
   response <- runtime_reply("priced evidence")
-  attr(response, "fixture_delay") <- 0.15
+  attr(response, "fixture_delay") <- 0.05
   server <- local_runtime_server(list(response))
   priced_chat <- function() {
     runtime_chat(server, name = "OpenAI")
@@ -611,7 +611,7 @@ test_that("root completion leaves host-launched descendants settled and releasab
     runtime_reply("root finished")
   ))
   delayed <- runtime_reply("late child")
-  attr(delayed, "fixture_delay") <- 0.15
+  attr(delayed, "fixture_delay") <- 0.05
   child_server <- local_runtime_server(list(delayed))
   root <- Agent$new(runtime_chat(root_server), permissions = permissions_full())
   child <- Agent$new(

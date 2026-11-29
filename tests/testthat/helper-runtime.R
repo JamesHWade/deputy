@@ -305,3 +305,49 @@ later_value <- function(value, delay = 0.02) {
     later::later(function() resolve(value), delay)
   })
 }
+
+# Lazily starts one separate R process per test worker with deputy loaded once,
+# so cross-process serialization and persistence tests exercise real OS process
+# boundaries without repeating `pkgload::load_all()` for every test case.
+deputy_worker_session <- function() {
+  state <- getOption("deputy.tests.deputy_worker")
+  if (is.null(state)) {
+    state <- new.env(parent = emptyenv())
+    state$session <- NULL
+    options(deputy.tests.deputy_worker = state)
+  }
+  session <- state$session
+  if (!is.null(session) && session$is_alive()) {
+    return(session)
+  }
+  package_path <- getNamespaceInfo(asNamespace("deputy"), "path")
+  session <- callr::r_session$new(
+    options = callr::r_session_options(libpath = .libPaths())
+  )
+  session$run(
+    function(package_path) {
+      if (file.exists(file.path(package_path, "R", "agent.R"))) {
+        pkgload::load_all(package_path, quiet = TRUE, helpers = FALSE)
+      } else {
+        library(deputy, lib.loc = dirname(package_path))
+      }
+      invisible(NULL)
+    },
+    args = list(package_path = package_path)
+  )
+  state$session <- session
+  withr::defer(
+    {
+      try(session$close(), silent = TRUE)
+      if (identical(state$session, session)) {
+        state$session <- NULL
+      }
+    },
+    envir = testthat::teardown_env()
+  )
+  session
+}
+
+run_in_deputy_worker <- function(fun, args = list()) {
+  deputy_worker_session()$run(fun, args = args)
+}

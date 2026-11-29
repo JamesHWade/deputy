@@ -93,13 +93,8 @@ test_that("serialized S7 values dispatch after loading Deputy in a fresh process
     ),
     path
   )
-  result <- callr::r(
-    function(path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  result <- run_in_deputy_worker(
+    function(path) {
       values <- readRDS(path)
       list(
         result_class = S7::S7_inherits(values$result, AgentResult),
@@ -148,10 +143,7 @@ test_that("serialized S7 values dispatch after loading Deputy in a fresh process
         )
       )
     },
-    args = list(
-      path = path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
-    )
+    args = list(path = path)
   )
   expect_identical(result$result_class, TRUE)
   expect_identical(result$policy_class, TRUE)
@@ -215,13 +207,8 @@ test_that("serialized usage values retain incomplete-cost evidence and limits", 
     ),
     path
   )
-  restored <- callr::r(
-    function(path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  restored <- run_in_deputy_worker(
+    function(path) {
       values <- readRDS(path)
       difference <- getFromNamespace("agent_usage_difference", "deputy")
       status <- getFromNamespace("usage_limit_status", "deputy")
@@ -255,10 +242,7 @@ test_that("serialized usage values retain incomplete-cost evidence and limits", 
         limits_frozen = frozen(values$limits, "max_tool_calls", 1L)
       )
     },
-    args = list(
-      path = path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
-    )
+    args = list(path = path)
   )
   expect_identical(restored$usage_class, TRUE)
   expect_identical(restored$limits_class, TRUE)
@@ -330,13 +314,8 @@ test_that("serialized context values retain dispatch and original condition evid
     ))
   )
   saveRDS(list(policy = policy, outcome = outcome), path)
-  restored <- callr::r(
-    function(path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  restored <- run_in_deputy_worker(
+    function(path) {
       values <- readRDS(path)
       normalized <- getFromNamespace("normalize_context_policy", "deputy")(
         values$policy
@@ -366,10 +345,7 @@ test_that("serialized context values retain dispatch and original condition evid
         outcome_output = capture.output(print(values$outcome))
       )
     },
-    args = list(
-      path = path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
-    )
+    args = list(path = path)
   )
   expect_identical(restored$policy_class, TRUE)
   expect_identical(restored$outcome_class, TRUE)

@@ -610,9 +610,40 @@ continue_conversation <- function(
     attr(owner_chat, "deputy_active_conversations", exact = TRUE),
     id
   )
-  promise <- coro::async(function() {
-    on.exit(cleanup(), add = TRUE)
-    outcome <- coro::await(lead_run_delegation(
+  promise <- continue_conversation_async(
+    owner = owner,
+    op = op,
+    id = id,
+    child = child,
+    cp = cp,
+    caller = caller,
+    definition = definition,
+    task = task,
+    limits = limits,
+    entry = entry,
+    tree = tree,
+    cleanup = cleanup
+  )
+  handed_off <- TRUE
+  promise
+}
+
+continue_conversation_async <- function(
+  owner,
+  op,
+  id,
+  child,
+  cp,
+  caller,
+  definition,
+  task,
+  limits,
+  entry,
+  tree,
+  cleanup
+) {
+  delegated <- tryCatch(
+    lead_run_delegation(
       owner,
       id,
       child,
@@ -633,7 +664,10 @@ continue_conversation <- function(
         )
         cp$collect_governed_stream(stream)
       }
-    ))
+    ),
+    error = function(error) promises::promise_reject(error)
+  )
+  settled <- promises::then(delegated, function(outcome) {
     record <- op$subagent_runs[[id]]
     entry$usage <- agent_usage_add(entry$usage, record$usage %||% AgentUsage())
     op$subagent_runs[[id]]$cumulative_usage <- entry$usage
@@ -651,9 +685,8 @@ continue_conversation <- function(
         delegation_id = id,
         run_context = record$run_context
       )
-  })()
-  handed_off <- TRUE
-  promise
+  })
+  promises::finally(settled, cleanup)
 }
 
 release_conversation <- function(owner, handle) {

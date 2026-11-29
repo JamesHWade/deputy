@@ -1,5 +1,51 @@
 # Instrumentation is initialized before importing ellmer in a fresh process;
 # no test reaches into upstream tracer caches or callback managers.
+# Reuse one background worker per capture setting across this file so deputy
+# is loaded twice instead of once per test case, while every scenario still
+# records inside its own `otelsdk::with_otel_record()` call.
+trace_worker_cache <- new.env(parent = emptyenv())
+
+trace_worker_session <- function(capture) {
+  key <- if (isTRUE(capture)) "capture_true" else "capture_false"
+  session <- get0(key, envir = trace_worker_cache, inherits = FALSE)
+  if (!is.null(session) && session$is_alive()) {
+    return(session)
+  }
+  path <- getNamespaceInfo(asNamespace("deputy"), "path")
+  session <- callr::r_session$new(
+    options = callr::r_session_options(
+      libpath = .libPaths(),
+      env = c(
+        OTEL_TRACES_EXPORTER = "otelsdk::tracer_provider_memory",
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = if (
+          isTRUE(capture)
+        ) {
+          "true"
+        } else {
+          "false"
+        }
+      )
+    )
+  )
+  session$run(
+    function(path) {
+      if (file.exists(file.path(path, "R", "agent.R"))) {
+        pkgload::load_all(path, quiet = TRUE, helpers = FALSE)
+      } else {
+        library(deputy, lib.loc = dirname(path))
+      }
+      invisible(NULL)
+    },
+    args = list(path = path)
+  )
+  assign(key, session, envir = trace_worker_cache)
+  withr::defer(
+    try(session$close(), silent = TRUE),
+    envir = testthat::teardown_env()
+  )
+  session
+}
+
 record_runtime_trace <- function(
   url,
   mode = "tool",
@@ -10,106 +56,100 @@ record_runtime_trace <- function(
 ) {
   skip_if_not_installed("otel")
   skip_if_not_installed("otelsdk")
-  callr::r(
-    function(path, url, mode, capture, conversation_id, compact, clone) {
-      Sys.setenv(
-        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = if (capture) {
-          "true"
-        } else {
-          "false"
-        }
+  session <- trace_worker_session(capture)
+  session$run(
+    function(url, mode, conversation_id, compact, clone) {
+      provider <- otel::get_default_tracer_provider()
+      before <- provider$get_spans()
+      before_ids <- vapply(before, `[[`, character(1), "span_id")
+      chat <- ellmer::chat_openai_compatible(
+        base_url = url,
+        credentials = function() "fixture",
+        model = "gpt-4o-mini",
+        echo = "none"
       )
-      otelsdk::with_otel_record({
-        if (file.exists(file.path(path, "R", "agent.R"))) {
-          pkgload::load_all(path, quiet = TRUE)
-        } else {
-          library(deputy, lib.loc = dirname(path))
-        }
-        chat <- ellmer::chat_openai_compatible(
-          base_url = url,
-          credentials = function() "fixture",
-          model = "gpt-4o-mini",
-          echo = "none"
+      if (mode == "delegate") {
+        agent <- LeadAgent$new(
+          chat,
+          sub_agents = list(agent_definition(
+            "worker",
+            "Worker",
+            "private child instructions"
+          )),
+          permissions = permissions_full()
         )
-        if (mode == "delegate") {
-          agent <- LeadAgent$new(
-            chat,
-            sub_agents = list(agent_definition(
-              "worker",
-              "Worker",
-              "private child instructions"
-            )),
-            permissions = permissions_full()
-          )
+      } else {
+        tool <- ellmer::tool(
+          function() "private tool result",
+          name = "effect",
+          description = "effect"
+        )
+        permissions <- if (mode %in% c("deny", "override", "override_deny")) {
+          Permissions(mode = "readonly", tool_denylist = "effect")
         } else {
-          tool <- ellmer::tool(
-            function() "private tool result",
-            name = "effect",
-            description = "effect"
-          )
-          permissions <- if (mode %in% c("deny", "override", "override_deny")) {
-            Permissions(mode = "readonly", tool_denylist = "effect")
-          } else {
-            permissions_full()
+          permissions_full()
+        }
+        agent <- Agent$new(
+          chat,
+          tools = list(tool),
+          permissions = permissions,
+          usage_limits = if (mode == "wrap_up") {
+            UsageLimits(max_requests = 1, on_exceed = "wrap_up")
           }
-          agent <- Agent$new(
-            chat,
-            tools = list(tool),
-            permissions = permissions,
-            usage_limits = if (mode == "wrap_up") {
-              UsageLimits(max_requests = 1, on_exceed = "wrap_up")
-            }
-          )
-        }
-        if (mode %in% c("override", "override_deny")) {
-          agent$add_hook(HookMatcher(
-            "PermissionRequest",
-            function(...) PermissionResultAllow(),
-            timeout = 0
-          ))
-        }
-        if (mode %in% c("hook_deny", "override_deny")) {
-          agent$add_hook(HookMatcher(
-            "PreToolUse",
-            function(...) {
-              HookResultPreToolUse(
-                permission = "deny",
-                reason = "private hook denial"
-              )
-            },
-            timeout = 0
-          ))
-        }
-        if (!is.null(conversation_id)) {
-          agent$conversation_id <- conversation_id
-        }
-        result <- suppressWarnings(agent$run_sync("private user prompt"))
-        if (compact) {
-          agent$compact(keep_last = 1L)
-        }
-        if (identical(clone, "title")) {
-          # What shinychat's title generator does with the live client.
-          titler <- agent$clone()
-          titler$set_turns(list())
-          titler$set_tools(list())
-          titler$set_system_prompt("You title chat conversations.")
-          titler$chat("user: private user prompt")
-        } else if (identical(clone, "keep")) {
-          agent$clone()$chat("a side question")
-        }
-        list(
+        )
+      }
+      if (mode %in% c("override", "override_deny")) {
+        agent$add_hook(HookMatcher(
+          "PermissionRequest",
+          function(...) PermissionResultAllow(),
+          timeout = 0
+        ))
+      }
+      if (mode %in% c("hook_deny", "override_deny")) {
+        agent$add_hook(HookMatcher(
+          "PreToolUse",
+          function(...) {
+            HookResultPreToolUse(
+              permission = "deny",
+              reason = "private hook denial"
+            )
+          },
+          timeout = 0
+        ))
+      }
+      if (!is.null(conversation_id)) {
+        agent$conversation_id <- conversation_id
+      }
+      result <- suppressWarnings(agent$run_sync("private user prompt"))
+      if (compact) {
+        agent$compact(keep_last = 1L)
+      }
+      if (identical(clone, "title")) {
+        # What shinychat's title generator does with the live client.
+        titler <- agent$clone()
+        titler$set_turns(list())
+        titler$set_tools(list())
+        titler$set_system_prompt("You title chat conversations.")
+        titler$chat("user: private user prompt")
+      } else if (identical(clone, "keep")) {
+        agent$clone()$chat("a side question")
+      }
+      after <- provider$get_spans()
+      after_ids <- vapply(after, `[[`, character(1), "span_id")
+      traces <- after[!after_ids %in% before_ids]
+      list(
+        value = list(
           run_id = result$run_id,
           session_id = result$session_id,
           usage = S7::props(result$usage),
           events = result$events
-        )
-      })
+        ),
+        traces = traces
+      )
     },
     args = list(
-      path = getNamespaceInfo(asNamespace("deputy"), "path"),
       url = url,
       mode = mode,
-      capture = capture,
       conversation_id = conversation_id,
       compact = compact,
       clone = clone

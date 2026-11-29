@@ -192,12 +192,89 @@ history_state <- function(lead, conversation_id, requester = "viewer") {
   state
 }
 
+history_template_cache <- new.env(parent = emptyenv())
+
+# One real HTTP + Shiny saved conversation per testthat worker, copied into a
+# fresh tempdir for read-only restore/continuation tests.
+history_saved_store_copy <- function(.local_envir = parent.frame()) {
+  if (is.null(history_template_cache$saved_dir)) {
+    template_dir <- tempfile("deputy-history-template-")
+    dir.create(template_dir, recursive = TRUE)
+    withr::defer(
+      unlink(template_dir, recursive = TRUE),
+      envir = testthat::teardown_env()
+    )
+    counter <- new.env()
+    counter$calls <- 0L
+    store <- HistoryTestStore$new(template_dir)
+    root <- history_root_server(.local_envir = testthat::teardown_env())
+    sales <- history_sales_server(.local_envir = testthat::teardown_env())
+    lead <- history_lead(root, sales, counter)
+    conversation <- NULL
+    history_session(lead, store, function(session, chat, saver) {
+      conversation <<- history_submit(session, chat, store, "Revenue?")
+    })
+    history_template_cache$saved_dir <- template_dir
+    history_template_cache$conversation <- conversation
+    history_template_cache$saved_record <- store$saved[[conversation]]
+    history_template_cache$delegation_id <-
+      lead$inspect_subagents("viewer")[[1L]]$outcome$runtime$delegation_id
+  }
+  copy_dir <- withr::local_tempdir(.local_envir = .local_envir)
+  entries <- list.files(
+    history_template_cache$saved_dir,
+    all.files = TRUE,
+    no.. = TRUE,
+    full.names = TRUE
+  )
+  file.copy(entries, copy_dir, recursive = TRUE)
+  store <- HistoryTestStore$new(copy_dir)
+  conversation <- history_template_cache$conversation
+  store$saved[[conversation]] <- history_template_cache$saved_record
+  list(
+    store = store,
+    conversation = conversation,
+    delegation_id = history_template_cache$delegation_id
+  )
+}
+
 # A settled delegation started while `lead` answered in `conversation_id`.
 history_settled_lead <- function(
   conversation_id,
   counter,
   .local_envir = parent.frame()
 ) {
+  if (identical(conversation_id, "conv-a")) {
+    if (is.null(history_template_cache$settled)) {
+      tmpl_counter <- new.env()
+      tmpl_counter$calls <- 0L
+      tmpl <- history_lead(
+        history_root_server(.local_envir = testthat::teardown_env()),
+        history_sales_server(.local_envir = testthat::teardown_env()),
+        tmpl_counter
+      )
+      tmpl$conversation_id <- "conv-a"
+      tmpl$run_sync("Revenue?")
+      tp <- tmpl$.__enclos_env__$private
+      entry <- tp$owned_conversations[[1L]]
+      history_template_cache$settled <- list(
+        subagent_runs = tp$subagent_runs,
+        turns = tmpl$get_turns(),
+        entry_ids = entry$ids,
+        entry_usage = entry$usage
+      )
+    }
+    tmpl <- history_template_cache$settled
+    lead <- history_lead(NULL, NULL, counter)
+    lead$conversation_id <- conversation_id
+    lead$set_turns(tmpl$turns)
+    lp <- lead$.__enclos_env__$private
+    lp$subagent_runs <- tmpl$subagent_runs
+    lp$owned_conversations[[1L]]$ids <- tmpl$entry_ids
+    lp$owned_conversations[[1L]]$usage <- tmpl$entry_usage
+    counter$calls <- counter$calls + 1L
+    return(lead)
+  }
   lead <- history_lead(
     history_root_server(.local_envir),
     history_sales_server(.local_envir),

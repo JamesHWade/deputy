@@ -36,13 +36,8 @@ test_that("definition values preserve RDS identity and explicit YAML rebinding i
     list(definition = definition, tools = tools, skills = skills),
     rds_path
   )
-  restored <- callr::r(
-    function(rds_path, yaml_path, package_path) {
-      if (file.exists(file.path(package_path, "R", "agent.R"))) {
-        pkgload::load_all(package_path, quiet = TRUE)
-      } else {
-        library(deputy, lib.loc = dirname(package_path))
-      }
+  restored <- run_in_deputy_worker(
+    function(rds_path, yaml_path) {
       values <- readRDS(rds_path)
       from_yaml <- agent_definition_read(
         yaml_path,
@@ -101,8 +96,7 @@ test_that("definition values preserve RDS identity and explicit YAML rebinding i
     },
     args = list(
       rds_path = rds_path,
-      yaml_path = yaml_path,
-      package_path = getNamespaceInfo(asNamespace("deputy"), "path")
+      yaml_path = yaml_path
     )
   )
   expect_identical(restored$alias, TRUE)

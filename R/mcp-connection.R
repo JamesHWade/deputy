@@ -82,6 +82,7 @@ McpConnection <- R6::R6Class(
       private$worker <- callr::r_session$new(
         options = callr::r_session_options(
           libpath = .libPaths(),
+          system_profile = FALSE,
           user_profile = FALSE
         ),
         wait = FALSE
