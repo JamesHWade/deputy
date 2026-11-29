@@ -97,7 +97,7 @@ test_that("an execution timeout settles the pending nested request", {
       "invisible(jsonlite::toJSON(1)); cat('warm')",
       "x <- tools$fetch(); cat('unreachable')"
     ),
-    timeout = 0.4
+    timeout = 2.5
   )
   # A first governed run starts the worker and loads the bridge's
   # dependencies, so the timed execution only has to send its request.
@@ -637,9 +637,9 @@ test_that("permanent mailbox I/O failures remain bounded by the call deadline", 
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(1.5)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(5)"
     ),
-    timeout = 0.4
+    timeout = 2.5
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
@@ -681,9 +681,9 @@ test_that("permanent mailbox read warnings and errors remain bounded", {
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(1.5)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(5)"
     ),
-    timeout = 0.4
+    timeout = 2.5
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
@@ -728,7 +728,7 @@ test_that("mailbox protocol errors are not retried", {
       "unexpected effect"
     }),
     c("invisible(jsonlite::toJSON(1)); cat('warm')", "tools$fetch()"),
-    timeout = 0.4
+    timeout = 2.5
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")

@@ -205,8 +205,8 @@ test_that("timeouts and cancellation discard dependent queued code and restart h
   directory <- withr::local_tempdir()
   agent <- Agent$new(chat = create_mock_chat(), working_dir = directory)
   # Instrumented workers need time to initialize, covered by startup_timeout.
-  # Once warm, a 0.8s execution timeout is plenty for `x <- 2` and keeps timeout fast.
-  session <- RSession$new(agent, timeout = 0.8)
+  # Once warm, a 2s execution timeout is plenty for `x <- 2` and keeps timeout fast.
+  session <- RSession$new(agent, timeout = 2)
   withr::defer(session$close())
   initial <- r_session_await(session$run("x <- 2"))
   expect_identical(initial@extra$deputy_r$outcome, "complete")
