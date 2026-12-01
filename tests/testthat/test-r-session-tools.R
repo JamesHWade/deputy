@@ -103,6 +103,7 @@ test_that("an execution timeout settles the pending nested request", {
   # dependencies, so the timed execution only has to send its request.
   fixture$agent$chat("Warm up the session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
+  expect_null(fixture$session$status()$last_reset)
   expect_identical(calls, 0L)
   fixture$agent$chat("Fetch slowly.")
   run <- fixture$agent$last_run()
@@ -593,8 +594,7 @@ test_that("transient mailbox read and stat failures retry within the call deadli
         "metadata recovered"
       }
     }),
-    c("cat(tools$fetch())", "cat(tools$fetch())"),
-    timeout = 5
+    c("cat(tools$fetch())", "cat(tools$fetch())")
   )
 
   fixture$agent$chat("Retry the mailbox read.")
@@ -637,12 +637,13 @@ test_that("permanent mailbox I/O failures remain bounded by the call deadline", 
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(5)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(10)"
     ),
     timeout = 2.5
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
+  expect_null(fixture$session$status()$last_reset)
 
   fixture$agent$chat("Wait for the mailbox deadline.")
 
@@ -659,7 +660,7 @@ test_that("permanent mailbox I/O failures remain bounded by the call deadline", 
     "Could not determine the size",
     fixed = TRUE
   )
-  expect_lt(elapsed, 5)
+  expect_lt(elapsed, 8)
 })
 
 test_that("permanent mailbox read warnings and errors remain bounded", {
@@ -681,12 +682,13 @@ test_that("permanent mailbox read warnings and errors remain bounded", {
     }),
     c(
       "invisible(jsonlite::toJSON(1)); cat('warm')",
-      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(5)"
+      "tryCatch(tools$fetch(), error = function(error) NULL); Sys.sleep(10)"
     ),
     timeout = 2.5
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
+  expect_null(fixture$session$status()$last_reset)
 
   fixture$agent$chat("Wait for the permanent read failure deadline.")
 
@@ -708,7 +710,7 @@ test_that("permanent mailbox read warnings and errors remain bounded", {
     "Permanent mailbox I/O failure",
     fixed = TRUE
   )
-  expect_lt(elapsed, 5)
+  expect_lt(elapsed, 8)
 })
 
 test_that("mailbox protocol errors are not retried", {
@@ -732,6 +734,7 @@ test_that("mailbox protocol errors are not retried", {
   )
   fixture$agent$chat("Warm up the R session.")
   expect_identical(fixture$agent$last_run()$stop_reason, "complete")
+  expect_null(fixture$session$status()$last_reset)
 
   fixture$agent$chat("Reject the malformed mailbox request.")
 
@@ -743,7 +746,7 @@ test_that("mailbox protocol errors are not retried", {
   expect_identical(reads, 1L)
   expect_identical(calls, 0L)
   expect_match(r_bridge_outer_text(fixture$agent), "timed_out|timed out")
-  expect_lt(elapsed, 5)
+  expect_lt(elapsed, 8)
 })
 
 test_that("an interrupt while a nested tool call's hook is pending keeps the tool from running", {

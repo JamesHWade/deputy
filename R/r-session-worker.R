@@ -1,3 +1,14 @@
+# Preload the worker's evaluation runtime and graphics device subsystem inside
+# startup_timeout so the first call's execution timeout is not consumed by cold
+# package loading (evaluate, ragg/systemfonts, jsonlite).
+r_session_warmup_worker <- function(bridge_tools = FALSE) {
+  evaluate::evaluate("", envir = emptyenv(), new_device = TRUE)
+  if (isTRUE(bridge_tools)) {
+    loadNamespace("jsonlite")
+  }
+  invisible(NULL)
+}
+
 # Evaluated in the callr worker with a base environment. No Deputy namespace or
 # host closure is transferred. Persistent objects live only in that worker.
 r_session_evaluate <- function(
