@@ -359,6 +359,7 @@ RSession <- R6::R6Class(
     checkpoint_config = NULL,
     artifact_config = NULL,
     resource = NULL,
+    worker_warmed = FALSE,
     bridge_root = NULL,
     id = NULL,
     state = "new",
@@ -483,6 +484,7 @@ RSession <- R6::R6Class(
       private$cleanup_bridge()
       worker <- private$resource$worker
       private$resource$worker <- NULL
+      private$worker_warmed <- FALSE
       if (!is.null(worker)) {
         try(worker$kill_tree(), silent = TRUE)
         try(worker$close(grace = 0), silent = TRUE)
@@ -639,8 +641,16 @@ RSession <- R6::R6Class(
         wait = FALSE
       )
       private$resource$worker <- worker
+      private$worker_warmed <- FALSE
       private$generation <- private$generation + 1L
       worker
+    },
+    warm_worker = function(worker) {
+      worker$call(
+        child_function(r_session_warmup_worker),
+        list(bridge_tools = length(private$tool_names) > 0L)
+      )
+      invisible(NULL)
     },
     handle_worker_response = function(response) {
       if (
@@ -685,14 +695,37 @@ RSession <- R6::R6Class(
         return(FALSE)
       }
       if (!poll_state$dispatched) {
-        if (identical(worker$get_state(), "idle")) {
-          private$call_worker(worker, job)
-          poll_state$dispatched <- TRUE
-          private$state <- "running"
-          poll_state$deadline <- unname(proc.time()[["elapsed"]]) +
-            private$settings$timeout
-        } else if (identical(worker$poll_process(0), "ready")) {
-          worker$read()
+        if (poll_state$warming) {
+          if (identical(worker$poll_process(0), "ready")) {
+            response <- worker$read()
+            if (
+              inherits(response, "callr_session_result") &&
+                !identical(response$code, 301L)
+            ) {
+              if (!is.null(response$error) || response$code != 200L) {
+                private$reset("startup_failed")
+                return(FALSE)
+              }
+              private$worker_warmed <- TRUE
+              poll_state$warming <- FALSE
+            }
+          }
+        }
+        if (!poll_state$warming) {
+          if (identical(worker$get_state(), "idle")) {
+            if (!isTRUE(private$worker_warmed) && is.null(job$checkpoint)) {
+              private$warm_worker(worker)
+              poll_state$warming <- TRUE
+            } else {
+              private$call_worker(worker, job)
+              poll_state$dispatched <- TRUE
+              private$state <- "running"
+              poll_state$deadline <- unname(proc.time()[["elapsed"]]) +
+                private$settings$timeout
+            }
+          } else if (identical(worker$poll_process(0), "ready")) {
+            worker$read()
+          }
         }
       } else if (identical(worker$poll_process(0), "ready")) {
         if (private$handle_worker_response(worker$read())) {
@@ -747,9 +780,16 @@ RSession <- R6::R6Class(
           }
           private$active <- job
           private$active$reset_reason <- if (fresh) private$last_reset else NULL
-          private$state <- if (fresh) "starting" else "running"
+          private$state <- if (
+            fresh || (!isTRUE(private$worker_warmed) && is.null(job$checkpoint))
+          ) {
+            "starting"
+          } else {
+            "running"
+          }
           poll_state <- new.env(parent = emptyenv())
           poll_state$dispatched <- FALSE
+          poll_state$warming <- FALSE
           poll_state$deadline <- unname(proc.time()[["elapsed"]]) +
             private$settings$startup_timeout
           poll <- function() {

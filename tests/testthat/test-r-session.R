@@ -314,6 +314,40 @@ test_that("idle worker loss and garbage collection release live state", {
   expect_false(child_pid %in% ps::ps_pids())
 })
 
+test_that("worker runtime warmup uses startup_timeout rather than call timeout", {
+  agent <- Agent$new(
+    chat = create_mock_chat(),
+    working_dir = withr::local_tempdir()
+  )
+  local_mocked_bindings(
+    r_session_warmup_worker = function(bridge_tools = FALSE) {
+      Sys.sleep(1.5)
+      evaluate::evaluate("", envir = emptyenv(), new_device = TRUE)
+      if (isTRUE(bridge_tools)) {
+        loadNamespace("jsonlite")
+      }
+      invisible(NULL)
+    }
+  )
+  session <- RSession$new(agent, timeout = 1, startup_timeout = 30)
+  withr::defer(session$close())
+  result <- r_session_await(session$run("1 + 1"))
+  expect_identical(result@extra$deputy_r$outcome, "complete")
+  expect_match(r_session_text(result), "2", fixed = TRUE)
+  expect_null(session$status()$last_reset)
+
+  local_mocked_bindings(
+    r_session_warmup_worker = function(bridge_tools = FALSE) {
+      stop("warmup failed")
+    }
+  )
+  broken <- RSession$new(agent, timeout = 5, startup_timeout = 30)
+  withr::defer(broken$close())
+  failed <- r_session_await(broken$run("1 + 1"))
+  expect_identical(failed@extra$deputy_r$outcome, "startup_failed")
+  expect_identical(broken$status()$last_reset, "startup_failed")
+})
+
 test_that("RSession rejects invalid integer options with deputy_r_session", {
   agent <- Agent$new(
     chat = create_mock_chat(),
