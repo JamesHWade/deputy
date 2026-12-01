@@ -466,11 +466,11 @@ test_that("timeout_ms is capped and long work is polled, not resubmitted", {
   )
   expect_identical(timeouts, c("2500", "2500", "100"))
 
-  # The cap answers after 2.5 s; waiting for the work would take 3.2. The bound
+  # The cap answers after 2.5 s; waiting for the work would take 4. The bound
   # leaves room for a loaded runner, which has taken 3.9 s to answer.
   started <- Sys.time()
   expect_console(
-    mcp_test_await(send(r = "work 3.2"), timeout = 30),
+    mcp_test_await(send(r = "work 4"), timeout = 30),
     "[running; poll with an empty send]",
     fixed = TRUE
   )

@@ -13,14 +13,16 @@ test_that("a dropped stdio reply fails closed instead of answering a later call"
   )
   withr::defer(connection$close())
   wait <- connection$tools()$wait
+  # mcptools waits for 20 polls 0.2 s apart, which a loaded runner has stretched
+  # past 6 s; a 15 s wait stays outside that window and is killed once dropped.
   expect_error(
-    mcp_test_await(wait(seconds = 5.5), timeout = 60),
+    mcp_test_await(wait(seconds = 15), timeout = 60),
     "did not respond within the client's response window",
     class = "deputy_mcp_desynchronized"
   )
   expect_identical(connection$status()$state, "closed")
   expect_identical(connection$status()$reason, "desynchronized")
-  # The late "waited 7" reply must never become the next call's answer.
+  # The late "waited 15" reply must never become the next call's answer.
   expect_error(wait(seconds = 0), "closed", class = "deputy_mcp_connection")
   expect_length(mcp_slow_calls(config), 1L)
 
@@ -63,7 +65,7 @@ test_that("tools_mcp() stops a server whose reply was dropped", {
   tools <- suppressMessages(tools_mcp(config$path, servers = "slow"))
   expect_identical(tools$empty(), "")
   expect_error(
-    tools$wait(seconds = 5.5),
+    tools$wait(seconds = 15),
     "did not respond within the client's response window",
     class = "deputy_mcp_desynchronized"
   )
