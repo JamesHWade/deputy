@@ -820,3 +820,40 @@ test_that("a run with the caller's controller left alone finishes as usual", {
   expect_identical(agent$last_run()$stop_reason, "complete")
   expect_false(controller$cancelled)
 })
+
+test_that("a cancel that ends the stream before the watcher looks still counts", {
+  agent <- Agent$new(chat = waiting_stream_chat(wait = 0.05))
+  private <- agent$.__enclos_env__$private
+  controller <- ellmer::stream_controller()
+
+  collected <- coro::async_collect(
+    agent$stream_async("go", controller = controller)
+  )
+  expect_true(pump_until(function() isTRUE(private$run_active)))
+  controller$cancel()
+
+  await_promise(collected, timeout = 10, label = "Cancelled stream")
+  expect_false(identical(agent$last_run()$stop_reason, "complete"))
+  expect_identical(
+    agent$last_run()$stop_reason,
+    caller_controller_reason(controller)
+  )
+})
+
+test_that("the controller watcher does not keep its agent alive", {
+  finalized <- FALSE
+  agent <- new.env()
+  reg.finalizer(agent, function(e) finalized <<- TRUE)
+  state <- new.env()
+  state$active_run_id <- "run-1"
+
+  watch_caller_controller(
+    agent,
+    state,
+    ellmer::stream_controller(),
+    interval = 30
+  )
+  rm(agent, state)
+  gc()
+  expect_true(finalized)
+})

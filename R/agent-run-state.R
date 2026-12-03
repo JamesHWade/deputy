@@ -72,8 +72,13 @@ record_run_failure <- function(agent, phase, condition) {
 # The poll holds the agent weakly: a stream dropped half read never finishes
 # its run, and must not keep its agent alive.
 watch_caller_controller <- function(agent, state, controller, interval = 0.25) {
+  force(controller)
+  force(interval)
   run_id <- state$active_run_id
   ref <- rlang::new_weakref(agent, state)
+  # The poll closes over this frame. Left bound here, the agent and its state
+  # would be held as strongly as if there were no weak reference.
+  rm(agent, state)
   poll <- function() {
     agent <- rlang::wref_key(ref)
     state <- rlang::wref_value(ref)
@@ -92,8 +97,7 @@ watch_caller_controller <- function(agent, state, controller, interval = 0.25) {
       later::later(poll, interval)
       return(invisible())
     }
-    reason <- tryCatch(controller$reason, error = function(e) NULL)
-    reason <- as.character(reason %||% "interrupted")[[1L]]
+    reason <- caller_controller_reason(controller)
     tryCatch(
       private$interrupt_run(reason, by = "caller"),
       # A retained conversation refuses an interrupt that carries no token.
@@ -104,6 +108,11 @@ watch_caller_controller <- function(agent, state, controller, interval = 0.25) {
   }
   later::later(poll, interval)
   invisible()
+}
+
+caller_controller_reason <- function(controller) {
+  reason <- tryCatch(controller$reason, error = function(e) NULL)
+  as.character(reason %||% "interrupted")[[1L]]
 }
 
 initialize_agent_run <- function(
@@ -165,6 +174,7 @@ initialize_agent_run <- function(
     )
   private$current_run_state <- state
   if (!is.null(controller)) {
+    state$caller_controller <- controller
     watch_caller_controller(agent, state, controller)
   }
   private$release_unstarted_run(state)
@@ -444,6 +454,20 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       # code always did: a Chat may deliver a pending tool result when its
       # last turn is read, and a hook's stop from that result counts.
       tryCatch(private$.chat$last_turn(), error = function(e) NULL)
+      # A caller can cancel its controller and have the stream end before the
+      # watcher's next look. The run still ended because the caller stopped
+      # it. A stop the run asked for itself set should_stop first and keeps
+      # its own reason.
+      caller_controller <- state$caller_controller
+      if (
+        !isTRUE(private$should_stop) &&
+          !is.null(caller_controller) &&
+          isTRUE(caller_controller$cancelled)
+      ) {
+        private$should_stop <- TRUE
+        private$stop_reason <- caller_controller_reason(caller_controller)
+        private$stop_requested_by <- "caller"
+      }
       if (isTRUE(private$should_stop) && identical(state$reason, "complete")) {
         state$reason <- private$stop_reason %||% "hook_requested_stop"
       }
