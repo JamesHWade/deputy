@@ -746,3 +746,77 @@ test_that("failed run initialization retains an error outcome before any dispatc
     "deputy_file_checkpoint_error"
   )
 })
+
+# A caller that passes its own stream controller stops the run by cancelling
+# it. shinychat's Stop button does exactly that and nothing else.
+
+waiting_stream_chat <- function(wait = 3) {
+  chat <- create_mock_chat("unused")
+  chat$stream_async <- function(prompt, stream = "content", controller = NULL) {
+    coro::async_generator(function() {
+      coro::yield("one")
+      # What a run looks like while it waits on a tool or a specialist:
+      # nothing arrives, and ellmer does not read the controller.
+      coro::await(promises::promise(function(resolve, reject) {
+        later::later(function() resolve(TRUE), wait)
+      }))
+      coro::yield("two")
+    })()
+  }
+  chat
+}
+
+pump_until <- function(done, timeout = 2) {
+  deadline <- Sys.time() + timeout
+  while (!done() && Sys.time() < deadline) {
+    later::run_now(0.05)
+  }
+  done()
+}
+
+test_that("cancelling the caller's stream controller stops a waiting run", {
+  agent <- Agent$new(chat = waiting_stream_chat())
+  private <- agent$.__enclos_env__$private
+  controller <- ellmer::stream_controller()
+
+  collected <- coro::async_collect(
+    agent$stream_async("go", controller = controller)
+  )
+  expect_true(pump_until(function() isTRUE(private$run_active)))
+  expect_false(isTRUE(private$should_stop))
+
+  controller$cancel()
+
+  expect_true(pump_until(function() isTRUE(private$should_stop), timeout = 1.5))
+  expect_identical(private$stop_requested_by, "caller")
+  await_promise(collected, timeout = 10, label = "Cancelled stream")
+  expect_false(isTRUE(private$run_active))
+})
+
+test_that("a run that stops itself is not credited to the caller's controller", {
+  agent <- Agent$new(chat = waiting_stream_chat())
+  private <- agent$.__enclos_env__$private
+  controller <- ellmer::stream_controller()
+
+  collected <- coro::async_collect(
+    agent$stream_async("go", controller = controller)
+  )
+  expect_true(pump_until(function() isTRUE(private$run_active)))
+  private$request_stream_stop("output_token_limit")
+  expect_true(controller$cancelled)
+
+  await_promise(collected, timeout = 10, label = "Limited stream")
+  expect_identical(agent$last_run()$stop_reason, "output_token_limit")
+})
+
+test_that("a run with the caller's controller left alone finishes as usual", {
+  agent <- Agent$new(chat = waiting_stream_chat(wait = 0.05))
+  controller <- ellmer::stream_controller()
+
+  expect_equal(
+    collect_async_stream(agent$stream_async("go", controller = controller)),
+    list("one", "two")
+  )
+  expect_identical(agent$last_run()$stop_reason, "complete")
+  expect_false(controller$cancelled)
+})
