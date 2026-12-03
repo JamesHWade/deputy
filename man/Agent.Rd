@@ -1108,7 +1108,9 @@ permissions, hooks and usage limits applied.
       \item{\code{stream}}{\code{"text"} yields text chunks; \code{"content"} yields ellmer
 content objects, including tool requests and results.}
       \item{\code{controller}}{Optional ellmer stream controller. As in ellmer, a
-cancelled controller is reset when the new run starts.}
+cancelled controller is reset when the new run starts. Cancelling it
+during the run interrupts the run, as \verb{$interrupt()} does, including
+the specialists and tools below it.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for
 this run.}
       \item{\code{type}}{Optional ellmer type for structured streaming, passed to
@@ -1154,7 +1156,9 @@ parallel; \code{"sequential"} runs them one at a time.}
       \item{\code{stream}}{\code{"text"} yields text chunks; \code{"content"} yields ellmer
 content objects, including tool requests and results.}
       \item{\code{controller}}{Optional ellmer stream controller. As in ellmer, a
-cancelled controller is reset when the new run starts.}
+cancelled controller is reset when the new run starts. Cancelling it
+during the run interrupts the run, as \verb{$interrupt()} does, including
+the specialists and tools below it.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for
 this run.}
       \item{\code{type}}{Optional ellmer type for structured streaming, passed to

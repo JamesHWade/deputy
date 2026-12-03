@@ -56,6 +56,65 @@ record_run_failure <- function(agent, phase, condition) {
   ))
 }
 
+# A caller that passes its own controller stops the run by cancelling it:
+# that is all shinychat's Stop button does. ellmer reads the flag between
+# stream chunks and before it starts tools, but not while it waits for tool
+# results, and a specialist runs under a controller of its own. So a Stop
+# pressed while a specialist worked reached nothing: the specialist ran to
+# its end and the caller's stream stayed open until it did.
+#
+# ellmer's controller has no cancel callback, so the flag is polled while the
+# run is active. A cancelled flag becomes an interrupt, which is what stops
+# the specialists and tools below this run. A stop the run asked for itself
+# (a limit, an interrupt) also cancels the controller; that one is left as it
+# is, so it is not credited to the caller.
+#
+# The poll holds the agent weakly: a stream dropped half read never finishes
+# its run, and must not keep its agent alive.
+watch_caller_controller <- function(agent, state, controller, interval = 0.25) {
+  force(controller)
+  force(interval)
+  run_id <- state$active_run_id
+  ref <- rlang::new_weakref(agent, state)
+  # The poll closes over this frame. Left bound here, the agent and its state
+  # would be held as strongly as if there were no weak reference.
+  rm(agent, state)
+  poll <- function() {
+    agent <- rlang::wref_key(ref)
+    state <- rlang::wref_value(ref)
+    if (is.null(agent) || is.null(state)) {
+      return(invisible())
+    }
+    private <- agent$.__enclos_env__$private
+    if (
+      isTRUE(state$finished) ||
+        !identical(private$current_run_id, run_id) ||
+        isTRUE(private$should_stop)
+    ) {
+      return(invisible())
+    }
+    if (!isTRUE(controller$cancelled)) {
+      later::later(poll, interval)
+      return(invisible())
+    }
+    reason <- caller_controller_reason(controller)
+    tryCatch(
+      private$interrupt_run(reason, by = "caller"),
+      # A retained conversation refuses an interrupt that carries no token.
+      # The run is still this agent's to stop.
+      error = function(e) private$request_stream_stop(reason, by = "caller")
+    )
+    invisible()
+  }
+  later::later(poll, interval)
+  invisible()
+}
+
+caller_controller_reason <- function(controller) {
+  reason <- tryCatch(controller$reason, error = function(e) NULL)
+  as.character(reason %||% "interrupted")[[1L]]
+}
+
 initialize_agent_run <- function(
   agent,
   state,
@@ -114,6 +173,10 @@ initialize_agent_run <- function(
       error = function(e) NULL
     )
   private$current_run_state <- state
+  if (!is.null(controller)) {
+    state$caller_controller <- controller
+    watch_caller_controller(agent, state, controller)
+  }
   private$release_unstarted_run(state)
   if (!is.null(state$interrupt_before_start)) {
     private$request_stream_stop(
@@ -391,6 +454,20 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       # code always did: a Chat may deliver a pending tool result when its
       # last turn is read, and a hook's stop from that result counts.
       tryCatch(private$.chat$last_turn(), error = function(e) NULL)
+      # A caller can cancel its controller and have the stream end before the
+      # watcher's next look. The run still ended because the caller stopped
+      # it. A stop the run asked for itself set should_stop first and keeps
+      # its own reason.
+      caller_controller <- state$caller_controller
+      if (
+        !isTRUE(private$should_stop) &&
+          !is.null(caller_controller) &&
+          isTRUE(caller_controller$cancelled)
+      ) {
+        private$should_stop <- TRUE
+        private$stop_reason <- caller_controller_reason(caller_controller)
+        private$stop_requested_by <- "caller"
+      }
       if (isTRUE(private$should_stop) && identical(state$reason, "complete")) {
         state$reason <- private$stop_reason %||% "hook_requested_stop"
       }

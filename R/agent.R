@@ -1049,7 +1049,9 @@ Agent <- R6::R6Class(
     #' @param stream `"text"` yields text chunks; `"content"` yields ellmer
     #'   content objects, including tool requests and results.
     #' @param controller Optional ellmer stream controller. As in ellmer, a
-    #'   cancelled controller is reset when the new run starts.
+    #'   cancelled controller is reset when the new run starts. Cancelling it
+    #'   during the run interrupts the run, as `$interrupt()` does, including
+    #'   the specialists and tools below it.
     #' @param run_context Named list merged into the agent's `run_context` for
     #'   this run.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
@@ -1089,7 +1091,9 @@ Agent <- R6::R6Class(
     #' @param stream `"text"` yields text chunks; `"content"` yields ellmer
     #'   content objects, including tool requests and results.
     #' @param controller Optional ellmer stream controller. As in ellmer, a
-    #'   cancelled controller is reset when the new run starts.
+    #'   cancelled controller is reset when the new run starts. Cancelling it
+    #'   during the run interrupts the run, as `$interrupt()` does, including
+    #'   the specialists and tools below it.
     #' @param run_context Named list merged into the agent's `run_context` for
     #'   this run.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
