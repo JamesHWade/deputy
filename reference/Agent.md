@@ -1386,7 +1386,9 @@ permissions, hooks and usage limits applied.
 - `controller`:
 
   Optional ellmer stream controller. As in ellmer, a cancelled
-  controller is reset when the new run starts.
+  controller is reset when the new run starts. Cancelling it during the
+  run interrupts the run, as `$interrupt()` does, including the
+  specialists and tools below it.
 
 - `run_context`:
 
@@ -1447,7 +1449,9 @@ usage limits and compaction applied.
 - `controller`:
 
   Optional ellmer stream controller. As in ellmer, a cancelled
-  controller is reset when the new run starts.
+  controller is reset when the new run starts. Cancelling it during the
+  run interrupts the run, as `$interrupt()` does, including the
+  specialists and tools below it.
 
 - `run_context`:
 

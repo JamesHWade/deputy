@@ -107,7 +107,7 @@ parent and delegation IDs in subagent runs.
 # Create a start event
 AgentEvent("start", task = "Analyze data.csv")
 #> <AgentEvent: start >
-#>   timestamp: 2026-12-01 23:39:16
+#>   timestamp: 2026-12-03 21:39:59
 #>   task: Analyze data.csv
 
 # Create a text event

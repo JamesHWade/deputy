@@ -2,6 +2,16 @@
 
 ## deputy (development version)
 
+- `Agent$stream()` and `Agent$stream_async()` stop the run, and the
+  specialists and tools below it, when the `controller` they were given
+  is cancelled. Until now a cancelled controller only ended the lead’s
+  own model stream: ellmer does not read it while it waits for tool
+  results, and a specialist runs under a controller of its own, so a
+  Stop pressed in shinychat while a specialist worked let the specialist
+  run to its end. The cancellation is noticed within a quarter of a
+  second and recorded as a stop by the caller. Calls already in flight
+  still finish.
+
 - `tools_commons(commons)` wraps the public `$search()` and `$measure()`
   methods of a model-free
   [`commons::commons()`](https://posit-dev.github.io/commons/r/reference/commons.html)
