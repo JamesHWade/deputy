@@ -284,11 +284,13 @@ conversation_remaining <- function(limits, usage) {
       "Cumulative usage is unavailable for the requested budget."
     )
   }
+  # Time is per run: each continuation gets the whole time limit again.
   do.call(
     UsageLimits,
     c(
       values,
       list(
+        max_seconds = limits$max_seconds,
         on_unknown_cost = limits$on_unknown_cost,
         on_exceed = limits$on_exceed
       )
@@ -687,6 +689,85 @@ continue_conversation_async <- function(
       )
   })
   promises::finally(settled, cleanup)
+}
+
+# Raises the count limits of the conversation's running task by `increment`,
+# within what its owner's run has left after its usage and the other tasks'
+# reservations, and within the handle's remaining budget and the retained
+# agent's own limits. Returns the increase granted, or NULL.
+extend_conversation <- function(owner, handle, increment) {
+  if (!S7::S7_inherits(increment, UsageLimits)) {
+    cli_abort("{.arg usage_limits} must be created with UsageLimits()")
+  }
+  entry <- conversation_entry(owner, handle)
+  op <- agent_private(owner)
+  if (!is.null(op$.delegation_tree)) {
+    conversation_abort(
+      "Extending the task of a delegation graph member is not supported."
+    )
+  }
+  child <- entry$agent
+  cp <- agent_private(child)
+  id <- utils::tail(entry$ids, 1L)
+  record <- if (length(id)) op$subagent_runs[[id]]
+  reservation <- if (length(id)) op$delegation_usage_reservations[[id]]
+  current <- cp$current_usage_limits
+  if (
+    !isTRUE(entry$busy) ||
+      !isTRUE(cp$run_active) ||
+      isTRUE(cp$should_stop) ||
+      !identical(cp$.conversation_owner, entry$token) ||
+      !identical(cp$.delegation_id, id) ||
+      is.null(record) ||
+      !is.na(record$completed_at) ||
+      is.null(reservation) ||
+      is.null(current)
+  ) {
+    return(NULL)
+  }
+  fields <- usage_limit_fields()
+  room <- usage_limits_remaining(
+    op$current_usage_limits %||% owner$usage_limits,
+    if (isTRUE(op$run_active)) op$current_run_usage() else AgentUsage(),
+    op$reserved_delegation_usage() - reservation[fields]
+  )
+  caps <- list(
+    conversation_remaining(entry$limits, entry$usage),
+    child$usage_limits
+  )
+  # What is set aside for a task that wraps up includes its answer request.
+  answer_request <- delegation_request_allowance(current) - current$max_requests
+  values <- S7::props(current)
+  granted <- list()
+  for (field in fields) {
+    more <- S7::prop(increment, field)
+    have <- values[[field]]
+    if (is.null(more) || is.null(have)) {
+      next
+    }
+    ceiling <- room[[field]]
+    if (!is.null(ceiling) && identical(field, "max_requests")) {
+      ceiling <- ceiling - answer_request
+    }
+    ceiling <- c(ceiling, lapply(caps, function(cap) S7::prop(cap, field)))
+    ceiling <- unlist(ceiling)
+    if (anyNA(ceiling)) {
+      next
+    }
+    target <- max(have, min(c(have + more, ceiling)))
+    granted[[field]] <- target - have
+    values[[field]] <- target
+  }
+  if (!length(granted) || !any(unlist(granted) > 0)) {
+    return(NULL)
+  }
+  extended <- do.call(UsageLimits, values)
+  cp$current_usage_limits <- extended
+  if (!is.null(cp$current_run_state)) {
+    cp$current_run_state$limits <- extended
+  }
+  op$reserve_delegation_usage(id, extended)
+  do.call(UsageLimits, granted)
 }
 
 release_conversation <- function(owner, handle) {

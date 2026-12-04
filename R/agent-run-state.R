@@ -144,6 +144,8 @@ initialize_agent_run <- function(
   state$active_run_id <- active_run_id
   state$run_context <- run_context
   state$limits <- limits
+  state$run_messages <- messages
+  state$clock_started <- run_clock()
   state$runtime_chat <- runtime_chat
   state$runtime_token <- active_run_id
   attr(runtime_chat, "deputy_active_runtime") <- active_run_id
@@ -313,7 +315,10 @@ fire_prompt_submit <- function(agent, state, messages) {
 # Ends the run before its first request when its limits are already reached.
 check_initial_run_limits <- function(agent, state) {
   private <- agent$.__enclos_env__$private
-  initial_limit_status <- private$limit_status(require_followup = TRUE)
+  initial_limit_status <- private$limit_status(
+    require_followup = TRUE,
+    time = TRUE
+  )
   if (!is.null(initial_limit_status)) {
     private$mark_usage_limit(initial_limit_status)
     state$reason <- initial_limit_status$reason
@@ -392,6 +397,12 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$wrap_up_answered <- FALSE
       state$wrap_up_requests <- 0L
       state$wrap_up_saved <- NULL
+      # The limit a wrap-up waits on: set when tools that are running should
+      # finish first, and acted on before the next model request.
+      state$wrap_up_pending <- NULL
+      state$wrap_up_signal <- new_wrap_up_signal()
+      state$run_messages <- list()
+      state$clock_started <- NULL
       state$run_error <- NULL
       state$cost_warned <- FALSE
       state$stop_hook_active <- FALSE

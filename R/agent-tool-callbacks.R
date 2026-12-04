@@ -42,13 +42,35 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       private$approval_request_check(request, record$tool_call_id)
 
+      # A run that is wrapping up lets the calls that are running finish and
+      # starts no more, including calls whose hooks answer after it began.
+      run_state <- private$current_run_state
+      reject_while_wrapping_up <- function() {
+        pending <- run_state$wrap_up_pending
+        if (!is.null(pending) && !isTRUE(private$should_stop)) {
+          ellmer::tool_reject(usage_limit_message(pending))
+        }
+      }
+      reject_while_wrapping_up()
+
       usage <- private$current_run_usage()
       limits <- private$current_usage_limits %||% self$usage_limits
       limit_status <- private$limit_status(
         require_followup = TRUE,
         usage = usage,
-        limits = limits
+        limits = limits,
+        time = TRUE
       )
+      if (
+        identical(limit_status$reason, "time_limit") &&
+          identical(limits$on_exceed, "wrap_up") &&
+          !is.null(run_state) &&
+          is.null(private$.approval_dir)
+      ) {
+        limit_status$on_exceed <- "wrap_up"
+        set_wrap_up_pending(run_state, limit_status)
+        ellmer::tool_reject(usage_limit_message(limit_status))
+      }
       if (!is.null(limit_status)) {
         if (!is.null(private$.approval_dir) && !restored_approval) {
           private$pause_for_approval(
@@ -92,6 +114,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # denylist, callback, mode, and capability checks still apply.
       permission_context <- context
       permission_context$.deputy_internal_tool <- extracted$internal_tool
+      # Hooks that hold the call, such as one asking a person, learn when the
+      # run wraps up and the call is refused.
+      wrap_up_signal <- run_state$wrap_up_signal
+      if (!is.null(wrap_up_signal)) {
+        context$on_wrap_up <- wrap_up_observer(wrap_up_signal)
+      }
       if (is.function(private$.job_checkpoint)) {
         private$.job_checkpoint(
           self,
@@ -262,6 +290,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           tool_input = tool_input,
           context = context
         )
+        fired <- race_wrap_up(fired, wrap_up_signal)
         hook_then(fired, function(hook_result) {
           if (run_over()) {
             ellmer::tool_reject("The run has ended.")
@@ -272,6 +301,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           if (isTRUE(private$should_stop)) {
             ellmer::tool_reject("The run was stopped.")
           }
+          reject_while_wrapping_up()
           after_pre_tool(hook_result)
         })
       }
@@ -284,6 +314,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           permission_result = perm_result,
           context = context
         )
+        fired <- race_wrap_up(fired, wrap_up_signal)
         return(hook_then(fired, function(request_result) {
           if (run_over()) {
             ellmer::tool_reject("The run has ended.")
@@ -293,6 +324,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           if (isTRUE(private$should_stop)) {
             ellmer::tool_reject("The run was stopped.")
           }
+          reject_while_wrapping_up()
           if (S7::S7_inherits(request_result, PermissionResultAllow)) {
             perm_result <- request_result
           } else if (S7::S7_inherits(request_result, PermissionResultDeny)) {
@@ -452,7 +484,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             )
             private$last_tool_cycle_signature <- loop$signature
             private$consecutive_tool_cycles <- loop$consecutive_calls
-            if (isTRUE(loop$stalled) && !isTRUE(private$should_stop)) {
+            run_state <- private$current_run_state
+            if (
+              isTRUE(loop$stalled) &&
+                !isTRUE(private$should_stop) &&
+                is.null(run_state$wrap_up_pending)
+            ) {
               message <- paste0(
                 "Tool request `",
                 extracted$tool_name,
@@ -460,7 +497,19 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
                 loop$consecutive_calls,
                 " times without progress."
               )
-              private$request_stream_stop("tool_loop")
+              # A run that wraps up on its limits answers before it stops;
+              # the calls that are running finish first.
+              if (
+                !is.null(run_state) &&
+                  identical(private$current_usage_limits$on_exceed, "wrap_up")
+              ) {
+                set_wrap_up_pending(
+                  run_state,
+                  tool_loop_wrap_up_status(message)
+                )
+              } else {
+                private$request_stream_stop("tool_loop")
+              }
               private$notify(
                 message,
                 level = "warning",

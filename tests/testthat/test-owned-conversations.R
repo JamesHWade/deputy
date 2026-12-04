@@ -1001,3 +1001,186 @@ test_that("a queued task is checked again when its turn comes", {
   expect_identical(exhausted$stop_reason, "request_limit")
   expect_identical(exhausted$usage$requests, 0L)
 })
+
+# Extending a running task --------------------------------------------------
+
+# A retained specialist on its own fixture server whose one tool runs `step`
+# on each call, with the call's number.
+extend_specialist <- function(server, step) {
+  calls <- 0L
+  Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        calls <<- calls + 1L
+        step(calls)
+      },
+      name = "next_step",
+      description = "Take the next step"
+    )),
+    permissions = permissions_full()
+  )
+}
+
+test_that("extend_agent raises a running task's limits within its owner's room", {
+  owner <- Agent$new(
+    runtime_chat(local_runtime_server(list(runtime_reply("unused")))),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10)
+  )
+  first_server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "next_step")), 8L),
+    list(runtime_reply("never asked for"))
+  ))
+  second_server <- local_runtime_server(list(
+    runtime_reply(tool = "next_step"),
+    runtime_reply("Second specialist done.")
+  ))
+  grants <- list()
+  seen <- list()
+  first <- NULL
+  first_private <- NULL
+  first <- extend_specialist(first_server, function(call) {
+    increments <- list(
+      UsageLimits(max_requests = 2),
+      UsageLimits(max_requests = 100),
+      UsageLimits(max_requests = 1)
+    )
+    if (call <= length(increments)) {
+      grants[call] <<- list(owner$extend_agent(
+        handles[[1]],
+        increments[[call]]
+      ))
+      seen[[call]] <<- list(
+        limit = first_private$current_usage_limits$max_requests,
+        state_limit = first_private$current_run_state$limits$max_requests,
+        reserved = owner$.__enclos_env__$private$delegation_usage_reservations
+      )
+    }
+    paste("step", call)
+  })
+  first_private <- first$.__enclos_env__$private
+  waiting <- NULL
+  second_limit <- NULL
+  second <- NULL
+  second <- extend_specialist(second_server, function(call) {
+    second_limit <<- second$.__enclos_env__$private$current_usage_limits
+    promises::promise(function(resolve, reject) waiting <<- resolve) |>
+      promises::then(function(ignored) "waited")
+  })
+  handles <- list(
+    owner$retain_agent(first, UsageLimits(max_requests = 50)),
+    owner$retain_agent(second, UsageLimits(max_requests = 50))
+  )
+
+  # The second task starts first and sets aside 2 of the owner's 10 requests.
+  second_promise <- owner$continue_agent_async(
+    handles[[2]],
+    "Wait your turn",
+    UsageLimits(max_requests = 2)
+  )
+  first_promise <- owner$continue_agent_async(
+    handles[[1]],
+    "Keep stepping",
+    UsageLimits(max_requests = 2)
+  )
+  first_result <- await_promise(first_promise)
+
+  # Within room: 2 more. Clipped: 10 less the second's 2 leaves room for 8.
+  # No room left: NULL, and nothing changes.
+  expect_s7_class(grants[[1]], UsageLimits)
+  expect_identical(grants[[1]]$max_requests, 2L)
+  expect_identical(grants[[2]]$max_requests, 4L)
+  expect_null(grants[[3]])
+  expect_identical(
+    vapply(seen, function(x) x$limit, integer(1)),
+    c(4L, 8L, 8L)
+  )
+  expect_identical(
+    vapply(seen, function(x) x$state_limit, integer(1)),
+    c(4L, 8L, 8L)
+  )
+  reserved <- lapply(seen, function(x) {
+    vapply(x$reserved, function(r) r[["max_requests"]], numeric(1))
+  })
+  expect_identical(unname(reserved[[1]]), c(2, 4))
+  expect_identical(unname(reserved[[3]]), c(2, 8))
+  # The extended task made its extra requests and stopped at its new limit.
+  expect_identical(first_result$stop_reason, "request_limit")
+  expect_identical(first_result$usage$requests, 8L)
+  expect_length(first_server$requests(), 8L)
+
+  # The other task keeps the allowance it started with, and uses it.
+  expect_identical(second_limit$max_requests, 2L)
+  waiting(TRUE)
+  second_result <- await_promise(second_promise)
+  expect_identical(second_result$stop_reason, "complete")
+  expect_identical(second_result$usage$requests, 2L)
+
+  # Nothing is running for either handle now.
+  expect_null(owner$extend_agent(handles[[1]], UsageLimits(max_requests = 1)))
+  expect_null(owner$extend_agent(handles[[2]], UsageLimits(max_requests = 1)))
+  expect_length(owner$.__enclos_env__$private$delegation_usage_reservations, 0L)
+})
+
+test_that("extend_agent grants only the count limits a running task has", {
+  owner <- Agent$new(
+    runtime_chat(local_runtime_server(list(runtime_reply("unused")))),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(
+      max_requests = 10,
+      max_tool_calls = 3,
+      max_total_tokens = 1000
+    )
+  )
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "next_step"),
+    runtime_reply("Done.")
+  ))
+  grant <- NULL
+  specialist <- extend_specialist(server, function(call) {
+    grant <<- owner$extend_agent(
+      handle,
+      UsageLimits(
+        max_requests = 1,
+        max_tool_calls = 5,
+        max_output_tokens = 100,
+        max_seconds = 60
+      )
+    )
+    "stepped"
+  })
+  handle <- owner$retain_agent(specialist, UsageLimits(max_requests = 50))
+
+  result <- owner$continue_agent(
+    handle,
+    "Step once",
+    UsageLimits(max_requests = 2, max_tool_calls = 1)
+  )
+
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(grant$max_requests, 1L)
+  # The owner allows 3 tool calls in all.
+  expect_identical(grant$max_tool_calls, 2L)
+  # No output-token limit was set on the task, and time is not extended.
+  expect_null(grant$max_output_tokens)
+  expect_null(grant$max_seconds)
+})
+
+test_that("extend_agent checks its arguments and its owner", {
+  owner <- owned_test_owner()
+  other <- owned_test_owner()
+  handle <- owner$retain_agent(
+    owned_test_agent(),
+    UsageLimits(max_requests = 2)
+  )
+  expect_error(
+    owner$extend_agent(handle, list(max_requests = 1)),
+    "UsageLimits"
+  )
+  expect_error(
+    other$extend_agent(handle, UsageLimits(max_requests = 1)),
+    class = "deputy_conversation"
+  )
+  expect_null(owner$extend_agent(handle, UsageLimits(max_requests = 1)))
+})

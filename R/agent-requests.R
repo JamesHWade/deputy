@@ -62,9 +62,14 @@ request_start_async <- function(agent, private, turns) {
     # the pending user turn yet. Count its contents without appending it.
     # Compaction rewrites the system prompt and the turns the model is
     # working from, so inside a run it waits for the next run unless the
-    # context has passed the policy's in-run ceiling.
+    # context has passed the policy's in-run ceiling. A run waiting to wrap
+    # up stops at this request, so there is nothing to compact for.
     state <- private$current_run_state
-    if (state$task_requests > 0L && !isTRUE(state$wrap_up_active)) {
+    if (
+      state$task_requests > 0L &&
+        !isTRUE(state$wrap_up_active) &&
+        is.null(state$wrap_up_pending)
+    ) {
       pending <- utils::tail(turns, 1L)[[1L]]
       compacted <- private$maybe_auto_compact(
         messages = pending@contents,
@@ -188,9 +193,14 @@ begin_model_request <- function(agent) {
       )
     }
   } else {
-    status <- private$limit_status(
-      require_followup = TRUE,
-      limits = state$limits
+    status <- limit_status_before_request(
+      agent,
+      state,
+      private$limit_status(
+        require_followup = TRUE,
+        limits = state$limits,
+        time = TRUE
+      )
     )
     if (!is.null(status)) {
       private$mark_usage_limit(status)

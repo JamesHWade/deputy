@@ -1,54 +1,284 @@
 # The answer request a run limit leaves, for callers who ask for it with
-# `UsageLimits(on_exceed = "wrap_up")`. When a request or tool-call limit
-# ends such a run in the middle of its work, the model gets one more request, with
-# no tools, to answer with what it has. Token and cost ceilings are the
-# exception: a run that has reached one, or that has too little left of one
-# for the request to fit, stops at once, because the extra request is exactly
-# what those limits are there to prevent.
+# `UsageLimits(on_exceed = "wrap_up")`, and for a host that asks for it with
+# `$request_wrap_up()`. When a request, tool-call or time limit, a tool loop
+# or the host's request ends a run in the middle of its work, the model gets
+# one more request, with no tools, to answer with what it has. Token and cost
+# ceilings are the exception: a run that has reached one, or that has too
+# little left of one for the request to fit, stops at once, because the extra
+# request is exactly what those limits are there to prevent.
 
-limit_wrap_up_reasons <- c("request_limit", "tool_call_limit")
+limit_wrap_up_reasons <- c(
+  "request_limit",
+  "tool_call_limit",
+  "time_limit",
+  "tool_loop",
+  "wrap_up_requested"
+)
 
-limit_wrap_up_instruction <- paste(
-  "A run limit was reached, so no more tools are available.",
+# Limits that give way to a wrap-up the host asked for: the host wants an
+# answer, and these allow one more request.
+wrap_up_yielding_reasons <- c("request_limit", "tool_call_limit", "time_limit")
+
+limit_wrap_up_answer_now <- paste(
   "Answer now with what you have gathered so far,",
   "and say what you could not check or finish."
 )
 
-# Whether the run that just ended on a limit should get its answer request,
-# and the turns it would carry. Returns NULL when it should not.
-limit_wrap_up_plan <- function(agent, state, structured, extraction) {
+limit_wrap_up_instruction <- paste(
+  "A run limit was reached, so no more tools are available.",
+  limit_wrap_up_answer_now
+)
+
+# What the model is told in the answer request, by why it is made.
+limit_wrap_up_message <- function(status) {
+  switch(
+    status$reason,
+    time_limit = paste(
+      "The time limit for this run was reached,",
+      "so no more tools are available.",
+      limit_wrap_up_answer_now
+    ),
+    tool_loop = paste(
+      "A tool kept returning the same result,",
+      "so no more tools are available.",
+      limit_wrap_up_answer_now
+    ),
+    wrap_up_requested = if (isTRUE(status$before_work)) {
+      paste(
+        status$host_reason %||% "You were asked to stop working.",
+        "You were asked to answer before gathering anything,",
+        "so no tools are available.",
+        "Answer now from what you already know,",
+        "and say what you could not check or finish."
+      )
+    } else {
+      paste(
+        status$host_reason %||% "You were asked to stop working.",
+        "No more tools are available.",
+        limit_wrap_up_answer_now
+      )
+    },
+    limit_wrap_up_instruction
+  )
+}
+
+# Callbacks waiting for a run's wrap-up, such as a hook's question to a
+# person. They run once, when the run's wrap-up is set.
+new_wrap_up_signal <- function() {
+  signal <- new.env(parent = emptyenv())
+  signal$callbacks <- list()
+  signal$next_id <- 0L
+  signal$fired <- FALSE
+  signal
+}
+
+# Adds `callback`, or calls it at once when the wrap-up is already set.
+# Returns a function that removes it.
+wrap_up_signal_listen <- function(signal, callback) {
+  if (signal$fired) {
+    wrap_up_signal_call(callback)
+    return(function() invisible(FALSE))
+  }
+  signal$next_id <- signal$next_id + 1L
+  id <- as.character(signal$next_id)
+  signal$callbacks[[id]] <- callback
+  function() {
+    removed <- !is.null(signal$callbacks[[id]])
+    signal$callbacks[[id]] <- NULL
+    invisible(removed)
+  }
+}
+
+# The run's wrap-up is called from hosts' timers and Shiny observers, where an
+# error would end the session: a failing callback is reported, not raised.
+wrap_up_signal_call <- function(callback) {
+  tryCatch(
+    callback(),
+    error = function(error) {
+      cli::cli_warn(c(
+        "A wrap-up callback failed.",
+        "x" = "{conditionMessage(error)}"
+      ))
+    }
+  )
+  invisible(NULL)
+}
+
+wrap_up_signal_fire <- function(signal) {
+  if (is.null(signal) || signal$fired) {
+    return(invisible(FALSE))
+  }
+  signal$fired <- TRUE
+  callbacks <- signal$callbacks
+  signal$callbacks <- list()
+  for (callback in callbacks) {
+    wrap_up_signal_call(callback)
+  }
+  invisible(TRUE)
+}
+
+# `context$on_wrap_up` for the hooks of a call. Its environment holds only
+# the signal.
+wrap_up_observer <- function(signal) {
+  force(signal)
+  function(callback) {
+    if (!is.function(callback)) {
+      cli::cli_abort("{.arg callback} must be a function")
+    }
+    wrap_up_signal_listen(signal, callback)
+  }
+}
+
+# The run's wrap-up, set once; the first status is kept.
+set_wrap_up_pending <- function(state, status) {
+  if (!is.null(state$wrap_up_pending)) {
+    return(invisible(FALSE))
+  }
+  state$wrap_up_pending <- status
+  wrap_up_signal_fire(state$wrap_up_signal)
+  invisible(TRUE)
+}
+
+# A hook's answer, or NULL as soon as the run's wrap-up is set if that comes
+# first. The hook's later answer is then ignored, so a call held by a hook
+# that waits on a person is refused at once.
+race_wrap_up <- function(fired, signal) {
+  if (!promises::is.promising(fired) || is.null(signal)) {
+    return(fired)
+  }
+  if (signal$fired) {
+    return(promises::promise_resolve(NULL))
+  }
+  promises::promise(function(resolve, reject) {
+    remove <- wrap_up_signal_listen(signal, function() resolve(NULL))
+    promises::then(
+      fired,
+      onFulfilled = function(value) {
+        remove()
+        resolve(value)
+      },
+      onRejected = function(error) {
+        remove()
+        reject(error)
+      }
+    )
+  })
+}
+
+# A wrap-up the host asked for, as a limit status the run can stop on.
+wrap_up_request_status <- function(reason = NULL) {
+  list(
+    reason = "wrap_up_requested",
+    label = "wrap-up request",
+    on_exceed = "wrap_up",
+    level = "info",
+    host_reason = reason,
+    message = paste(
+      c("Not run: the run is wrapping up.", reason),
+      collapse = " "
+    )
+  )
+}
+
+# A tool loop in a run that wraps up on its limits.
+tool_loop_wrap_up_status <- function(message) {
+  list(
+    reason = "tool_loop",
+    label = "repeated tool results",
+    on_exceed = "wrap_up",
+    message = message,
+    notified = TRUE
+  )
+}
+
+# The limit a run stops on: the one reached, or the wrap-up the run is waiting
+# on when that limit yields to it. A run that was stopped otherwise, or that
+# reached a limit allowing no further request, keeps `status`.
+wrap_up_precedence <- function(agent, state, status) {
+  pending <- state$wrap_up_pending
+  private <- agent$.__enclos_env__$private
+  stopped_otherwise <- isTRUE(private$should_stop) &&
+    !identical(private$stop_reason, pending$reason)
+  if (
+    is.null(pending) ||
+      stopped_otherwise ||
+      (!is.null(status) && !status$reason %in% wrap_up_yielding_reasons) ||
+      !is.null(tree_usage_status(agent))
+  ) {
+    return(status)
+  }
+  pending
+}
+
+# Before each model request a NULL `status` still stops the run on its
+# wrap-up.
+limit_status_before_request <- function(agent, state, status) {
+  status <- wrap_up_precedence(agent, state, status)
+  if (!is.null(status) && identical(status, state$wrap_up_pending)) {
+    agent$.__enclos_env__$private$last_limit_status <- status
+  }
+  status
+}
+
+# Whether the run that just ended on a limit is one that gets an answer
+# request, before what that request would carry is looked at.
+limit_wrap_up_due <- function(agent, state, structured, extraction) {
   private <- agent$.__enclos_env__$private
   status <- private$last_limit_status
   chat <- private$.chat
-  if (
-    isTRUE(state$wrap_up_done) ||
-      !is.null(structured) ||
-      !is.null(extraction) ||
-      is.null(status) ||
-      !isTRUE(private$should_stop) ||
-      # The limit is why the run stopped, not an interrupt or a hook's stop
-      # that arrived after it.
-      !is.null(private$stop_requested_by) ||
-      !identical(private$stop_reason, status$reason) ||
-      !status$reason %in% limit_wrap_up_reasons ||
-      !identical(status$on_exceed %||% state$limits$on_exceed, "wrap_up") ||
-      !is.null(private$.approval_dir) ||
-      !is.null(private$.pending_approval_path) ||
-      # Protocol test doubles have no request callbacks to carry the request.
-      !is.function(chat$on_request_start) ||
-      !is.function(chat$set_tools) ||
-      !is.function(chat$set_turns)
-  ) {
+  !(isTRUE(state$wrap_up_done) ||
+    !is.null(structured) ||
+    !is.null(extraction) ||
+    is.null(status) ||
+    !isTRUE(private$should_stop) ||
+    # The limit is why the run stopped, not an interrupt or a hook's stop
+    # that arrived after it.
+    !is.null(private$stop_requested_by) ||
+    !identical(private$stop_reason, status$reason) ||
+    !status$reason %in% limit_wrap_up_reasons ||
+    !identical(status$on_exceed %||% state$limits$on_exceed, "wrap_up") ||
+    !is.null(private$.approval_dir) ||
+    !is.null(private$.pending_approval_path) ||
+    # Protocol test doubles have no request callbacks to carry the request.
+    !is.function(chat$on_request_start) ||
+    !is.function(chat$set_tools) ||
+    !is.function(chat$set_turns) ||
+    # A budget shared with other agents has no room for a request nobody
+    # admitted.
+    !is.null(tree_usage_status(agent)))
+}
+
+# Whether the run that just ended on a limit should get its answer request,
+# and the turns it would carry. Returns NULL when it should not.
+limit_wrap_up_plan <- function(agent, state, structured, extraction) {
+  if (!limit_wrap_up_due(agent, state, structured, extraction)) {
     return(NULL)
   }
-  # A budget shared with other agents has no room for a request nobody
-  # admitted.
-  if (!is.null(tree_usage_status(agent))) {
-    return(NULL)
-  }
-  turns <- chat$get_turns()
+  private <- agent$.__enclos_env__$private
+  status <- private$last_limit_status
+  turns <- private$.chat$get_turns()
+  background <- background_wrap_up_message(agent)
   if (length(turns) <= state$turns_before) {
-    return(NULL)
+    # Asked before the model had answered anything: it answers the task
+    # without tools.
+    if (
+      !identical(status$reason, "wrap_up_requested") ||
+        !length(state$run_messages)
+    ) {
+      return(NULL)
+    }
+    status$before_work <- TRUE
+    results <- c(state$run_messages, background$messages)
+    if (!limit_wrap_up_fits(agent, state, status, results)) {
+      return(NULL)
+    }
+    return(list(
+      status = status,
+      turns = turns,
+      results = results,
+      replace_last = FALSE,
+      background = background$tasks
+    ))
   }
   last <- turns[[length(turns)]]
   pending_results <- inherits(last, "ellmer::UserTurn") &&
@@ -69,25 +299,35 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
   if (!pending_results && !dangling_calls) {
     return(NULL)
   }
-  if (!limit_wrap_up_fits(agent, state)) {
+  results <- c(
+    if (pending_results) last@contents else list(),
+    background$messages
+  )
+  if (!limit_wrap_up_fits(agent, state, status, results)) {
     return(NULL)
   }
   list(
     status = status,
     turns = turns,
-    results = if (pending_results) last@contents else list()
+    results = results,
+    replace_last = pending_results,
+    background = background$tasks
   )
 }
 
 # Whether the token and cost ceilings leave room for one more request: none
 # may be reached, and the input and total ceilings must leave more than the
 # conversation is estimated to take.
-limit_wrap_up_fits <- function(agent, state) {
+limit_wrap_up_fits <- function(agent, state, status, results = list()) {
   private <- agent$.__enclos_env__$private
   limits <- state$limits
   usage <- private$current_run_usage()
   # A delegate may already have used the extra request in this run's budget.
-  if (isTRUE(usage$requests > limits$max_requests)) {
+  # A host that asked for the answer is not held to the request count.
+  if (
+    !identical(status$reason, "wrap_up_requested") &&
+      isTRUE(usage$requests > limits$max_requests)
+  ) {
     return(FALSE)
   }
   settings <- S7::props(limits)
@@ -110,7 +350,7 @@ limit_wrap_up_fits <- function(agent, state) {
       system_prompt = private$.chat$get_system_prompt(),
       tools = list(),
       turns = private$.chat$get_turns(),
-      messages = list(limit_wrap_up_instruction),
+      messages = c(results, list(limit_wrap_up_message(status))),
       use_usage = TRUE,
       usage_after = private$.usage_stale_turns,
       frame_snapshots = private$.frame_snapshots
@@ -150,9 +390,10 @@ limit_wrap_up_start <- function(
     {
       # The results of the calls that were not run travel with the question,
       # as ellmer sends the results of a call it never ran.
-      if (length(plan$results)) {
+      if (isTRUE(plan$replace_last)) {
         chat$set_turns(utils::head(plan$turns, -1L))
       }
+      background_wrap_up_collected(plan$background)
       chat$set_tools(list())
       private$should_stop <- FALSE
       private$stop_reason <- NULL
@@ -161,7 +402,7 @@ limit_wrap_up_start <- function(
       state$response_parts <- character()
       state$wrap_up_reason <- plan$status$reason
       private$start_async_stream(
-        messages = c(plan$results, list(limit_wrap_up_instruction)),
+        messages = c(plan$results, list(limit_wrap_up_message(plan$status))),
         tool_mode = tool_mode,
         stream = stream_mode,
         controller = private$current_stream_controller,

@@ -1,5 +1,35 @@
 # deputy (development version)
 
+* `Agent$request_wrap_up()` asks a running run to stop working and answer
+  with what it has. Tool calls already running finish, calls not yet started
+  and calls held by a `PreToolUse` or `PermissionRequest` hook are refused
+  with the reason, and the model gets one more request without tools.
+  Subagents and background tasks working for the run wrap up first, and the
+  run ends with `stop_reason = "wrap_up_requested"`. It wins over request,
+  tool-call and time limits whatever `on_exceed` says; token and cost limits
+  stay hard. `$interrupt()` still stops at once with no answer.
+
+* `UsageLimits()` gains `max_seconds`, a time limit for one run, checked
+  before each model request and tool call and ending the run with
+  `"time_limit"`. With `on_exceed = "wrap_up"` running tools finish and the
+  model answers without tools. A subagent gets what is left of its lead's
+  time; time waiting on hooks and people counts.
+
+* With `UsageLimits(on_exceed = "wrap_up")` a run stopped for repeating the
+  same tool call (`"tool_loop"`) now gets the answer request as well; it used
+  to end with no answer. Background tasks are asked to wrap up and waited for,
+  up to a minute, where they were cancelled.
+
+* `PreToolUse` and `PermissionRequest` hook contexts gain
+  `on_wrap_up(callback)`, so a hook that is asking a person can take its
+  question down when the run wraps up.
+
+* `Agent$extend_agent()` raises the limits of a retained agent's running task
+  within its owner's remaining room. A task can now start with a small
+  allowance and be given more on request, where every possible extension had
+  to be reserved when it started, which left nothing for a second agent
+  started beside it.
+
 * `Agent$stream()` and `Agent$stream_async()` stop the run, and the
   specialists and tools below it, when the `controller` they were given is
   cancelled. Until now a cancelled controller only ended the lead's own

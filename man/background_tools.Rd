@@ -59,7 +59,13 @@ An agent runs one task at a time, so a task for a busy agent waits its turn.
 
 Tasks belong to the run that started them. When the owner's model stops,
 tasks that are still waiting or running are cancelled and the run waits for
-them to stop, so its usage includes theirs. Use \code{owner$background_tasks()}
+them to stop, so its usage includes theirs. The exception is an owner run
+that stops to answer without tools, because \code{owner$request_wrap_up()} was
+called or a limit with \code{on_exceed = "wrap_up"} was reached: its running
+tasks are asked to wrap up too, and the run waits up to a minute for their
+answers, which it passes to the model with every other task it had not
+collected. Tasks still running after that are cancelled, and tasks still
+waiting for their agent never start. Use \code{owner$background_tasks()}
 to see every task of the latest run, including ones the model never
 collected.
 

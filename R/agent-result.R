@@ -40,9 +40,11 @@ NULL
 #'   [TrustedResults]). `result_id`, `result_type`, `tool_name`, `value`.
 #' * `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
 #'   compaction started, finished or failed.
-#' * `"limit_wrap_up"`: a request or tool-call limit was reached in the middle
-#'   of a run with `on_exceed = "wrap_up"` and the model is given one more request, without tools, to
-#'   answer with what it has. `reason`, `request_number`.
+#' * `"limit_wrap_up"`: the model is given one more request, without tools,
+#'   to answer with what it has: a request, tool-call or time limit or a tool
+#'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or
+#'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
+#'   `request_number`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
 #'   `fallback_index`, `condition`, `usage`.
 #' * `"structured_attempt"`: one attempt at structured output, with the
@@ -143,7 +145,7 @@ S7::method(print, AgentEvent) <- function(x, ...) {
       } else if (S7::S7_inherits(value, UsageLimits)) {
         configured <- Filter(
           Negate(is.null),
-          S7::props(value)[usage_limit_fields()]
+          S7::props(value)[c(usage_limit_fields(), usage_time_fields())]
         )
         value <- paste0(
           paste(

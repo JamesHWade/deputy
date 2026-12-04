@@ -1190,6 +1190,99 @@ test_that("a lead that answers early cancels its tasks and waits for them", {
   expect_no_error(lead$release_agent(setup$handles[["reviewer"]]))
 })
 
+# A lead asked to wrap up whose analyst is inside its tool with a second task
+# waiting behind it. The gate opens once the lead's pass has ended.
+wrap_up_setup <- function(gate, .local_envir = parent.frame()) {
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", "first", "c1"),
+          start_call("analyst", "second", "c2")
+        )),
+        runtime_tool_calls_reply(list(tool_call("lookup_spec", id = "c3"))),
+        runtime_reply("Lead answer from what the analyst had."),
+        runtime_reply("must not be requested")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("Partial: the mean of half the data is 4.2."),
+        runtime_reply("must not be requested")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "data")),
+    lead_tools = list(note_tool()),
+    .local_envir = .local_envir
+  )
+  on_tool(setup$lead, "PostToolUse", "^lookup_spec$", function() {
+    setup$lead$request_wrap_up("Time is up.")
+  })
+  setup
+}
+
+lead_request_text <- function(setup, index) {
+  requests <- Filter(
+    function(entry) identical(entry$body$model, "lead"),
+    setup$server$requests()
+  )
+  list(
+    tools = requests[[index]]$body$tools,
+    text = as.character(jsonlite::toJSON(
+      requests[[index]]$body$messages,
+      auto_unbox = TRUE
+    ))
+  )
+}
+
+test_that("a lead asked to wrap up lets its running task wrap up and answers from it", {
+  gate <- background_gate()
+  setup <- wrap_up_setup(gate)
+  lead <- setup$lead
+  release_when(gate, function() {
+    isTRUE(lead$.__enclos_env__$private$should_stop)
+  })
+
+  result <- suppressWarnings(lead$run_sync("go"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  expect_match(result$response, "what the analyst had", fixed = TRUE)
+  tasks <- lead$background_tasks()
+  expect_identical(tasks$state[[2L]], "cancelled")
+  expect_identical(tasks$stop_reason, rep("wrap_up_requested", 2L))
+  # Both are given to the lead's answer, so both count as collected.
+  expect_identical(tasks$collected, c(TRUE, TRUE))
+  arrivals <- setup$server$arrivals_by_model()
+  expect_identical(sum(arrivals == "analyst"), 2L)
+  expect_identical(sum(arrivals == "lead"), 3L)
+  answer <- lead_request_text(setup, 3L)
+  expect_null(answer$tools)
+  expect_match(answer$text, "the mean of half the data is 4.2", fixed = TRUE)
+  expect_match(answer$text, "Time is up.", fixed = TRUE)
+  expect_identical(result$usage$requests, length(arrivals))
+  expect_background_idle(setup)
+})
+
+test_that("a task that does not wrap up in time is stopped and the lead still answers", {
+  local_mocked_bindings(background_wrap_up_grace = function() 0.05)
+  gate <- background_gate()
+  setup <- wrap_up_setup(gate)
+  lead <- setup$lead
+  release_when(gate, function() {
+    identical(lead$background_tasks()$state[[1L]], "cancelling")
+  })
+
+  result <- suppressWarnings(lead$run_sync("go"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  tasks <- lead$background_tasks()
+  expect_identical(tasks$state, c("cancelled", "cancelled"))
+  expect_identical(sum(setup$server$arrivals_by_model() == "analyst"), 1L)
+  expect_null(lead_request_text(setup, 3L)$tools)
+  expect_background_idle(setup)
+})
+
 test_that("interrupting the lead stops its tasks before the run returns", {
   gate <- background_gate()
   setup <- background_setup(

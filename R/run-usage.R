@@ -7,20 +7,26 @@ NULL
 #'
 #' @description
 #' `UsageLimits()` caps what one run of an [Agent] may use: model requests,
-#' tool calls, tokens and estimated cost. Each run starts counting from zero, so
-#' earlier turns in the conversation, or in a loaded session, don't count
-#' against it. A `NULL` field sets no limit.
+#' tool calls, tokens, estimated cost and time. Each run starts counting from
+#' zero, so earlier turns in the conversation, or in a loaded session, don't
+#' count against it. A `NULL` field sets no limit.
 #'
-#' Request and tool-call limits are checked before each request or tool call.
-#' Token and cost limits can only be checked after a response arrives, so a run
-#' can go over them by one response.
+#' Request, tool-call and time limits are checked before each request or tool
+#' call. Token and cost limits can only be checked after a response arrives, so
+#' a run can go over them by one response. A time limit doesn't stop a request
+#' or tool call that is already under way, so a run can go over it by as long
+#' as that takes.
 #'
 #' @section When a limit ends a run:
-#' By default a request or tool-call limit is a hard ceiling: the run stops
-#' and makes no further request. With `on_exceed = "wrap_up"`, a run that
-#' reaches `max_requests` or `max_tool_calls` before the model has
-#' answered gets one more request, with no tools, and a short instruction to
-#' answer now with what it has and say what it could not check. That request is
+#' By default a request, tool-call or time limit is a hard ceiling: the run
+#' stops and makes no further request. With `on_exceed = "wrap_up"`, a run that
+#' reaches `max_requests`, `max_tool_calls` or `max_seconds` before the model
+#' has answered gets one more request, with no tools, and a short instruction to
+#' answer now with what it has and say what it could not check. When the time
+#' limit is reached, tool calls that are running are left to finish and calls
+#' that have not started are refused. The same answer request follows a
+#' `"tool_loop"` stop (the model made the same tool call three times and got
+#' the same result each time). That request is
 #' made in addition to `max_requests`, so **with `"wrap_up"` a run may make one
 #' request more than `max_requests`** (a run limited to 5 requests may make 6).
 #' It is counted in the run's usage, and its answer becomes the result's
@@ -37,9 +43,18 @@ NULL
 #' inherit the lead's `on_exceed`. Setting `"wrap_up"` on a graph applies to its
 #' routes. A lead's request count includes its delegates' wrap-up requests
 #' and can exceed its own `max_requests` by at most one. An explicit
-#' hard request or tool-call limit on an agent, retained conversation or
+#' hard request, tool-call or time limit on an agent, retained conversation or
 #' background task still applies. If the extra request fails, the run still
 #' ends on the limit.
+#'
+#' `Agent$request_wrap_up()` asks for the same answer request at a time the
+#' host chooses, whatever `on_exceed` is. It wins over request, tool-call and
+#' time limits: with any `on_exceed`, including `"error"`, the run answers
+#' and ends with `"wrap_up_requested"`, even when the answer request takes it
+#' past `max_requests`, and no error is signalled. Token and cost limits stay
+#' hard: a run that reaches one, before or after the host asks, ends on it
+#' without the answer request, and with `on_exceed = "error"` signals the
+#' error.
 #'
 #' Limits passed to `Agent$new()` apply to every run. Limits passed to a single
 #' run take any `NULL` field from the agent's limits, so they can't remove a
@@ -65,6 +80,15 @@ NULL
 #'   run [ellmer::models_update_prices()] first. If the cost of a response is
 #'   unknown, the run stops with `"cost_unavailable"` rather than guessing,
 #'   unless `on_unknown_cost = "continue"`.
+#' @param max_seconds Maximum seconds of elapsed time for one run, counted
+#'   from the moment the run starts; the run stops with `"time_limit"`. All
+#'   time counts, including time spent waiting on the model, on tools, and on
+#'   hooks, for example for a person to answer. Time measured is the R
+#'   process's elapsed time, so changing the system clock does not affect it;
+#'   whether time the computer spends asleep counts depends on the operating
+#'   system. A retained agent's time limit applies to each task it is given,
+#'   not to all of them together. A subagent can use at most what is left of
+#'   its lead's time.
 #' @param on_exceed What happens when a limit is reached. `"stop"` (the
 #'   default) ends the run and returns an [AgentResult] whose `stop_reason`
 #'   names the limit, such as `"request_limit"`, `"tool_call_limit"` or
@@ -81,9 +105,12 @@ NULL
 #'   and a subagent's budget is what that leaves.
 #'
 #' @return A `UsageLimits` object.
+#' @seealso `Agent$request_wrap_up()` to end a run with an answer at a time of
+#'   your choosing.
 #' @examples
 #' UsageLimits(max_requests = 5, max_tool_calls = 10)
 #' UsageLimits(max_cost_usd = 0.25, on_exceed = "error")
+#' UsageLimits(max_seconds = 600, on_exceed = "wrap_up")
 #' @export
 UsageLimits <- S7::new_class(
   "UsageLimits",
@@ -113,6 +140,10 @@ UsageLimits <- S7::new_class(
       "max_cost_usd",
       S7::new_union(NULL, S7::class_double)
     ),
+    max_seconds = readonly_property(
+      "max_seconds",
+      S7::new_union(NULL, S7::class_double)
+    ),
     on_exceed = readonly_property("on_exceed", S7::class_character),
     on_unknown_cost = readonly_property(
       "on_unknown_cost",
@@ -127,7 +158,8 @@ UsageLimits <- S7::new_class(
     max_total_tokens = NULL,
     max_cost_usd = NULL,
     on_exceed = c("stop", "error", "wrap_up"),
-    on_unknown_cost = c("stop", "continue")
+    on_unknown_cost = c("stop", "continue"),
+    max_seconds = NULL
   ) {
     on_exceed <- match.arg(on_exceed)
     on_unknown_cost <- match.arg(on_unknown_cost)
@@ -152,6 +184,11 @@ UsageLimits <- S7::new_class(
         "max_cost_usd",
         integer = FALSE
       ),
+      max_seconds = validate_usage_limit(
+        max_seconds,
+        "max_seconds",
+        integer = FALSE
+      ),
       on_exceed = on_exceed,
       on_unknown_cost = on_unknown_cost
     )
@@ -169,7 +206,11 @@ S7::method(print, UsageLimits) <- function(x, ...) {
       value <- S7::prop(x, field)
       cli::cli_text("{field}: {value %||% \"unlimited\"}")
     }
-    # The default is left out so that existing printed output does not change.
+    # Unset options are left out so that existing printed output does not
+    # change.
+    if (!is.null(x@max_seconds)) {
+      cli::cli_text("max_seconds: {x@max_seconds}")
+    }
     if (identical(x@on_unknown_cost, "continue")) {
       cli::cli_text("on_unknown_cost: continue")
     }
@@ -358,6 +399,56 @@ usage_limit_fields <- function() {
   )
 }
 
+# Limits on time. They are not usage: a subagent is capped by what is left of
+# its lead's, but nothing is set aside for it.
+usage_time_fields <- function() {
+  "max_seconds"
+}
+
+# The clock time limits are measured with, in seconds: the R process's
+# elapsed time, which a change to the system clock does not move. Readings are
+# only compared within one run, and a run never leaves its process.
+run_clock <- function() {
+  proc.time()[["elapsed"]]
+}
+
+# Seconds left of the active run's time limit, or NULL when it has none.
+run_seconds_left <- function(private, limits) {
+  limit <- limits$max_seconds
+  started <- private$current_run_state$clock_started
+  if (is.null(limit) || !isTRUE(private$run_active) || is.null(started)) {
+    return(limit)
+  }
+  max(0, limit - (run_clock() - started))
+}
+
+# The time limit of the active run, when it is reached.
+time_limit_status <- function(private, limits) {
+  limit <- limits$max_seconds
+  started <- private$current_run_state$clock_started
+  if (is.null(limit) || is.null(started)) {
+    return(NULL)
+  }
+  elapsed <- run_clock() - started
+  if (elapsed < limit) {
+    return(NULL)
+  }
+  list(
+    field = "max_seconds",
+    reason = "time_limit",
+    label = "time",
+    actual = elapsed,
+    limit = limit,
+    message = paste0(
+      "Run time limit reached: ",
+      round(elapsed, 1),
+      " of ",
+      limit,
+      " seconds."
+    )
+  )
+}
+
 # The usage each limit is checked against, named by limit. A cost that is
 # unknown is `NA`, unless the limits say to go on without it: then it is the
 # cost that is known, a lower bound.
@@ -413,7 +504,7 @@ merge_usage_limits <- function(override, defaults) {
   }
 
   resolved <- S7::props(override)
-  for (field in usage_limit_fields()) {
+  for (field in c(usage_limit_fields(), usage_time_fields())) {
     if (is.null(resolved[[field]])) {
       resolved[field] <- list(S7::prop(defaults, field))
     }
@@ -633,6 +724,9 @@ usage_limit_status <- function(usage, limits, require_followup = FALSE) {
 }
 
 usage_limit_message <- function(status) {
+  if (!is.null(status$message)) {
+    return(status$message)
+  }
   if (identical(status$reason, "cost_unavailable")) {
     return(paste0(
       "Run cost limit cannot be enforced because the provider did not ",
@@ -656,7 +750,7 @@ usage_limit_message <- function(status) {
 
 intersect_usage_limits <- function(left, right) {
   fields <- S7::props(left)
-  for (name in usage_limit_fields()) {
+  for (name in c(usage_limit_fields(), usage_time_fields())) {
     values <- c(S7::prop(left, name), S7::prop(right, name))
     fields[name] <- list(if (length(values)) min(values) else NULL)
   }
@@ -673,7 +767,8 @@ intersect_usage_limits <- function(left, right) {
   hard_wrap_up_limit <- function(limits) {
     identical(limits$on_exceed, "stop") &&
       (isTRUE(limits$max_requests == fields$max_requests) ||
-        isTRUE(limits$max_tool_calls == fields$max_tool_calls))
+        isTRUE(limits$max_tool_calls == fields$max_tool_calls) ||
+        isTRUE(limits$max_seconds == fields$max_seconds))
   }
   fields$on_exceed <- if ("error" %in% settings) {
     "error"
@@ -726,6 +821,7 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
         c(
           remaining,
           list(
+            max_seconds = run_seconds_left(private, limits),
             on_unknown_cost = limits$on_unknown_cost,
             on_exceed = limits$on_exceed
           )
@@ -817,24 +913,60 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
     },
 
     # The run's limit status: graph-tree ceilings take precedence over the
-    # agent's own limits (less unsettled background-task reservations).
+    # agent's own limits (less unsettled background-task reservations), and
+    # those over the time limit, which is checked only when `time` is TRUE:
+    # before a request or a tool call starts.
     limit_status = function(
       require_followup = FALSE,
       usage = NULL,
-      limits = NULL
+      limits = NULL,
+      time = FALSE
     ) {
-      tree_usage_status(self, require_followup = require_followup) %||%
+      limits <- limits %||% private$current_usage_limits %||% self$usage_limits
+      status <- tree_usage_status(
+        self,
+        require_followup = require_followup
+      ) %||%
         background_limit_status(
           private,
           usage %||% private$current_run_usage(),
-          limits %||% private$current_usage_limits %||% self$usage_limits,
+          limits,
           require_followup
         )
+      if (is.null(status) && isTRUE(time)) {
+        status <- time_limit_status(private, limits)
+      }
+      status
     },
 
     mark_usage_limit = function(status) {
       if (is.null(status)) {
         return(invisible(NULL))
+      }
+      # A delegate's usage, added when it settles, can reach a limit that
+      # yields to the wrap-up the run waits on. The run stops on that wrap-up
+      # before its next request, once the calls that are running finish.
+      state <- private$current_run_state
+      if (isTRUE(private$run_active) && !is.null(state)) {
+        pending <- state$wrap_up_pending
+        marked <- isTRUE(private$should_stop) &&
+          identical(private$stop_reason, pending$reason)
+        if (
+          !is.null(pending) &&
+            identical(wrap_up_precedence(self, state, status), pending) &&
+            (marked || !identical(status, pending))
+        ) {
+          return(invisible(pending))
+        }
+        # A token or cost ceiling reached after that wrap-up was marked is
+        # what the run ends on.
+        if (
+          !is.null(pending) &&
+            identical(private$last_limit_status, pending) &&
+            !status$reason %in% limit_wrap_up_reasons
+        ) {
+          private$last_limit_status <- status
+        }
       }
       if (is.null(private$last_limit_status)) {
         private$last_limit_status <- status
@@ -843,14 +975,16 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       private$stop_reason <- status$reason
       private$stop_requested_by <- NULL
 
-      message <- usage_limit_message(status)
-      private$notify(
-        message,
-        level = "warning",
-        code = status$reason,
-        usage = private$current_run_usage(),
-        limit = status$limit
-      )
+      # A tool loop is reported when it is found, before the run stops on it.
+      if (!isTRUE(status$notified)) {
+        private$notify(
+          usage_limit_message(status),
+          level = status$level %||% "warning",
+          code = status$reason,
+          usage = private$current_run_usage(),
+          limit = status$limit
+        )
+      }
 
       private$request_stream_stop(status$reason)
       invisible(status)
