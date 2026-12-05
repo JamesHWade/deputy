@@ -107,7 +107,6 @@ reference:
   - result_tool_calls
   - result_tool_results
   - AgentEvent
-  - ContentRunInstruction
   - AgentUsage
   - UsageLimits
 
