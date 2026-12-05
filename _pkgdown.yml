@@ -116,6 +116,7 @@ reference:
   - ContextPolicy
   - DeputyCompaction
   - tool_result_reference
+  - ContentRunInstruction
 
 - title: Built-in tools
   desc: Tools for files, data, the web and code, and presets that bundle them.
