@@ -10,22 +10,29 @@
 # the conversation, the tool's post-processing or a later run.
 #
 # A call that is waiting for a subagent is a different matter: the subagent
-# is wrapping up too and is about to answer, and while it runs it uses the
-# run's budget and its retained conversation. So when this run's subagents
-# are still running at the end of the wait, it waits once more as long; then
-# it stops them (they stop waiting for their own calls at once) and waits for
-# them to end, so none outlives the run, before it gives up on any call.
+# is wrapping up too, and while it runs it uses the run's budget and its
+# retained conversation. Every wait is measured from the wrap-up request, and
+# the subagents' waits run at the same time as their lead's. When the grace
+# period ends, the lead stops each subagent that has not started its answer
+# request (it stops waiting for its own calls at once and makes no request),
+# and gives one more grace period to each that has: its answer is the most
+# its lead can get, and it is on its way. One still answering at the end of
+# that is stopped too. A subagent stopped before it answered hands back what
+# it had gathered (wrap-up-handback.R). The lead waits for the subagents it
+# stopped to end, which they do at once, before it gives up on any call, so
+# none outlives the run. So a lead has its subagents back one grace period
+# after the request, or two when one was answering, and then makes its own
+# answer request.
 #
-# The grace periods bound tool work, not answers. A subagent whose own answer
-# request has started when the second wait ends is not stopped then: its
-# answer is the most its lead can get, and it is on its way. It gets one more
-# grace period, and is stopped if it has not answered by then, so a run waits
-# at most three grace periods for work it had started (and as long again for
-# subagents stopped then to end, which they do at once). A model request that
-# has not begun to answer holds R itself, and no timer can end it sooner; the
-# request's own limits (ellmer's `ellmer_timeout_s`, or a host's stall limit)
-# bound that. A subagent stopped before it answered hands back what it had
-# gathered (wrap-up-handback.R).
+# A subagent asked by its lead leaves that choice to the lead: its own wait
+# for its calls ends a moment after its lead's, so it does not start an
+# answer request its lead is about to stop. One whose lead does not wait for
+# it (a synchronous delegation, say) ends its own wait and answers.
+#
+# The grace periods bound tool work and subagents, not the lead's own answer:
+# its answer request is not timed. A model request that has not begun to
+# answer holds R itself, and no timer can end it sooner; the request's own
+# limits (ellmer's `ellmer_timeout_s`, or a host's stall limit) bound that.
 #
 # Synchronous tools block R itself and are not bounded.
 
@@ -197,11 +204,19 @@ call_bound_start <- function(agent, state) {
   }
   bound$phase <- "grace"
   grace <- wrap_up_grace()
-  waited <- run_clock() - (state$wrap_up_signal$fired_at %||% run_clock())
-  call_bound_after(agent, state, max(0, grace - waited), function() {
-    call_bound_grace_over(agent, state, grace)
+  asked_at <- state$wrap_up_signal$fired_at %||% run_clock()
+  ends_at <- asked_at + grace
+  if (identical(state$wrap_up_pending$by, "parent")) {
+    # The lead's timer runs first and decides whether this run answers.
+    ends_at <- ends_at + wrap_up_lead_first
+  }
+  call_bound_after(agent, state, max(0, ends_at - run_clock()), function() {
+    call_bound_grace_over(agent, state, grace, asked_at + grace)
   })
 }
+
+# Seconds a subagent's own wait outlasts its lead's.
+wrap_up_lead_first <- 0.1
 
 call_bound_after <- function(agent, state, delay, callback) {
   bound <- call_bound(state)
@@ -219,28 +234,33 @@ call_bound_after <- function(agent, state, delay, callback) {
   invisible(NULL)
 }
 
-call_bound_grace_over <- function(agent, state, grace) {
+# The grace period that began with the wrap-up request ended at `cutoff`.
+call_bound_grace_over <- function(agent, state, grace, cutoff) {
   bound <- call_bound(state)
   if (!length(bound$calls)) {
     bound$phase <- "done"
     return(invisible(NULL))
   }
   if (length(foreground_subagents(agent))) {
-    # The calls may be waiting for subagents that are about to answer.
-    bound$phase <- "subagents"
-    call_bound_after(agent, state, grace, function() {
-      call_bound_stop_subagents(agent, state, grace)
-    })
+    # The calls may be waiting for subagents.
+    call_bound_stop_subagents(agent, state, grace, cutoff)
     return(invisible(NULL))
   }
   call_bound_give_up(agent, state, grace)
 }
 
-# Stops this run's subagents, which stop waiting for their own calls, and
-# gives up on the calls still running once they have ended, or after another
-# `grace` seconds. Subagents already making their answer request are stopped
-# only if they are still running then.
-call_bound_stop_subagents <- function(agent, state, grace) {
+# Stops this run's subagents that had not started their answer request by
+# `cutoff`, which stop waiting for their own calls, and gives up on the calls
+# still running once they have ended. Subagents already answering then are
+# given until one more grace period after `cutoff`, and stopped if they are
+# still running then; subagents stopped are waited for another `grace`
+# seconds at most, though they end at once.
+call_bound_stop_subagents <- function(
+  agent,
+  state,
+  grace,
+  cutoff = run_clock()
+) {
   bound <- call_bound(state)
   bound$phase <- "stopping"
   private <- agent$.__enclos_env__$private
@@ -263,11 +283,13 @@ call_bound_stop_subagents <- function(agent, state, grace) {
   wait <- new.env(parent = emptyenv())
   wait$answering <- running[vapply(
     running,
-    function(id) isTRUE(subagent_answering(private$active_subagents[[id]])),
+    function(id) {
+      isTRUE(subagent_answering(private$active_subagents[[id]], cutoff))
+    },
     logical(1)
   )]
   stop_subagents(setdiff(running, wait$answering))
-  wait$deadline <- run_clock() + grace
+  wait$deadline <- cutoff + grace
   poll <- function() {
     running <- foreground_subagents(agent)
     # Calls waiting for a subagent settle a few event-loop turns after it.
@@ -294,15 +316,18 @@ call_bound_stop_subagents <- function(agent, state, grace) {
   poll()
 }
 
-# Whether `child`'s run has started the answer request its wrap-up leaves.
-subagent_answering <- function(child) {
+# Whether `child`'s run had started the answer request its wrap-up leaves by
+# `before`, and is still making it.
+subagent_answering <- function(child, before = Inf) {
   if (is.null(child)) {
     return(FALSE)
   }
   private <- child$.__enclos_env__$private
+  state <- private$current_run_state
   isTRUE(private$run_active) &&
     !isTRUE(private$should_stop) &&
-    isTRUE(private$current_run_state$wrap_up_active)
+    isTRUE(state$wrap_up_active) &&
+    isTRUE((state$wrap_up_started_at %||% -Inf) <= before)
 }
 
 call_bound_give_up <- function(agent, state, grace) {

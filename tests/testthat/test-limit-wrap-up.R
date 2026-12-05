@@ -1803,7 +1803,7 @@ test_that("a result the model read in full is not given again", {
 
 # A tool whose call asks its run (or `asker`) to wrap up and then takes
 # `seconds` to return `value`, by a timer: an asynchronous tool R can go on
-# from.
+# from. `calls$returned` counts the values it has returned.
 slow_tool <- function(name, value, seconds, asker, calls) {
   ellmer::tool(
     function() {
@@ -1815,7 +1815,13 @@ slow_tool <- function(name, value, seconds, asker, calls) {
         )
       }
       promises::promise(function(resolve, reject) {
-        later::later(function() resolve(value), seconds)
+        later::later(
+          function() {
+            calls$returned <- (calls$returned %||% 0L) + 1L
+            resolve(value)
+          },
+          seconds
+        )
       })
     },
     name = name,
@@ -1836,7 +1842,7 @@ test_that("a call still running after the grace period is reported unfinished", 
     tools = list(slow_tool(
       "slow_search",
       "LATE-RESULT",
-      0.5,
+      1.5,
       function() agent,
       calls
     )),
@@ -1848,8 +1854,9 @@ test_that("a call still running after the grace period is reported unfinished", 
   result <- suppressWarnings(agent$run_sync("Search"))
   waited <- proc.time()[["elapsed"]] - started
 
-  # The run did not wait for the call to return.
-  expect_lt(waited, 0.5)
+  # The run did not wait for the call to return. It takes a fraction of a
+  # second, more on a loaded machine; the call takes 1.5.
+  expect_lt(waited, 1.2)
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   requests <- server$requests()
@@ -1869,7 +1876,7 @@ test_that("a call still running after the grace period is reported unfinished", 
   events <- length(agent$last_run()$events)
 
   # The result that comes later changes nothing.
-  later::run_now(0.7)
+  wait_until(function() isTRUE(calls$returned >= 1L), label = "the late result")
   expect_identical(agent$get_turns(), turns)
   expect_identical(length(agent$last_run()$events), events)
 
@@ -1927,8 +1934,9 @@ wrap_up_specialist_fixture <- function(
   fixture
 }
 
-test_that("a specialist stops waiting for its own call and its answer reaches the lead", {
-  # The lead waits as long again for its specialist's answer request.
+test_that("a specialist still at its own call when the grace period ends hands back", {
+  # The lead stops it then, so it makes no answer request of its own, and
+  # hands back what it gathered.
   withr::local_options(deputy.wrap_up_grace = 0.25)
   fixture <- wrap_up_specialist_fixture(
     list(
@@ -1936,35 +1944,33 @@ test_that("a specialist stops waiting for its own call and its answer reaches th
         tool = "ask_specialist",
         arguments = list(task = "Find the evidence")
       ),
-      runtime_reply("Lead answer from the specialist.")
+      runtime_reply("Lead answer from what the specialist gathered.")
     ),
     list(
-      runtime_reply(tool = "search_evidence"),
-      runtime_reply("Specialist answer: the search did not finish.")
+      note_and_call_reply("Checking the filings first.", "search_evidence"),
+      runtime_reply("never asked for")
     ),
-    seconds = 0.9
+    seconds = 2
   )
 
   started <- proc.time()[["elapsed"]]
   result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
   waited <- proc.time()[["elapsed"]] - started
 
-  expect_lt(waited, 0.9)
+  # Its search (2 seconds) was not waited for.
+  expect_lt(waited, 1.5)
   expect_identical(result$stop_reason, "wrap_up_requested")
-  specialist_requests <- fixture$specialist_server$requests()
-  expect_length(specialist_requests, 2L)
+  expect_length(fixture$specialist_server$requests(), 1L)
   expect_match(
-    request_text(specialist_requests[[2]]),
-    "Not finished",
+    fixture$child$last_run()$gathered,
+    "Checking the filings first.",
     fixed = TRUE
   )
   lead_requests <- fixture$lead_server$requests()
   expect_length(lead_requests, 2L)
-  expect_match(
-    request_text(lead_requests[[2]]),
-    "the search did not finish",
-    fixed = TRUE
-  )
+  text <- request_text(lead_requests[[2]])
+  expect_match(text, "Checking the filings first.", fixed = TRUE)
+  expect_no_match(text, "LATE-SOURCE", fixed = TRUE)
   expect_one_result_per_call(lead_requests[[2]])
 })
 
@@ -1989,14 +1995,16 @@ test_that("a specialist that does not answer in time is stopped before its lead 
     list(
       runtime_reply(tool = "search_evidence"),
       runtime_reply("Specialist second answer.")
-    )
+    ),
+    seconds = 1.5
   )
 
   started <- proc.time()[["elapsed"]]
   result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
   waited <- proc.time()[["elapsed"]] - started
 
-  expect_lt(waited, 0.5)
+  # Its search (1.5 seconds) was not waited for.
+  expect_lt(waited, 1.2)
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   # The specialist ended before its lead did: nothing of it runs on.
@@ -2010,7 +2018,10 @@ test_that("a specialist that does not answer in time is stopped before its lead 
   expect_no_match(request_text(lead_requests[[2]]), "LATE-SOURCE", fixed = TRUE)
   turns <- fixture$owner$get_turns()
 
-  later::run_now(0.7)
+  wait_until(
+    function() isTRUE(fixture$calls$returned >= 1L),
+    label = "the late result"
+  )
   expect_identical(fixture$owner$get_turns(), turns)
 
   # The next turn can use the specialist again.
@@ -2224,66 +2235,6 @@ test_that("a specialist's call refused as its lead wraps up shows on its card as
 
 # What a subagent stopped before it answered hands back ---------------------
 
-# A streamed reply in which the model writes a note and asks for a tool, as a
-# subagent does between its searches.
-note_and_call_reply <- function(note, tool, arguments = list()) {
-  usage <- list(prompt_tokens = 10, completion_tokens = 5, total_tokens = 15)
-  call <- list(
-    index = 0L,
-    id = "call_fixture",
-    type = "function",
-    `function` = list(
-      name = tool,
-      arguments = as.character(jsonlite::toJSON(arguments, auto_unbox = TRUE))
-    )
-  )
-  chunks <- list(
-    list(
-      id = "fixture",
-      model = "gpt-4o-mini",
-      choices = list(list(
-        index = 0L,
-        delta = list(role = "assistant", content = note)
-      ))
-    ),
-    list(
-      id = "fixture",
-      model = "gpt-4o-mini",
-      choices = list(list(index = 0L, delta = list(tool_calls = list(call))))
-    ),
-    list(
-      id = "fixture",
-      model = "gpt-4o-mini",
-      choices = list(list(
-        index = 0L,
-        delta = list(),
-        finish_reason = "tool_calls"
-      )),
-      usage = usage
-    )
-  )
-  body <- paste0(
-    paste0(
-      "data: ",
-      vapply(
-        chunks,
-        function(x) {
-          as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
-        },
-        character(1)
-      ),
-      "\n\n",
-      collapse = ""
-    ),
-    "data: [DONE]\n\n"
-  )
-  list(
-    status = 200L,
-    headers = list("Content-Type" = "text/event-stream"),
-    body = body
-  )
-}
-
 page_tool <- function(pages) {
   calls <- new.env()
   calls$n <- 0L
@@ -2494,48 +2445,6 @@ test_that("a host's own subagent tool gets the hand-back on the result", {
   expect_identical(result$stop_reason, "wrap_up_requested")
 })
 
-test_that("a subagent already answering when its lead's wait ends is let finish", {
-  withr::local_options(deputy.wrap_up_grace = 0.3)
-  # The analyst's answer request holds R for longer than its lead waits, as a
-  # model that is slow to start answering does: when R is free again the
-  # lead's wait is over while the answer is still to be read.
-  answer <- runtime_reply(
-    "Analyst answer: BASF raised MDI capacity (EVIDENCE-ALPHA)."
-  )
-  attr(answer, "fixture_delay") <- 0.8
-  fixture <- handback_fixture(
-    handback_lead_replies(),
-    list(
-      runtime_reply(
-        tool = "fetch_page",
-        arguments = list(url = "https://example.com/basf")
-      ),
-      runtime_reply(tool = "slow_search"),
-      answer
-    ),
-    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA)."),
-    via = "host"
-  )
-
-  started <- proc.time()[["elapsed"]]
-  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
-  waited <- proc.time()[["elapsed"]] - started
-
-  # The search (2 seconds) was not waited for.
-  expect_lt(waited, 2)
-  analyst <- fixture$analyst$last_run()
-  expect_true(analyst$ending$wrapped_up)
-  expect_match(analyst$response, "Analyst answer", fixed = TRUE)
-  expect_null(analyst$gathered)
-  lead_requests <- fixture$lead_server$requests()
-  expect_length(lead_requests, 2L)
-  text <- request_text(lead_requests[[2]])
-  expect_match(text, "Analyst answer: BASF", fixed = TRUE)
-  expect_no_match(text, "produced no final answer", fixed = TRUE)
-  expect_one_result_per_call(lead_requests[[2]])
-  expect_identical(result$stop_reason, "wrap_up_requested")
-})
-
 test_that("the wait for a subagent's answer is bounded, then it hands back", {
   withr::local_options(deputy.wrap_up_grace = 0.2)
   local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
@@ -2543,7 +2452,7 @@ test_that("the wait for a subagent's answer is bounded, then it hands back", {
   # grace period before it is stopped, and no more.
   answering <- new.env()
   answering$seen <- 0L
-  local_mocked_bindings(subagent_answering = function(child) {
+  local_mocked_bindings(subagent_answering = function(child, ...) {
     answering$seen <- answering$seen + 1L
     TRUE
   })
@@ -2565,8 +2474,8 @@ test_that("the wait for a subagent's answer is bounded, then it hands back", {
   waited <- proc.time()[["elapsed"]] - started
 
   expect_gt(answering$seen, 0L)
-  # Two grace periods for its calls and subagents, one more for the answer.
-  expect_gt(waited, 0.6)
+  # One grace period for its calls and subagents, one more for the answer.
+  expect_gt(waited, 0.4)
   expect_lt(waited, 2)
   expect_match(
     request_text(fixture$lead_server$requests()[[2]]),

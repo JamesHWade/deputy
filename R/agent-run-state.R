@@ -393,6 +393,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$ending <- NULL
       state$finish_reason <- NULL
       state$wrap_up_active <- FALSE
+      state$wrap_up_started_at <- NULL
       state$wrap_up_done <- FALSE
       state$wrap_up_answered <- FALSE
       state$wrap_up_requests <- 0L

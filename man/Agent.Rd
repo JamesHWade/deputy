@@ -2105,17 +2105,21 @@ first response, or a stream made but not yet read, makes that one
 request in place of its first: the model gets the task with no tools
 and is told it was asked to answer before gathering anything.
 
-Subagents that are working for the run wrap up the same way, and the
-lead gets their partial answers, marked as wrapped up, before it gives
-its own. A lead whose calls are waiting for subagents waits for them
-twice as long, so they can finish their own calls and then answer;
-subagents still gathering after that are stopped, and the lead answers
-once they have stopped. A subagent whose own answer request has
-started by then is given one more grace period to finish it, and is
-stopped if it has not. A subagent stopped before it answered hands its
-lead what it had gathered instead of an answer: its notes and its tool
-results, unsummarised (the \link{AgentResult}'s \code{gathered}, which a
-delegation outcome gives as its \code{answer}). Subagents that have not
+Subagents that are working for the run wrap up the same way, at the
+same time, and the lead gets their partial answers, marked as wrapped
+up, before it gives its own. Their waits are measured from the same
+request: when the grace period ends, a lead whose calls are waiting
+for subagents stops each one that has not started its own answer
+request (it makes none), and the lead answers once they have stopped.
+A subagent whose answer request had started by then is given one more
+grace period to finish it, and is stopped if it has not. A subagent
+stopped before it answered, or part way through its answer, hands its
+lead what it had gathered instead of an answer: its notes, its tool
+results, unsummarised, and any answer it had begun (the
+\link{AgentResult}'s \code{gathered}, which a delegation outcome gives as its
+\code{answer}). So the lead has its subagents back one grace period after
+the request, or two when one was answering; its own answer request is
+not timed. Subagents that have not
 started are not started. Background tasks (see \code{\link[=background_tools]{background_tools()}}) that are running
 are asked to wrap up too, and the run waits up to the same minute for
 them; the lead's answer request carries every task the model had not

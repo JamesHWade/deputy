@@ -49,11 +49,14 @@
   running, as it does for background tasks; `options(deputy.wrap_up_grace =
   )` sets both, in seconds. A call still running after that is reported to
   the model as not finished (marked `deputy_interrupted`), and its late result is
-  dropped. A lead waiting on subagents gives them twice as long, then stops
-  those still gathering and answers once they have stopped; a subagent whose
-  own answer request has started gets one more grace period to finish it.
-  Only asynchronous tools can be left behind. A subagent stopped before it
-  answered no longer hands its lead nothing: `AgentResult` gains `gathered`,
+  dropped. Every wait is measured from the wrap-up request, and subagents
+  wait at the same time as their lead: when the grace period ends, the lead
+  stops each subagent that has not started its answer request (it makes
+  none) and gives one already answering one more grace period, so its
+  subagents are back within one grace period, or two, before it makes its
+  own answer request. Only asynchronous tools can be left behind. A subagent
+  stopped before it answered, or part way through its answer, no longer
+  hands its lead nothing: `AgentResult` gains `gathered`,
   what the run had gathered (its notes, then its finished tool results, the
   latest first, labelled with tool and arguments, offloaded results as text),
   within the wrap-up results bound, and a delegation outcome gives it as its

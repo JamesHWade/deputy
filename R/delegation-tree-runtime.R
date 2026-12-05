@@ -165,7 +165,11 @@ wrap_up_delegation <- function(owner, id, reason) {
       token <- if (!is.null(record$conversation_handle)) {
         conversation_entry(owner, record$conversation_handle)$token
       }
-      child$.__enclos_env__$private$request_wrap_up_run(reason, token)
+      child$.__enclos_env__$private$request_wrap_up_run(
+        reason,
+        token,
+        by = "parent"
+      )
     },
     error = function(error) invisible(FALSE)
   )

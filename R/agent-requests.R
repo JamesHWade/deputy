@@ -252,7 +252,12 @@ end_model_request <- function(agent, turn) {
     return(invisible(NULL))
   }
   state$response_seen <- TRUE
-  if (isTRUE(state$wrap_up_active)) {
+  # ellmer ends a request that was stopped part way with the partial turn:
+  # an answer cut off is not the answer, and the run hands back instead.
+  if (
+    isTRUE(state$wrap_up_active) &&
+      !inherits(turn, "ellmer::AssistantPartialTurn")
+  ) {
     state$wrap_up_answered <- TRUE
   }
   private$record_run_event(private$agent_event(

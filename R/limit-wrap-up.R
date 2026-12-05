@@ -166,13 +166,15 @@ race_wrap_up <- function(fired, signal) {
   })
 }
 
-# A wrap-up the host asked for, as a limit status the run can stop on.
-wrap_up_request_status <- function(reason = NULL) {
+# A wrap-up the host asked for, as a limit status the run can stop on. `by`
+# is "parent" when the run's lead asked it, as its own wrap-up reached it.
+wrap_up_request_status <- function(reason = NULL, by = "caller") {
   list(
     reason = "wrap_up_requested",
     label = "wrap-up request",
     on_exceed = "wrap_up",
     level = "info",
+    by = by,
     host_reason = reason,
     message = paste(
       c("Not run: the run is wrapping up.", reason),
@@ -433,6 +435,8 @@ limit_wrap_up_start <- function(
   chat <- private$.chat
   state$wrap_up_done <- TRUE
   state$wrap_up_active <- TRUE
+  # A lead that waits for this run lets an answer started in time finish.
+  state$wrap_up_started_at <- run_clock()
   state$wrap_up_answered <- FALSE
   state$wrap_up_requests <- 0L
   state$wrap_up_saved <- list(
