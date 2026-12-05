@@ -59,6 +59,10 @@ background_example_report <- function(example, result, activity) {
   for (row in seq_len(nrow(tasks))) {
     view <- lead$inspect_subagents(requester, tasks$delegation_id[[row]])[[1L]]
     answer <- trimws(view$outcome$answer)
+    # A task stopped before it answered hands back what it had gathered.
+    if (isTRUE(view$outcome$runtime$handed_back)) {
+      answer <- "no answer; it handed back what it had gathered"
+    }
     cat(
       row,
       " ",

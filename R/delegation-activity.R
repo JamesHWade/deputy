@@ -81,6 +81,15 @@ is_activity_content <- function(content) {
 #'     call's position among the cards and the delegation it ran in.
 #'
 #'   Fields with no value are left out.
+#'
+#'   A result card for a call that never returned to the card, because its
+#'   subagent stopped, the reply ended, the conversation was saved or the
+#'   activity stopped being shown, is an error result whose
+#'   `extra$deputy_interrupted` is `TRUE`, so a host can show it as
+#'   interrupted rather than failed. So is the card for a call the subagent's
+#'   run refused without running it (as it wrapped up, say), or stopped
+#'   waiting for. The mark is kept out of `extra$display`, whose fields
+#'   shinychat checks.
 #' @seealso [subagent_chat_activity()]
 #' @export
 #' @examples
@@ -355,7 +364,13 @@ activity_request_content <- function(request, marker) {
 
 activity_result_content <- function(result, request, marker) {
   display <- result@extra$display
+  # A subagent's view keeps a call cut off or never run as its display's
+  # `interrupted` flag (tool_display_projection()); the card carries deputy's
+  # own mark instead, as activity_interrupted_result() does.
+  interrupted <- isTRUE(result@extra$deputy_interrupted) ||
+    (is.list(display) && isTRUE(display$interrupted))
   display <- if (is.list(display)) subagent_safe_display(display) else list()
+  display$interrupted <- NULL
   display$label <- if (is_nonempty_string(display$label)) {
     inspection_text(paste0(marker$label, ": ", display$label), 1024L)
   } else {
@@ -367,6 +382,10 @@ activity_result_content <- function(result, request, marker) {
   }
   extra$deputy_activity <- marker
   if (!is.null(result@error)) {
+    # The subagent's own call cut off or never run: its card says so too.
+    if (interrupted) {
+      extra$deputy_interrupted <- TRUE
+    }
     return(ellmer::ContentToolResult(
       error = inspection_text(as.character(result@error)[[1L]], 4096L),
       request = request,
@@ -384,6 +403,22 @@ activity_result_content <- function(result, request, marker) {
   )
 }
 
+# A card whose call was cut off before it returned: an error result, since the
+# call gave nothing, marked `deputy_interrupted` so a host can show it as
+# stopped rather than failed without reading the words. The mark is not a
+# display field: shinychat warns about display fields it does not know.
+activity_interrupted_result <- function(text, request, marker) {
+  ellmer::ContentToolResult(
+    error = text,
+    request = request,
+    extra = list(
+      display = list(label = marker$label),
+      deputy_activity = marker,
+      deputy_interrupted = TRUE
+    )
+  )
+}
+
 # The reason shown is the redacted view's; `settled` comes from the record.
 activity_unfinished_content <- function(
   request,
@@ -395,8 +430,8 @@ activity_unfinished_content <- function(
   status <- if (is_nonempty_string(runtime$status)) runtime$status
   reason <- runtime$stop_reason
   reason <- if (is_nonempty_string(reason)) reason else status %||% "stopped"
-  ellmer::ContentToolResult(
-    error = if (closing && !settled) {
+  activity_interrupted_result(
+    if (closing && !settled) {
       "Not completed when the reply ended."
     } else {
       paste0(
@@ -407,11 +442,8 @@ activity_unfinished_content <- function(
         ") before this call returned."
       )
     },
-    request = request,
-    extra = list(
-      display = list(label = marker$label),
-      deputy_activity = marker
-    )
+    request,
+    marker
   )
 }
 
@@ -445,16 +477,13 @@ activity_open_entries <- function(agent, key = NULL) {
   requests[setdiff(names(requests), answered)]
 }
 
-# A result for a shown request that says why it has none of its own.
+# A result for a shown request that says why it has none of its own. The call
+# may have returned, but not here, so the card is cut off, not a success.
 activity_settled_result <- function(entry, text) {
-  marker <- entry$content@extra$deputy_activity
-  ellmer::ContentToolResult(
-    value = text,
-    request = entry$content,
-    extra = list(
-      display = list(label = marker$label),
-      deputy_activity = marker
-    )
+  activity_interrupted_result(
+    text,
+    entry$content,
+    entry$content@extra$deputy_activity
   )
 }
 

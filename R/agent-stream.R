@@ -451,6 +451,8 @@ governed_stream_should_continue <- function(
       RunEndingAnswered
     ) &&
     !private$should_stop &&
+    # A run asked to wrap up has given its answer.
+    is.null(stream_state$wrap_up_pending) &&
     is.null(structured)
 }
 
@@ -648,7 +650,7 @@ governed_run_stream <- coro::async_generator(function(
         chunk
       )
 
-      coro::yield(chunk)
+      coro::yield(mark_not_run_result(private$current_run_state, chunk))
       if (!isTRUE(is_generator)) {
         break
       }
@@ -657,6 +659,21 @@ governed_run_stream <- coro::async_generator(function(
       restore_error <- limit_wrap_up_end(agent, stream_state)
       if (!is.null(restore_error)) {
         rlang::cnd_signal(restore_error)
+      }
+    }
+    # A pass stopped mid-round keeps the results that had already arrived, so
+    # both the wrap-up answer request and Stop hooks see them instead of
+    # ellmer replacing them with "Chat ended before the tool could be invoked".
+    tryCatch(
+      retain_settled_tool_results(agent, stream_state),
+      error = function(error) NULL
+    )
+    # A run about to answer without tools lets its background tasks wrap up
+    # first, so their answers reach its own.
+    if (limit_wrap_up_due(agent, stream_state, structured, extraction)) {
+      joined <- background_wrap_up_join(agent, private$last_limit_status)
+      if (promises::is.promising(joined)) {
+        coro::await(joined)
       }
     }
     # The pass is over, so nothing can collect a background task now: they
@@ -680,9 +697,10 @@ governed_run_stream <- coro::async_generator(function(
       extracted_output <- tryCatch(
         coro::await(governed_structured_request(
           agent,
-          list(
-            "Extract the requested structured result from the completed task and conversation."
-          ),
+          list(run_instruction(
+            "Extract the requested structured result from the completed task and conversation.",
+            "structured_extraction"
+          )),
           extraction
         )),
         error = function(error) {
@@ -735,7 +753,7 @@ governed_run_stream <- coro::async_generator(function(
       stream_state$structured_output <- NULL
       stream <- governed_stream_start_pass(
         private,
-        messages = list(stop_answer@message),
+        messages = list(run_instruction(stop_answer@message, "stop_hook")),
         tool_mode = tool_mode,
         stream_mode = stream_mode,
         structured = NULL,

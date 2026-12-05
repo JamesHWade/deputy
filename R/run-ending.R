@@ -11,7 +11,9 @@ run_ending_limit_reasons <- c(
   "total_token_limit",
   "cost_limit",
   "cost_unavailable",
-  "tool_loop"
+  "time_limit",
+  "tool_loop",
+  "wrap_up_requested"
 )
 
 run_ending_failure_reasons <- c(
@@ -77,8 +79,9 @@ ending_optional_text <- function(value, arg) {
 #'   `actual` and `limit` give the [UsageLimits] field, the figure reached and
 #'   the figure allowed, when the limit has them. `wrapped_up` is `TRUE` when
 #'   the model was given one more request, without tools, to answer with what
-#'   it had (only with `on_exceed = "wrap_up"`), and the result's `response` is that answer (see
-#'   [UsageLimits]).
+#'   it had (with `on_exceed = "wrap_up"`, or after `$request_wrap_up()`), and
+#'   the result's `response` is that answer (see [UsageLimits]). A run ended
+#'   by `$request_wrap_up()` has the reason `"wrap_up_requested"`.
 #' * `RunEndingCutOff`: the provider cut the answer short. `finish_reason` says
 #'   why. The result's `stop_reason` is still `"complete"`, since the run was
 #'   not stopped.
@@ -98,7 +101,8 @@ ending_optional_text <- function(value, arg) {
 #'   is `"max_tokens"`, `"context_window"` or `"content_filter"`.
 #' * `"request_limit"`, `"tool_call_limit"`, `"input_token_limit"`,
 #'   `"output_token_limit"`, `"total_token_limit"`, `"cost_limit"`,
-#'   `"cost_unavailable"`, `"tool_loop"`: a limit.
+#'   `"cost_unavailable"`, `"time_limit"`, `"tool_loop"`,
+#'   `"wrap_up_requested"`: a limit.
 #' * `"error"`, `"provider_error"`, `"file_checkpoint_error"` and the reasons
 #'   a failed delegation or batch gives: failed.
 #' * Anything else: stopped. `by` is `"caller"` for `$interrupt()`, `"hook"`
@@ -115,7 +119,7 @@ ending_optional_text <- function(value, arg) {
 #'   `"abandoned"`.
 #' @param reason For `RunEndingStopped()`, the reason the stopper gave, or
 #'   `NULL`. For `RunEndingLimit()`, the limit's stop reason, such as
-#'   `"request_limit"`. For `RunEndingFailed()`, the failure's stop reason,
+#'   `"request_limit"` or `"time_limit"`. For `RunEndingFailed()`, the failure's stop reason,
 #'   `"error"` by default.
 #' @param field The [UsageLimits] field that was reached, such as
 #'   `"max_requests"`, or `NULL`.
@@ -123,7 +127,9 @@ ending_optional_text <- function(value, arg) {
 #'   unknown, as the cost is for `"cost_unavailable"`.
 #' @param limit The figure the limit allowed, or `NULL`.
 #' @param wrapped_up `TRUE` if the model answered in the extra request that a
-#'   request or tool-call limit allows when `on_exceed = "wrap_up"`, `FALSE` (the default) otherwise.
+#'   request, tool-call or time limit or a tool loop allows when
+#'   `on_exceed = "wrap_up"`, or that `$request_wrap_up()` asks for, `FALSE`
+#'   (the default) otherwise.
 #' @param finish_reason The provider's finish reason, as ellmer names it: one
 #'   of `"max_tokens"`, `"context_window"` or `"content_filter"`.
 #' @param error The condition that ended the run, or `NULL`.

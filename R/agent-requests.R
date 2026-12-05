@@ -62,9 +62,14 @@ request_start_async <- function(agent, private, turns) {
     # the pending user turn yet. Count its contents without appending it.
     # Compaction rewrites the system prompt and the turns the model is
     # working from, so inside a run it waits for the next run unless the
-    # context has passed the policy's in-run ceiling.
+    # context has passed the policy's in-run ceiling. A run waiting to wrap
+    # up stops at this request, so there is nothing to compact for.
     state <- private$current_run_state
-    if (state$task_requests > 0L && !isTRUE(state$wrap_up_active)) {
+    if (
+      state$task_requests > 0L &&
+        !isTRUE(state$wrap_up_active) &&
+        is.null(state$wrap_up_pending)
+    ) {
       pending <- utils::tail(turns, 1L)[[1L]]
       compacted <- private$maybe_auto_compact(
         messages = pending@contents,
@@ -119,9 +124,16 @@ retain_pending_tool_results <- function(agent, request_turns) {
   ) {
     return(invisible(NULL))
   }
-  chat <- agent$.__enclos_env__$private$.chat
+  private <- agent$.__enclos_env__$private
+  chat <- private$.chat
   current <- chat$get_turns()
   previous <- utils::head(request_turns, -1L)
+  # The calls the run refused are kept marked as not run.
+  pending@contents <- lapply(
+    pending@contents,
+    mark_not_run_result,
+    state = private$current_run_state
+  )
   # Compaction preserves the pending round. If a host deliberately replaced
   # that conversation while we awaited, do not append orphaned tool results.
   if (
@@ -177,6 +189,9 @@ begin_model_request <- function(agent) {
   if (is.null(state)) {
     return(invisible(NULL))
   }
+  # The round before this request has its results stored; only the next
+  # round's can be left behind (retain_settled_tool_results()).
+  state$settled_results <- NULL
   if (isTRUE(state$wrap_up_active)) {
     # The one request the limit leaves for an answer; it is not checked
     # against the limit that allowed it. Recheck the shared budget now that
@@ -188,9 +203,14 @@ begin_model_request <- function(agent) {
       )
     }
   } else {
-    status <- private$limit_status(
-      require_followup = TRUE,
-      limits = state$limits
+    status <- limit_status_before_request(
+      agent,
+      state,
+      private$limit_status(
+        require_followup = TRUE,
+        limits = state$limits,
+        time = TRUE
+      )
     )
     if (!is.null(status)) {
       private$mark_usage_limit(status)
@@ -232,7 +252,12 @@ end_model_request <- function(agent, turn) {
     return(invisible(NULL))
   }
   state$response_seen <- TRUE
-  if (isTRUE(state$wrap_up_active)) {
+  # ellmer ends a request that was stopped part way with the partial turn:
+  # an answer cut off is not the answer, and the run hands back instead.
+  if (
+    isTRUE(state$wrap_up_active) &&
+      !inherits(turn, "ellmer::AssistantPartialTurn")
+  ) {
     state$wrap_up_answered <- TRUE
   }
   private$record_run_event(private$agent_event(

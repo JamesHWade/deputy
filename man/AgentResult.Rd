@@ -23,7 +23,8 @@ AgentResult(
   delegation_id = NULL,
   run_context = list(),
   ending = NULL,
-  finish_reason = NULL
+  finish_reason = NULL,
+  gathered = NULL
 )
 }
 \arguments{
@@ -59,6 +60,9 @@ derive it from \code{stop_reason} and \code{finish_reason}. The five classes are
 \item{finish_reason}{The provider's finish reason for the final response,
 or \code{NULL}. With no \code{ending}, a \code{stop_reason} of \code{"complete"} and a cut-off
 \code{finish_reason} give a \link{RunEndingCutOff} ending.}
+
+\item{gathered}{What a run that ended without an answer had gathered, as
+one string, or \code{NULL}.}
 }
 \value{
 An \code{AgentResult} object.
@@ -85,6 +89,22 @@ reason, the result has a \link{RunEndingCutOff} ending, its \code{stop_reason} i
 \code{"complete"}, and \code{result_is_success()} is \code{TRUE}. A truncated wrap-up answer
 keeps its \link{RunEndingLimit} ending and also has \code{cut_off = TRUE}. Check
 \code{cut_off} whenever you need a whole answer.
+
+\code{gathered} is set when the run ended without an answer: it was stopped,
+hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+the run had gathered, unsummarised, as one text for whoever asked for the
+work: a line saying it was stopped before it wrote its answer, what it
+wrote as it worked (and any wrap-up answer cut off part way), then the
+results of its tool calls that finished, the latest first, each labelled
+with its tool and arguments, and the calls that returned nothing. Results a
+\link{ContextPolicy} kept outside the conversation are given as their text, not
+as references. It is at most four times the policy's
+\code{max_tool_result_bytes} characters (at least 64 KiB), the latest results
+first. A lead's delegation outcome gives it as the \code{answer} (see
+\link{DelegationOutcome}); a host whose own tool runs a subagent with
+\verb{$continue_agent_async()} should hand it to its model when \code{response} is
+not an answer. \code{NULL} when the run answered, is waiting for an approval, or
+gathered nothing.
 
 \code{usage} covers this run only, but \code{cost} covers the whole conversation,
 including earlier runs and turns that compaction removed from the model

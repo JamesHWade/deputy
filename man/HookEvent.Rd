@@ -36,7 +36,9 @@ an error or its stream is abandoned. With tools run concurrently, other
 tool calls of the same response may start or finish while a hook waits. If
 \verb{$interrupt()} is called while a hook waits, or by the callback itself, the
 run stops when the hook answers, and a tool it was asked about does not
-run.
+run. If the run starts to wrap up (\verb{$request_wrap_up()}) while a
+\code{PreToolUse} or \code{PermissionRequest} hook waits, the call is refused at once
+and the run does not wait for the hook; see \code{on_wrap_up} below.
 }
 \section{Events}{
 
@@ -128,6 +130,17 @@ run.
 \item \code{tool_annotations}, \code{tool_arguments}, \code{tool_metadata} (PreToolUse,
 PermissionRequest): the tool's annotations, declared arguments and
 \code{\link[=tool_metadata]{tool_metadata()}}, when available.
+\item \code{on_wrap_up} (PreToolUse, PermissionRequest, during a run): a function.
+\code{context$on_wrap_up(callback)} calls \code{callback()}, with no arguments,
+once, when the run starts to wrap up: \verb{$request_wrap_up()} was called on
+it or on a run it works for, or it reached a limit it wraps up on (see
+\link{UsageLimits}). If the run is already wrapping up, \code{callback()} is called
+at once. It returns a function that removes \code{callback}. When the run
+starts to wrap up, a call whose hook has not answered yet is refused at
+once, and the hook's later answer is ignored, so a hook that asks a
+person should use this to take its question down, and should still
+settle its promise. Not given to hooks with a \code{timeout}, which run in
+another R process.
 \item \code{usage}, \code{cost}, \code{ending} (Stop, SessionEnd): the run's \link{AgentUsage}, the
 conversation's cost, as returned by \code{agent$cost()}, and the run's
 \link{RunEnding} as it stands.

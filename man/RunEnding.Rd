@@ -34,7 +34,7 @@ RunEndingFailed(reason = "error", error = NULL, phase = NULL)
 
 \item{reason}{For \code{RunEndingStopped()}, the reason the stopper gave, or
 \code{NULL}. For \code{RunEndingLimit()}, the limit's stop reason, such as
-\code{"request_limit"}. For \code{RunEndingFailed()}, the failure's stop reason,
+\code{"request_limit"} or \code{"time_limit"}. For \code{RunEndingFailed()}, the failure's stop reason,
 \code{"error"} by default.}
 
 \item{field}{The \link{UsageLimits} field that was reached, such as
@@ -46,7 +46,9 @@ unknown, as the cost is for \code{"cost_unavailable"}.}
 \item{limit}{The figure the limit allowed, or \code{NULL}.}
 
 \item{wrapped_up}{\code{TRUE} if the model answered in the extra request that a
-request or tool-call limit allows when \code{on_exceed = "wrap_up"}, \code{FALSE} (the default) otherwise.}
+request, tool-call or time limit or a tool loop allows when
+\code{on_exceed = "wrap_up"}, or that \verb{$request_wrap_up()} asks for, \code{FALSE}
+(the default) otherwise.}
 
 \item{finish_reason}{The provider's finish reason, as ellmer names it: one
 of \code{"max_tokens"}, \code{"context_window"} or \code{"content_filter"}.}
@@ -71,8 +73,9 @@ and \code{reason} is the reason they gave.
 \code{actual} and \code{limit} give the \link{UsageLimits} field, the figure reached and
 the figure allowed, when the limit has them. \code{wrapped_up} is \code{TRUE} when
 the model was given one more request, without tools, to answer with what
-it had (only with \code{on_exceed = "wrap_up"}), and the result's \code{response} is that answer (see
-\link{UsageLimits}).
+it had (with \code{on_exceed = "wrap_up"}, or after \verb{$request_wrap_up()}), and
+the result's \code{response} is that answer (see \link{UsageLimits}). A run ended
+by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
 \item \code{RunEndingCutOff}: the provider cut the answer short. \code{finish_reason} says
 why. The result's \code{stop_reason} is still \code{"complete"}, since the run was
 not stopped.
@@ -94,7 +97,8 @@ Endings are read-only. Read a property with \code{$} (a missing one gives
 is \code{"max_tokens"}, \code{"context_window"} or \code{"content_filter"}.
 \item \code{"request_limit"}, \code{"tool_call_limit"}, \code{"input_token_limit"},
 \code{"output_token_limit"}, \code{"total_token_limit"}, \code{"cost_limit"},
-\code{"cost_unavailable"}, \code{"tool_loop"}: a limit.
+\code{"cost_unavailable"}, \code{"time_limit"}, \code{"tool_loop"},
+\code{"wrap_up_requested"}: a limit.
 \item \code{"error"}, \code{"provider_error"}, \code{"file_checkpoint_error"} and the reasons
 a failed delegation or batch gives: failed.
 \item Anything else: stopped. \code{by} is \code{"caller"} for \verb{$interrupt()}, \code{"hook"}

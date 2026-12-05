@@ -631,6 +631,66 @@ runtime_tool_calls_reply <- function(calls) {
   )
 }
 
+# A streamed reply in which the model writes a note and asks for a tool, as a
+# subagent does between its searches.
+note_and_call_reply <- function(note, tool, arguments = list()) {
+  usage <- list(prompt_tokens = 10, completion_tokens = 5, total_tokens = 15)
+  call <- list(
+    index = 0L,
+    id = "call_fixture",
+    type = "function",
+    `function` = list(
+      name = tool,
+      arguments = as.character(jsonlite::toJSON(arguments, auto_unbox = TRUE))
+    )
+  )
+  chunks <- list(
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(
+        index = 0L,
+        delta = list(role = "assistant", content = note)
+      ))
+    ),
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(index = 0L, delta = list(tool_calls = list(call))))
+    ),
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(
+        index = 0L,
+        delta = list(),
+        finish_reason = "tool_calls"
+      )),
+      usage = usage
+    )
+  )
+  body <- paste0(
+    paste0(
+      "data: ",
+      vapply(
+        chunks,
+        function(x) {
+          as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
+        },
+        character(1)
+      ),
+      "\n\n",
+      collapse = ""
+    ),
+    "data: [DONE]\n\n"
+  )
+  list(
+    status = 200L,
+    headers = list("Content-Type" = "text/event-stream"),
+    body = body
+  )
+}
+
 # A separate process is required: curl opens the streaming connection before
 # yielding to the caller's event loop. No external service or key is used.
 # The fixture is registered on the worker's shared server process; see
