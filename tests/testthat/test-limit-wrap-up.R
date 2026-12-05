@@ -3356,12 +3356,14 @@ test_that("a queued delegation woken during wrap-up never enters running or fire
 })
 
 test_that("parallel_delegate checks max_seconds before starting later waves", {
+  # Seconds, not fractions: on a loaded machine the setup alone outran a
+  # 0.25 s allowance and the first wave never started.
   log <- local_paced_models(list(
     lead = function(body, n) {
       list(delay = 0.01, reply = runtime_reply("unused"))
     },
     first = function(body, n) {
-      list(delay = 0.35, reply = runtime_reply("First done."))
+      list(delay = 3, reply = runtime_reply("First done."))
     },
     second = function(body, n) {
       list(delay = 0.01, reply = runtime_reply("Second must not run."))
@@ -3378,7 +3380,7 @@ test_that("parallel_delegate checks max_seconds before starting later waves", {
         paced_chat(definition$name)
       }),
       permissions = permissions_full(),
-      usage_limits = UsageLimits(max_seconds = 0.25, on_exceed = on_exceed)
+      usage_limits = UsageLimits(max_seconds = 2, on_exceed = on_exceed)
     )
   }
 
