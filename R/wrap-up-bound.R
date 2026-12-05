@@ -132,18 +132,87 @@ mark_not_run_result <- function(state, content) {
   content
 }
 
-# The bound on one run's admitted calls, made with the run's state.
+# The bound on one run's admitted calls and pending post-tool hooks, made
+# with the run's state.
 call_bound <- function(state) {
   bound <- state$call_bound
   if (is.null(bound)) {
     bound <- new.env(parent = emptyenv())
     bound$calls <- list()
+    bound$hooks <- list()
     bound$next_id <- 0L
     bound$phase <- "waiting"
     bound$cancel <- NULL
     state$call_bound <- bound
   }
   bound
+}
+
+# `value`, a pending PostToolUse hook promise, bounded by the same wrap-up
+# grace period as admitted tool calls so a slow hook cannot hold the answer
+# request past the cutoff. When abandoned, `on_abandon()` runs so late hook
+# settlement cannot mutate the run.
+wrap_up_bound_hook <- function(agent, value, on_abandon = NULL) {
+  private <- agent$.__enclos_env__$private
+  state <- private$current_run_state
+  if (
+    !promises::is.promising(value) ||
+      is.null(state) ||
+      is.null(state$wrap_up_signal) ||
+      isTRUE(state$finished)
+  ) {
+    return(value)
+  }
+  bound <- call_bound(state)
+  if (identical(bound$phase, "done")) {
+    if (is.function(on_abandon)) {
+      on_abandon()
+    }
+    promises::catch(value, function(error) NULL)
+    return(promises::promise_resolve(NULL))
+  }
+  promises::promise(function(resolve, reject) {
+    bound$next_id <- bound$next_id + 1L
+    id <- as.character(bound$next_id)
+    hook <- new.env(parent = emptyenv())
+    hook$settled <- FALSE
+    give_up <- function(grace) {
+      if (hook$settled) {
+        return(invisible(FALSE))
+      }
+      hook$settled <- TRUE
+      bound$hooks[[id]] <- NULL
+      if (is.function(on_abandon)) {
+        on_abandon()
+      }
+      resolve(NULL)
+      invisible(TRUE)
+    }
+    bound$hooks[[id]] <- give_up
+    promises::then(
+      value,
+      onFulfilled = function(result) {
+        if (!hook$settled) {
+          hook$settled <- TRUE
+          bound$hooks[[id]] <- NULL
+          resolve(result)
+        }
+      },
+      onRejected = function(error) {
+        if (!hook$settled) {
+          hook$settled <- TRUE
+          bound$hooks[[id]] <- NULL
+          reject(error)
+        }
+      }
+    )
+    if (is.null(bound$listening)) {
+      bound$listening <- TRUE
+      wrap_up_signal_listen(state$wrap_up_signal, function() {
+        call_bound_start(agent, state)
+      })
+    }
+  })
 }
 
 # `value`, a call's promise, as one that also settles when the run stops
@@ -250,7 +319,7 @@ call_bound_after <- function(agent, state, delay, callback) {
 # The grace period that began with the wrap-up request ended at `cutoff`.
 call_bound_grace_over <- function(agent, state, grace, cutoff) {
   bound <- call_bound(state)
-  if (!length(bound$calls)) {
+  if (!length(bound$calls) && !length(bound$hooks)) {
     bound$phase <- "done"
     return(invisible(NULL))
   }
@@ -363,6 +432,9 @@ call_bound_give_up <- function(agent, state, grace) {
     try(cancel_active_r_session_tools(owned, agent, run_context), silent = TRUE)
   }
   for (give_up in bound$calls) {
+    give_up(grace)
+  }
+  for (give_up in bound$hooks) {
     give_up(grace)
   }
   invisible(NULL)

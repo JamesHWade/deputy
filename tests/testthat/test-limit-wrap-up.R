@@ -3354,3 +3354,195 @@ test_that("a queued delegation woken during wrap-up never enters running or fire
   subagents <- lead$list_subagents()
   expect_identical(subagents$status, c("stopped", "not_started"))
 })
+
+test_that("parallel_delegate checks max_seconds before starting later waves", {
+  log <- local_paced_models(list(
+    lead = function(body, n) {
+      list(delay = 0.01, reply = runtime_reply("unused"))
+    },
+    first = function(body, n) {
+      list(delay = 0.35, reply = runtime_reply("First done."))
+    },
+    second = function(body, n) {
+      list(delay = 0.01, reply = runtime_reply("Second must not run."))
+    }
+  ))
+  make_lead <- function(on_exceed) {
+    LeadAgent$new(
+      paced_chat("lead"),
+      sub_agents = list(
+        agent_definition("first", "First responder", "Respond once."),
+        agent_definition("second", "Second responder", "Respond once.")
+      ),
+      delegation_policy = DelegationPolicy(chat = function(definition, ...) {
+        paced_chat(definition$name)
+      }),
+      permissions = permissions_full(),
+      usage_limits = UsageLimits(max_seconds = 0.25, on_exceed = on_exceed)
+    )
+  }
+
+  lead_stop <- make_lead("stop")
+  batch <- lead_stop$parallel_delegate(
+    c(first = "Task 1", second = "Task 2"),
+    max_active = 1L
+  )
+  expect_identical(batch$run$stop_reason, "time_limit")
+  expect_identical(batch$status[["first"]], "completed")
+  expect_identical(batch$status[["second"]], "not_started")
+  expect_length(log$requests_of("second"), 0L)
+
+  lead_err <- make_lead("error")
+  expect_error(
+    lead_err$parallel_delegate(
+      c(first = "Task 1", second = "Task 2"),
+      max_active = 1L
+    ),
+    class = "deputy_budget_exceeded"
+  )
+  expect_identical(lead_err$last_run()$stop_reason, "time_limit")
+  expect_length(log$requests_of("second"), 0L)
+})
+
+test_that("an async PostToolUse hook is bounded by the wrap-up grace period and cannot mutate after cutoff", {
+  withr::local_options(deputy.wrap_up_grace = 0.15)
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("Wrapped up on time."),
+    runtime_reply("Follow-up answer.")
+  ))
+  counter <- new.env()
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 5), counter)
+  resolve_hook <- NULL
+  agent$add_hook(HookMatcher(
+    event = "PostToolUse",
+    promise_timeout = 30,
+    callback = function(tool_name, tool_result, context, ...) {
+      promises::promise(function(resolve, reject) {
+        resolve_hook <<- resolve
+        later::later(function() agent$request_wrap_up("Time is up."), 0.02)
+      })
+    }
+  ))
+
+  started <- run_clock()
+  result <- agent$run_sync("Export findings")
+  elapsed <- run_clock() - started
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  expect_lt(elapsed, 1.5)
+  expect_true(is.function(resolve_hook))
+
+  # Late hook settlement must not stop or inject context into the agent.
+  resolve_hook(HookResultPostToolUse(
+    continue = FALSE,
+    stop_reason = "late_hook",
+    additional_context = "LATE-HOOK-CONTEXT"
+  ))
+  later::run_now(0.05)
+
+  follow_up <- agent$run_sync("Follow up")
+  expect_identical(follow_up$stop_reason, "complete")
+  expect_no_match(
+    paste(agent$get_system_prompt() %||% "", collapse = "\n"),
+    "LATE-HOOK-CONTEXT",
+    fixed = TRUE
+  )
+})
+
+test_that("run_handback expands an offloaded delegation outcome's truncated answer", {
+  lead_dir <- withr::local_tempdir()
+  long_reply <- paste0(
+    "START-LONG-ANSWER ",
+    strrep("detail ", 1600L),
+    " END-OF-LONG-ANSWER"
+  )
+  lead_server <- local_runtime_server(list(
+    runtime_tool_calls_reply(list(list(
+      id = "call_del",
+      name = "ask_specialist",
+      arguments = list(task = "Investigate")
+    ))),
+    runtime_reply("Lead answer.")
+  ))
+  child_server <- local_runtime_server(list(runtime_reply(long_reply)))
+  lead <- Agent$new(
+    runtime_chat(lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 512,
+      offload_dir = lead_dir
+    )
+  )
+  child <- Agent$new(
+    runtime_chat(child_server),
+    permissions = permissions_full()
+  )
+  handle <- lead$retain_agent(child, UsageLimits(max_requests = 5))
+  lead$register_tool(delegation_tool(
+    lead,
+    handle,
+    "ask_specialist",
+    "Ask specialist",
+    UsageLimits(max_requests = 5)
+  ))
+
+  lead$add_hook(HookMatcher(
+    event = "PostToolUse",
+    callback = function(...) HookResultPostToolUse(continue = FALSE)
+  ))
+
+  result <- lead$run_sync("Investigate")
+
+  # Confirm the delegation outcome itself was offloaded as a reference.
+  tool_results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(lead$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(tool_results, 1L)
+  expect_false(is.null(tool_result_reference(tool_results[[1]])))
+
+  # Hand-back restores the offloaded JSON AND expands the truncated answer.
+  expect_match(result$gathered %||% "", "END-OF-LONG-ANSWER", fixed = TRUE)
+})
+
+test_that("run_handback falls back to the saved preview marked incomplete when an artifact is missing", {
+  offload_dir <- withr::local_tempdir()
+  large_text <- paste0("PREVIEW-FINDING-42 ", strrep("word ", 2000L), " TAIL")
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "fetch_doc"),
+    runtime_reply("never asked for")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() large_text,
+      name = "fetch_doc",
+      description = "Fetch doc"
+    )),
+    permissions = permissions_full(),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 256,
+      offload_dir = offload_dir
+    )
+  )
+  agent$add_hook(HookMatcher(
+    event = "PostToolUse",
+    callback = function(...) {
+      # Remove the offloaded artifact files before hand-back runs.
+      unlink(list.files(offload_dir, recursive = TRUE, full.names = TRUE))
+      HookResultPostToolUse(continue = FALSE)
+    }
+  ))
+
+  result <- agent$run_sync("Fetch the document")
+
+  expect_match(result$gathered %||% "", "PREVIEW-FINDING-42", fixed = TRUE)
+  expect_match(
+    result$gathered %||% "",
+    "Incomplete: only the saved preview was available",
+    fixed = TRUE
+  )
+})

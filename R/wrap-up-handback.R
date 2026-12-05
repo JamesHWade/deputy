@@ -159,9 +159,38 @@ handback_call_label <- function(request) {
   )
 }
 
+# The preview already stored inside an offloaded tool-result reference text,
+# or NULL when no preview section is present.
+handback_reference_preview <- function(reference_text) {
+  if (
+    !is.character(reference_text) ||
+      length(reference_text) != 1L ||
+      is.na(reference_text)
+  ) {
+    return(NULL)
+  }
+  start <- regexpr("\npreview:\n", reference_text, fixed = TRUE)
+  end <- regexpr(
+    "\nCall deputy_read_tool_result(",
+    reference_text,
+    fixed = TRUE
+  )
+  if (start < 0L || end < start) {
+    return(NULL)
+  }
+  preview <- substr(reference_text, start + 10L, end - 1L)
+  marker <- "\n[preview truncated]"
+  if (endsWith(preview, marker)) {
+    preview <- substr(preview, 1L, nchar(preview) - nchar(marker))
+  }
+  if (nzchar(preview)) preview else NULL
+}
+
 # A finished call's result as text, at most `chars` characters, and its whole
 # length. A result kept outside the context is read from its artifact; a
-# subagent's outcome whose answer was cut gets that answer back.
+# subagent's outcome whose answer was cut gets that answer back (including when
+# the outcome itself was offloaded). If an artifact is unreadable, falls back
+# to the saved preview marked incomplete.
 handback_result_text <- function(agent, content, chars) {
   private <- agent$.__enclos_env__$private
   found <- tool_result_reference_slot(content)
@@ -175,19 +204,51 @@ handback_result_text <- function(agent, content, chars) {
       error = function(error) NULL
     )
     total <- artifact$manifest$text_chars
+    restored_delegation <- FALSE
     if (is.numeric(total) && length(total) == 1L && !is.na(total)) {
       text <- tryCatch(
         wrap_up_result_text(artifact$text_path, min(total, chars)),
         error = function(error) NULL
       )
       if (!is.null(text)) {
-        return(list(text = text, total = total))
+        if (
+          identical(found$slot, "value") &&
+            nchar(text, type = "chars") >= total
+        ) {
+          restored <- content
+          restored@value <- text
+          if (!is.null(wrap_up_delegation_answer(restored, agent))) {
+            content <- restored
+            restored_delegation <- TRUE
+          } else {
+            return(list(text = text, total = total))
+          }
+        } else {
+          return(list(text = text, total = total))
+        }
       }
     }
-    # Unreadable: the preview the model saw is all there is.
-    return(list(text = NULL, total = 0))
+    if (!restored_delegation) {
+      # Unreadable artifact: fall back to the bounded preview kept in the turn.
+      reference_text <- if (identical(found$slot, "contents")) {
+        content@value[[length(content@value)]]@text
+      } else {
+        content@value
+      }
+      preview <- handback_reference_preview(reference_text)
+      if (!is.null(preview)) {
+        preview <- enc2utf8(preview)
+        return(list(
+          text = substr(preview, 1L, chars),
+          total = nchar(preview, type = "chars"),
+          incomplete = TRUE
+        ))
+      }
+      return(list(text = NULL, total = 0))
+    }
   }
   candidate <- wrap_up_delegation_answer(content, agent)
+  unexpanded_tail <- 0
   if (!is.null(candidate)) {
     artifact <- tryCatch(
       read_tool_result_manifest(
@@ -204,7 +265,9 @@ handback_result_text <- function(agent, content, chars) {
         error = function(error) NULL
       )
       if (!is.null(text)) {
-        content <- candidate$put(text, nchar(text) >= total)
+        read_chars <- nchar(text, type = "chars")
+        unexpanded_tail <- max(0, total - read_chars)
+        content <- candidate$put(text, read_chars >= total)
       }
     }
   }
@@ -221,7 +284,10 @@ handback_result_text <- function(agent, content, chars) {
     error = function(error) tool_result_preview(value, chars)
   )
   text <- enc2utf8(paste(text, collapse = "\n"))
-  list(text = substr(text, 1L, chars), total = nchar(text, type = "chars"))
+  list(
+    text = substr(text, 1L, chars),
+    total = nchar(text, type = "chars") + unexpanded_tail
+  )
 }
 
 # The hand-back of a run that ended without an answer, or NULL: when it
@@ -369,7 +435,13 @@ run_handback <- function(agent, state, response) {
       next
     }
     text <- read$text
-    if (read$total > nchar(text)) {
+    if (isTRUE(read$incomplete)) {
+      text <- paste0(
+        text,
+        "\n[Incomplete: only the saved preview was available; ",
+        "the full result could not be read back.]"
+      )
+    } else if (read$total > nchar(text)) {
       text <- paste0(
         text,
         "\n[Shortened here: the first ",

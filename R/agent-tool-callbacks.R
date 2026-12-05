@@ -465,11 +465,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # run is left for the answer to change, and a later run must not be
       # changed by it.
       run_over <- run_over_checker(private)
+      abandoned <- FALSE
 
       # What follows a PostToolUse answer. The tool_end event reads the
       # overrides this sets, so it waits for the hook too.
       after_post_tool <- function(hook_result) {
-        if (run_over()) {
+        if (run_over() || isTRUE(abandoned)) {
           return(invisible(NULL))
         }
         # Check continue field in PostToolUse result
@@ -498,7 +499,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         hook_then(failed, function(ignored) {
-          if (run_over()) {
+          if (run_over() || isTRUE(abandoned)) {
             return(invisible(NULL))
           }
           private$record_run_event(private$tool_end_event(extracted))
@@ -579,6 +580,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         after_post_tool
       )
       if (promises::is.promising(pending)) {
+        pending <- wrap_up_bound_hook(
+          self,
+          pending,
+          on_abandon = function() {
+            abandoned <<- TRUE
+          }
+        )
         private$held_hooks <- c(private$held_hooks, list(pending))
       }
       invisible(hook_tool_result)

@@ -298,10 +298,10 @@ lead_parallel_delegate_async <- coro::async(function(
   names(outcomes) <- names(selected$tasks)
   next_index <- 1L
   while (next_index <= count && !isTRUE(private$should_stop)) {
-    limit <- usage_limit_status(
-      private$current_run_usage(),
-      limits,
-      require_followup = TRUE
+    limit <- private$limit_status(
+      require_followup = TRUE,
+      limits = limits,
+      time = TRUE
     )
     if (!is.null(limit)) {
       private$mark_usage_limit(limit)
