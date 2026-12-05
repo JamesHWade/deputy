@@ -27,7 +27,8 @@ local_paced_models <- function(scripts, .local_envir = parent.frame()) {
       provider,
       req,
       controller = NULL,
-      otel_span = NULL
+      otel_span = NULL,
+      ...
     ) {
       model <- sub("^[a-z]+://[^/]+/([^/]+)/.*$", "\\1", req$url)
       body <- req$body$data

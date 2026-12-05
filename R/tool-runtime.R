@@ -83,7 +83,7 @@ runtime_wrap_tool <- function(
       if (promises::is.promising(value)) {
         # A call the run stopped waiting for has no result to process.
         return(promises::then(bound(value, execution_id), function(resolved) {
-          if (inherits(resolved, "deputy_unfinished_call")) {
+          if (is_unfinished_call(resolved)) {
             return(resolved$result)
           }
           process_result(tool_name, resolved, execution_id)

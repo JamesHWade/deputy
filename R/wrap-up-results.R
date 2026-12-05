@@ -118,7 +118,7 @@ wrap_up_result_name <- function(content) {
 # outcome gives in part beside a reference to the rest. Returns NULL, or the
 # reference, the characters the model already has of it, and a function that
 # puts text back in its place.
-wrap_up_result_candidate <- function(content) {
+wrap_up_result_candidate <- function(content, agent = NULL) {
   found <- tool_result_reference_slot(content)
   if (!is.null(found$reference) && found$slot %in% c("value", "error")) {
     error <- identical(found$slot, "error")
@@ -137,15 +137,58 @@ wrap_up_result_candidate <- function(content) {
       }
     ))
   }
-  wrap_up_delegation_answer(content)
+  if (!is.null(found$reference) && identical(found$slot, "contents")) {
+    items <- content@value
+    last_index <- length(items)
+    return(list(
+      reference = found$reference,
+      shown = wrap_up_result_preview_chars(items[[last_index]]@text),
+      put = function(text, complete) {
+        items[[last_index]] <- ellmer::ContentText(text)
+        content@value <- items
+        content
+      }
+    ))
+  }
+  wrap_up_delegation_answer(content, agent)
+}
+
+# Resolves a delegation record owned by `agent` (or its graph root when
+# `agent` is a member of a delegation graph). Never trusts storage routes from
+# tool-returned JSON.
+wrap_up_delegation_record <- function(agent, delegation_id) {
+  if (is.null(agent) || !is_nonempty_string(delegation_id)) {
+    return(NULL)
+  }
+  private <- agent$.__enclos_env__$private
+  record <- private$subagent_runs[[delegation_id]]
+  if (!is.null(record)) {
+    return(list(owner = agent, record = record))
+  }
+  tree <- private$.delegation_tree
+  if (!is.null(tree)) {
+    root <- delegation_tree_root(tree)
+    if (!is.null(root)) {
+      root_record <- root$.__enclos_env__$private$subagent_runs[[delegation_id]]
+      if (
+        !is.null(root_record) &&
+          identical(root_record$parent_agent_id, agent$agent_id)
+      ) {
+        return(list(owner = root, record = root_record))
+      }
+    }
+  }
+  NULL
 }
 
 # A delegation outcome (delegation_tool_result_payload()) whose answer was cut
-# to its first 8 KiB, with the reference to the whole answer.
-wrap_up_delegation_answer <- function(content) {
+# to its first 8 KiB, with the reference to the whole answer authorized from
+# the runtime's own delegation record.
+wrap_up_delegation_answer <- function(content, agent = NULL) {
   value <- content@value
   if (
-    !is.null(content@error) ||
+    is.null(agent) ||
+      !is.null(content@error) ||
       !is.character(value) ||
       length(value) != 1L ||
       is.na(value) ||
@@ -163,24 +206,52 @@ wrap_up_delegation_answer <- function(content) {
     !is.list(outcome) ||
       !isTRUE(outcome$runtime$answer_truncated) ||
       !is.character(outcome$answer) ||
-      length(outcome$answer) != 1L
+      length(outcome$answer) != 1L ||
+      !is_nonempty_string(outcome$runtime$delegation_id)
   ) {
     return(NULL)
   }
-  answer <- Filter(
+  matched <- wrap_up_delegation_record(agent, outcome$runtime$delegation_id)
+  if (is.null(matched)) {
+    return(NULL)
+  }
+  record <- matched$record
+  request_id <- if (!is.null(content@request)) content@request@id else NULL
+  if (
+    is_nonempty_string(record$tool_call_id) &&
+      is_nonempty_string(request_id) &&
+      !identical(record$tool_call_id, request_id)
+  ) {
+    return(NULL)
+  }
+  stored <- Filter(
     function(ref) {
       is.list(ref) &&
         identical(ref$source, "delegation_answer") &&
         is_nonempty_string(ref$reference)
     },
-    outcome$references %||% list()
+    record$references %||% list()
   )
-  if (!length(answer)) {
+  if (!length(stored)) {
     return(NULL)
   }
+  ref <- stored[[1L]]
+  reported <- Filter(
+    function(item) {
+      is.list(item) &&
+        identical(item$source, "delegation_answer") &&
+        identical(item$reference, ref$reference)
+    },
+    outcome$references %||% list()
+  )
+  if (!length(reported)) {
+    return(NULL)
+  }
+  storage <- lead_artifact_storage(matched$owner, record, ref)
   list(
-    reference = answer[[1L]]$reference,
-    session_id = answer[[1L]]$storage_session_id,
+    reference = ref$reference,
+    policy = storage$policy,
+    session_id = storage$session_id,
     shown = nchar(outcome$answer, type = "chars"),
     put = function(text, complete) {
       outcome$answer <- text
@@ -229,7 +300,7 @@ wrap_up_full_results <- function(agent, state, turns, budget) {
       # outcome whose answer was cut, so a second step reads that answer.
       current <- content
       for (step in 1:2) {
-        candidate <- wrap_up_result_candidate(current)
+        candidate <- wrap_up_result_candidate(current, agent)
         if (is.null(candidate)) {
           break
         }
@@ -243,7 +314,7 @@ wrap_up_full_results <- function(agent, state, turns, budget) {
         artifact <- tryCatch(
           read_tool_result_manifest(
             candidate$reference,
-            policy,
+            candidate$policy %||% policy,
             candidate$session_id %||% private$.session_id
           ),
           error = function(error) NULL
@@ -313,10 +384,21 @@ wrap_up_full_results <- function(agent, state, turns, budget) {
         original = content,
         expanded = current
       )
-      added <- c(
-        added,
-        if (is.character(current@error)) current@error else current@value
-      )
+      added_text <- if (is.character(current@error)) {
+        current@error
+      } else if (is.character(current@value)) {
+        current@value
+      } else if (
+        is.list(current@value) &&
+          length(current@value) &&
+          inherits(
+            current@value[[length(current@value)]],
+            "ellmer::ContentText"
+          )
+      ) {
+        current@value[[length(current@value)]]@text
+      }
+      added <- c(added, added_text)
     }
   }
   if (!length(swaps)) {

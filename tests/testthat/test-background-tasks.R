@@ -1283,6 +1283,56 @@ test_that("a task that does not wrap up in time is stopped and the lead still an
   expect_background_idle(setup)
 })
 
+test_that("background wrap-up wait is measured from wrap-up request time, not pass end", {
+  local_mocked_bindings(background_wrap_up_grace = function() 1.2)
+  gate <- background_gate()
+  fg_done_at <- NULL
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(start_call("analyst", "first", "c1"))),
+        runtime_tool_calls_reply(list(tool_call("slow_foreground", id = "c2"))),
+        runtime_reply("Lead answer.")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("must not arrive")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "data")),
+    lead_tools = list(ellmer::tool(
+      function() {
+        setup$lead$request_wrap_up("Time is up.")
+        promises::promise(function(resolve, reject) {
+          later::later(
+            function() {
+              fg_done_at <<- run_clock()
+              resolve("foreground done")
+            },
+            1.3
+          )
+        })
+      },
+      name = "slow_foreground",
+      description = "Slow foreground tool"
+    ))
+  )
+  lead <- setup$lead
+  release_when(gate, function() {
+    identical(lead$background_tasks()$state[[1L]], "cancelling")
+  })
+
+  result <- suppressWarnings(lead$run_sync("go"))
+  after_fg <- run_clock() - fg_done_at
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  # Foreground already used the 1.2s grace; background wait must not stack
+  # another 1.2s grace period after foreground completes.
+  expect_lt(after_fg, 0.9)
+  expect_background_idle(setup)
+})
+
 test_that("interrupting the lead stops its tasks before the run returns", {
   gate <- background_gate()
   setup <- background_setup(

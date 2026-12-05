@@ -712,10 +712,14 @@ extend_conversation <- function(owner, handle, increment) {
   record <- if (length(id)) op$subagent_runs[[id]]
   reservation <- if (length(id)) op$delegation_usage_reservations[[id]]
   current <- cp$current_usage_limits
+  child_state <- cp$current_run_state
   if (
     !isTRUE(entry$busy) ||
       !isTRUE(cp$run_active) ||
       isTRUE(cp$should_stop) ||
+      isTRUE(child_state$wrap_up_done) ||
+      isTRUE(child_state$wrap_up_active) ||
+      !is.null(child_state$wrap_up_pending) ||
       !identical(cp$.conversation_owner, entry$token) ||
       !identical(cp$.delegation_id, id) ||
       is.null(record) ||
@@ -735,8 +739,10 @@ extend_conversation <- function(owner, handle, increment) {
     conversation_remaining(entry$limits, entry$usage),
     child$usage_limits
   )
-  # What is set aside for a task that wraps up includes its answer request.
-  answer_request <- delegation_request_allowance(current) - current$max_requests
+  is_background <- isTRUE(op$run_active) && id %in% op$background_reservations
+  # What is set aside for a task that wraps up includes its answer request
+  # whenever its request limit is positive.
+  wrap_up_requests <- identical(current$on_exceed, "wrap_up")
   values <- S7::props(current)
   granted <- list()
   for (field in fields) {
@@ -745,17 +751,30 @@ extend_conversation <- function(owner, handle, increment) {
     if (is.null(more) || is.null(have)) {
       next
     }
+    desired <- as.numeric(have) + as.numeric(more)
     ceiling <- room[[field]]
-    if (!is.null(ceiling) && identical(field, "max_requests")) {
-      ceiling <- ceiling - answer_request
+    if (!is.null(ceiling)) {
+      if (
+        identical(field, "max_requests") &&
+          wrap_up_requests &&
+          desired > 0
+      ) {
+        ceiling <- ceiling - 1
+      }
+      if (is_background && field %in% c("max_requests", "max_tool_calls")) {
+        ceiling <- ceiling - 1
+      }
     }
     ceiling <- c(ceiling, lapply(caps, function(cap) S7::prop(cap, field)))
+    if (!identical(field, "max_cost_usd")) {
+      ceiling <- c(ceiling, .Machine$integer.max)
+    }
     ceiling <- unlist(ceiling)
     if (anyNA(ceiling)) {
       next
     }
-    target <- max(have, min(c(have + more, ceiling)))
-    granted[[field]] <- target - have
+    target <- max(as.numeric(have), min(c(desired, ceiling)))
+    granted[[field]] <- target - as.numeric(have)
     values[[field]] <- target
   }
   if (!length(granted) || !any(unlist(granted) > 0)) {

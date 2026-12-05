@@ -1184,3 +1184,82 @@ test_that("extend_agent checks its arguments and its owner", {
   )
   expect_null(owner$extend_agent(handle, UsageLimits(max_requests = 1)))
 })
+
+test_that("extend_agent handles huge increments, wrapping-up tasks, and background headroom", {
+  # 1. Large integer increment clamps cleanly without NA overflow.
+  owner <- Agent$new(
+    runtime_chat(local_runtime_server(list(runtime_reply("unused")))),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10)
+  )
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "next_step"),
+    runtime_reply("Done.")
+  ))
+  big_grant <- NULL
+  wrap_grant <- NULL
+  specialist <- extend_specialist(server, function(call) {
+    big_grant <<- owner$extend_agent(
+      handle,
+      UsageLimits(max_requests = .Machine$integer.max)
+    )
+    owner$request_wrap_up("Wrap up.")
+    wrap_grant <<- owner$extend_agent(
+      handle,
+      UsageLimits(max_requests = 1)
+    )
+    "ok"
+  })
+  handle <- owner$retain_agent(specialist, UsageLimits(max_requests = 20))
+  result <- owner$continue_agent(
+    handle,
+    "Go",
+    UsageLimits(max_requests = 2)
+  )
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_identical(big_grant$max_requests, 8L)
+  expect_null(wrap_grant)
+
+  # 2. Extending an active background task preserves at least 1 request for the owner.
+  bg_lead_server <- local_runtime_server(list(
+    runtime_tool_calls_reply(list(list(
+      id = "s1",
+      name = "task_start",
+      arguments = list(agent = "worker", task = "Go")
+    ))),
+    runtime_tool_calls_reply(list(list(
+      id = "w1",
+      name = "task_wait",
+      arguments = list(until = "all")
+    ))),
+    runtime_reply("Lead done.")
+  ))
+  bg_worker_server <- local_runtime_server(list(
+    runtime_reply(tool = "next_step"),
+    runtime_reply("Worker done.")
+  ))
+  bg_lead <- Agent$new(
+    runtime_chat(bg_lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10)
+  )
+  bg_grant <- NULL
+  bg_worker <- extend_specialist(bg_worker_server, function(call) {
+    bg_grant <<- bg_lead$extend_agent(
+      bg_handle,
+      UsageLimits(max_requests = 100)
+    )
+    "ok"
+  })
+  bg_handle <- bg_lead$retain_agent(bg_worker, UsageLimits(max_requests = 20))
+  bg_lead$register_tools(background_tools(
+    bg_lead,
+    c(worker = bg_handle),
+    UsageLimits(max_requests = 2)
+  ))
+  bg_result <- bg_lead$run_sync("Start background worker")
+  expect_identical(bg_result$stop_reason, "complete")
+  # Lead had used 1 of 10 requests when worker extended, so at most 8 total
+  # (leaving 1 for lead): initial 2 + grant 6 = 8.
+  expect_lte(bg_grant$max_requests, 6L)
+})

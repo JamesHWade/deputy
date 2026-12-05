@@ -79,6 +79,7 @@ retain_settled_tool_results <- function(agent, state) {
     )
   })
   chat$set_turns(c(turns, list(ellmer::UserTurn(results))))
+  state$settled_results <- NULL
   invisible(TRUE)
 }
 
@@ -186,12 +187,12 @@ handback_result_text <- function(agent, content, chars) {
     # Unreadable: the preview the model saw is all there is.
     return(list(text = NULL, total = 0))
   }
-  candidate <- wrap_up_delegation_answer(content)
+  candidate <- wrap_up_delegation_answer(content, agent)
   if (!is.null(candidate)) {
     artifact <- tryCatch(
       read_tool_result_manifest(
         candidate$reference,
-        private$.context_policy,
+        candidate$policy %||% private$.context_policy,
         candidate$session_id %||% private$.session_id
       ),
       error = function(error) NULL
@@ -234,8 +235,12 @@ run_handback <- function(agent, state, response) {
   }
   private <- agent$.__enclos_env__$private
   budget <- floor(wrap_up_results_budget(private$.context_policy))
-  turns <- private$.chat$get_turns()
-  first <- (state$turns_before %||% 0L) + 1L
+  turns <- if (!is.null(private$.conversation_state)) {
+    private$.conversation_state$transcript(private$.chat)
+  } else {
+    private$.chat$get_turns()
+  }
+  first <- (state$transcript_turns_before %||% state$turns_before %||% 0L) + 1L
   run_turns <- if (length(turns) >= first) {
     turns[first:length(turns)]
   } else {

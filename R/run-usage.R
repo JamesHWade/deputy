@@ -949,23 +949,27 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       state <- private$current_run_state
       if (isTRUE(private$run_active) && !is.null(state)) {
         pending <- state$wrap_up_pending
-        marked <- isTRUE(private$should_stop) &&
-          identical(private$stop_reason, pending$reason)
-        if (
-          !is.null(pending) &&
-            identical(wrap_up_precedence(self, state, status), pending) &&
-            (marked || !identical(status, pending))
-        ) {
-          return(invisible(pending))
-        }
-        # A token or cost ceiling reached after that wrap-up was marked is
-        # what the run ends on.
-        if (
-          !is.null(pending) &&
+        if (!is.null(pending)) {
+          precedent <- wrap_up_precedence(self, state, status)
+          marked <- isTRUE(private$should_stop) &&
+            identical(private$stop_reason, pending$reason)
+          if (
+            identical(precedent, pending) &&
+              (marked || !identical(status, pending))
+          ) {
+            return(invisible(pending))
+          }
+          if (!identical(precedent, pending) && !is.null(precedent)) {
+            status <- precedent
+          }
+          # A limit that beat the pending wrap-up (a token/cost ceiling or a
+          # shared graph budget) is what the run ends on.
+          if (
             identical(private$last_limit_status, pending) &&
-            !status$reason %in% limit_wrap_up_reasons
-        ) {
-          private$last_limit_status <- status
+              !identical(status, pending)
+          ) {
+            private$last_limit_status <- status
+          }
         }
       }
       if (is.null(private$last_limit_status)) {

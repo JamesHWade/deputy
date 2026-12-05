@@ -82,7 +82,8 @@ paced_wrap_up_fixture <- function(
         ask()
       }
       promises::promise(function(resolve, reject) {
-        later::later(function() resolve(value), seconds)
+        cancel <- later::later(function() resolve(value), seconds)
+        withr::defer(try(cancel(), silent = TRUE), envir = .local_envir)
       })
     }
     ellmer::tool(

@@ -122,12 +122,20 @@ wrap_up_signal_fire <- function(signal) {
 # the signal.
 wrap_up_observer <- function(signal) {
   force(signal)
-  function(callback) {
+  observer <- function(callback) {
     if (!is.function(callback)) {
       cli::cli_abort("{.arg callback} must be a function")
     }
     wrap_up_signal_listen(signal, callback)
   }
+  attr(observer, "deputy_wrap_up_observer") <- TRUE
+  observer
+}
+
+wrap_up_observer_fired <- function(observer) {
+  is.function(observer) &&
+    isTRUE(attr(observer, "deputy_wrap_up_observer", exact = TRUE)) &&
+    isTRUE(environment(observer)$signal$fired)
 }
 
 # The run's wrap-up, set once; the first status is kept.
@@ -148,6 +156,7 @@ race_wrap_up <- function(fired, signal) {
     return(fired)
   }
   if (signal$fired) {
+    promises::catch(fired, function(error) NULL)
     return(promises::promise_resolve(NULL))
   }
   promises::promise(function(resolve, reject) {
@@ -194,6 +203,29 @@ tool_loop_wrap_up_status <- function(message) {
   )
 }
 
+# Hard token and cost ceilings checked independently of request, tool-call
+# and time limits, so a pending wrap-up cannot mask a reached ceiling.
+hard_usage_limit_status <- function(agent, state) {
+  private <- agent$.__enclos_env__$private
+  limits <- state$limits %||%
+    private$current_usage_limits %||%
+    agent$usage_limits
+  if (is.null(limits)) {
+    return(NULL)
+  }
+  settings <- S7::props(limits)
+  settings$max_requests <- NULL
+  settings$max_tool_calls <- NULL
+  settings$max_seconds <- NULL
+  ceilings <- do.call(UsageLimits, settings)
+  background_limit_status(
+    private,
+    private$current_run_usage(),
+    ceilings,
+    require_followup = TRUE
+  )
+}
+
 # The limit a run stops on: the one reached, or the wrap-up the run is waiting
 # on when that limit yields to it. A run that was stopped otherwise, or that
 # reached a limit allowing no further request, keeps `status`.
@@ -209,6 +241,10 @@ wrap_up_precedence <- function(agent, state, status) {
       !is.null(tree_usage_status(agent))
   ) {
     return(status)
+  }
+  hard <- hard_usage_limit_status(agent, state)
+  if (!is.null(hard)) {
+    return(hard)
   }
   pending
 }
@@ -314,25 +350,83 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
     background = background$tasks
   )
   # The request has no tools to read offloaded results with, so the ones the
-  # model has not read are given in full, as far as the bound allows.
-  full <- wrap_up_full_results(
-    agent,
-    state,
-    turns,
-    wrap_up_results_room(agent, status, results)
-  )
-  if (!is.null(full)) {
-    with_full <- c(results, if (!is.null(full$note)) list(full$note))
-    if (limit_wrap_up_fits(agent, state, status, with_full, full$added)) {
-      plan$results <- with_full
-      plan$full <- full
-      return(plan)
-    }
+  # model has not read are given in full, as far as the bound and context
+  # policy allow.
+  expanded <- wrap_up_fit_full_results(agent, state, status, turns, results)
+  if (!is.null(expanded)) {
+    plan$results <- expanded$results
+    plan$full <- expanded$full
+    return(plan)
   }
   if (!limit_wrap_up_fits(agent, state, status, results)) {
     return(NULL)
   }
   plan
+}
+
+# Expands offloaded results within both the byte/character bound and the
+# context policy's `max_tokens` (as well as usage token ceilings). When dense
+# ASCII, CJK, emoji or truncation notes make the estimated request larger than
+# allowed, reduces the character allowance until it fits or falls back to
+# leaving the references in place.
+wrap_up_fit_full_results <- function(agent, state, status, turns, results) {
+  room <- floor(wrap_up_results_room(agent, status, results))
+  if (!is.numeric(room) || is.na(room) || room <= 0) {
+    return(NULL)
+  }
+  private <- agent$.__enclos_env__$private
+  policy_max <- private$.context_policy$max_tokens
+
+  # Compute the tightest token ceiling on the expanded request, if any.
+  token_cap <- policy_max
+  limits <- state$limits
+  if (!is.null(limits)) {
+    remaining <- usage_limits_remaining(limits, private$current_run_usage())
+    limit_room <- unlist(remaining[c("max_input_tokens", "max_total_tokens")])
+    if (length(limit_room) && all(is.finite(limit_room))) {
+      token_cap <- min(c(token_cap, min(limit_room) - 1))
+    }
+  }
+
+  for (attempt in seq_len(6L)) {
+    full <- wrap_up_full_results(agent, state, turns, room)
+    if (is.null(full)) {
+      return(NULL)
+    }
+    with_full <- c(results, if (!is.null(full$note)) list(full$note))
+    estimated <- limit_wrap_up_estimate_turns(
+      agent,
+      status,
+      full$turns,
+      with_full
+    )
+    fits_policy <- is.null(policy_max) ||
+      (!is.na(estimated) && estimated <= policy_max)
+    if (
+      fits_policy &&
+        limit_wrap_up_fits(agent, state, status, with_full, full$added)
+    ) {
+      return(list(full = full, results = with_full))
+    }
+    if (
+      is.na(estimated) ||
+        is.null(token_cap) ||
+        token_cap <= 0 ||
+        estimated <= 0 ||
+        room <= 1
+    ) {
+      return(NULL)
+    }
+    next_room <- floor(room * (token_cap / estimated) * 0.9)
+    if (next_room >= room) {
+      next_room <- floor(room / 2)
+    }
+    if (next_room <= 0) {
+      return(NULL)
+    }
+    room <- next_room
+  }
+  NULL
 }
 
 # Characters of offloaded results the answer request may carry: the bound,
@@ -409,6 +503,25 @@ limit_wrap_up_estimate <- function(agent, status, results) {
       turns = private$.chat$get_turns(),
       messages = c(results, list(limit_wrap_up_message(status))),
       use_usage = TRUE,
+      usage_after = private$.usage_stale_turns,
+      frame_snapshots = private$.frame_snapshots
+    ),
+    error = function(error) NA_real_
+  )
+}
+
+# Local estimate of an expanded wrap-up request directly from its candidate
+# `turns` (without anchoring on pre-expansion reported usage or double-counting
+# replaced previews).
+limit_wrap_up_estimate_turns <- function(agent, status, turns, results) {
+  private <- agent$.__enclos_env__$private
+  tryCatch(
+    local_context_estimate(
+      system_prompt = private$.chat$get_system_prompt(),
+      tools = list(),
+      turns = turns,
+      messages = c(results, list(limit_wrap_up_message(status))),
+      use_usage = FALSE,
       usage_after = private$.usage_stale_turns,
       frame_snapshots = private$.frame_snapshots
     ),

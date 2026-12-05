@@ -379,6 +379,12 @@ lead_run_delegation_async <- function(
 
   step <- tryCatch(
     {
+      pending <- delegation_wrap_up_pending(usage_private, private)
+      if (
+        !is.null(pending) && is.null(private$subagent_runs[[id]]$cancel_reason)
+      ) {
+        private$subagent_runs[[id]]$cancel_reason <- pending$reason
+      }
       if (
         !isTRUE(private$should_stop) &&
           is.null(private$subagent_runs[[id]]$cancel_reason)

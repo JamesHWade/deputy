@@ -634,6 +634,9 @@ HookRegistry <- R6::R6Class(
             if (!is.null(value)) {
               return(value)
             }
+            if (wrap_up_observer_fired(args$context$on_wrap_up)) {
+              return(NULL)
+            }
             private$fire_from(hooks, rest, event, tool_name, args, fire_id)
           }))
         }

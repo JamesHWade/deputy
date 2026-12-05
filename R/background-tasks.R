@@ -873,6 +873,12 @@ background_wrap_up_join <- function(owner, status) {
   if (!background_unsettled(state)) {
     return(NULL)
   }
+  grace <- background_wrap_up_grace()
+  asked_at <- private$current_run_state$wrap_up_signal$fired_at %||% run_clock()
+  delay <- max(0, asked_at + grace - run_clock())
+  if (delay <= 0) {
+    return(NULL)
+  }
   promises::promise(function(resolve, reject) {
     wait <- new.env(parent = emptyenv())
     wait$done <- FALSE
@@ -882,7 +888,7 @@ background_wrap_up_join <- function(owner, status) {
         resolve(TRUE)
       }
     }
-    cancel_timer <- later::later(finish, background_wrap_up_grace())
+    cancel_timer <- later::later(finish, delay)
     state$waiters <- c(
       state$waiters,
       list(function() {

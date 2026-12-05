@@ -156,6 +156,13 @@ initialize_agent_run <- function(
   private$current_usage_limits <- limits
   private$current_usage_baseline <- agent_usage_snapshot(private$.chat)
   state$turns_before <- length(private$.chat$get_turns())
+  state$transcript_turns_before <- length(
+    if (!is.null(private$.conversation_state)) {
+      private$.conversation_state$transcript(private$.chat)
+    } else {
+      private$.chat$get_turns()
+    }
+  )
   background_reset(agent)
   private$current_external_usage <- if (is.null(private$.approval_resume)) {
     initial_usage
@@ -321,7 +328,9 @@ check_initial_run_limits <- function(agent, state) {
   )
   if (!is.null(initial_limit_status)) {
     private$mark_usage_limit(initial_limit_status)
-    state$reason <- initial_limit_status$reason
+    if (isTRUE(private$should_stop)) {
+      state$reason <- private$stop_reason %||% initial_limit_status$reason
+    }
   }
   invisible(state)
 }
@@ -390,6 +399,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$limits <- NULL
       state$result <- NULL
       state$turns_before <- 0L
+      state$transcript_turns_before <- 0L
       state$ending <- NULL
       state$finish_reason <- NULL
       state$wrap_up_active <- FALSE
@@ -657,6 +667,10 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         return(invisible(NULL))
       }
       state$finished <- TRUE
+      if (!is.null(state$call_bound) && is.function(state$call_bound$cancel)) {
+        try(state$call_bound$cancel(), silent = TRUE)
+        state$call_bound$cancel <- NULL
+      }
       graph_cancel_descendants(self, "parent_completed", by = "parent")
       # A run's body joins its background tasks before it gets here. A run
       # that never reached that point, such as a stream dropped unread, still

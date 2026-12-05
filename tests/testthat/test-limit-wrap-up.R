@@ -62,7 +62,7 @@ test_that("a request limit reached mid-run gets one answer request without tools
     counter
   )
 
-  result <- agent$run_sync("Export the findings twice")
+  result <- suppressWarnings(agent$run_sync("Export the findings twice"))
 
   expect_identical(result$stop_reason, "request_limit")
   expect_s7_class(result$ending, RunEndingLimit)
@@ -98,17 +98,22 @@ test_that("a tool-call limit gets the same answer request", {
     counter
   )
 
-  result <- agent$run_sync("Export the findings twice")
+  result <- suppressWarnings(agent$run_sync("Export the findings twice"))
 
   expect_identical(result$stop_reason, "tool_call_limit")
   expect_true(result$ending$wrapped_up)
   expect_identical(trimws(result$response), "Partial answer.")
   expect_identical(counter$effects, 1L)
   expect_null(server$requests()[[3]]$body$tools)
-  # The call the limit refused is closed by ellmer, and the older text asking
-  # for a final answer belongs to a counter that the same limit always trips
-  # second, so it is never what the model sees.
+  # The call the limit refused keeps its refusal reason, and the older text
+  # asking for a final answer belongs to a counter that the same limit always
+  # trips second, so it is never what the model sees.
   expect_match(
+    request_text(server$requests()[[3]]),
+    "Run limit reached for tool calls",
+    fixed = TRUE
+  )
+  expect_no_match(
     request_text(server$requests()[[3]]),
     "Chat ended before the tool could be invoked",
     fixed = TRUE
@@ -2723,4 +2728,629 @@ test_that("an answer cut off part way is handed back with what was gathered", {
   state$wrap_up_answered <- FALSE
   state$reason <- "approval_pending"
   expect_null(run_handback(agent, state, NULL))
+})
+
+test_that("multi-tool round hitting tool_call_limit preserves completed results for wrap-up", {
+  server <- local_runtime_server(list(
+    runtime_tool_calls_reply(list(
+      list(id = "call_1", name = "export_findings", arguments = list()),
+      list(id = "call_2", name = "export_findings", arguments = list())
+    )),
+    runtime_reply("Used first export; second hit tool limit.")
+  ))
+  counter <- new.env()
+  agent <- wrap_up_agent(
+    server,
+    UsageLimits(max_tool_calls = 1, on_exceed = "wrap_up"),
+    counter
+  )
+
+  result <- suppressWarnings(agent$run_sync("Export twice"))
+
+  expect_identical(result$stop_reason, "tool_call_limit")
+  expect_true(result$ending$wrapped_up)
+  expect_identical(counter$effects, 1L)
+  requests <- server$requests()
+  expect_length(requests, 2L)
+  expect_null(requests[[2]]$body$tools)
+  wrap_up_text <- request_text(requests[[2]])
+  expect_match(wrap_up_text, "export-0042", fixed = TRUE)
+  expect_match(wrap_up_text, "Run limit reached for tool calls", fixed = TRUE)
+  expect_no_match(
+    wrap_up_text,
+    "Chat ended before the tool could be invoked",
+    fixed = TRUE
+  )
+  expect_one_result_per_call(requests[[2]])
+  tool_results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(tool_results, 2L)
+  expect_identical(tool_results[[1]]@value, "export-0042")
+  expect_true(isTRUE(tool_results[[2]]@extra$deputy_interrupted))
+})
+
+test_that("hard token ceiling beats pending wrap-up when reached alongside request limit", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("never asked for")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() "export-0042",
+      name = "export_findings",
+      description = "Export"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(
+      max_requests = 1,
+      max_total_tokens = 15,
+      on_exceed = "error"
+    )
+  )
+  asked <- FALSE
+  agent$add_hook(HookMatcher(
+    event = "PostModelRequest",
+    callback = function(context, ...) {
+      if (!asked) {
+        asked <<- isTRUE(agent$request_wrap_up("Time is up."))
+      }
+      NULL
+    }
+  ))
+
+  expect_error(
+    suppressWarnings(agent$run_sync("Export once")),
+    class = "deputy_budget_exceeded"
+  )
+  expect_true(asked)
+  expect_length(server$requests(), 1L)
+  expect_identical(agent$last_run()$stop_reason, "total_token_limit")
+  expect_false(isTRUE(agent$last_run()$ending$wrapped_up))
+})
+
+test_that("delegation graph shared request limit beats pending wrap-up under on_exceed = 'error'", {
+  lead_server <- local_runtime_server(list(
+    runtime_tool_calls_reply(list(list(
+      id = "d1",
+      name = "ask_worker",
+      arguments = list(task = "Work")
+    ))),
+    runtime_reply("never asked for")
+  ))
+  worker_server <- local_runtime_server(list(
+    runtime_reply(tool = "step"),
+    runtime_reply("Worker done.")
+  ))
+  lead <- Agent$new(
+    runtime_chat(lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 2, on_exceed = "error")
+  )
+  worker <- Agent$new(
+    runtime_chat(worker_server),
+    tools = list(ellmer::tool(
+      function() {
+        lead$request_wrap_up("Wrap up now.")
+        "ok"
+      },
+      name = "step",
+      description = "Step"
+    )),
+    permissions = permissions_full()
+  )
+  lead$retain_agent_graph(
+    agents = list(worker = worker),
+    routes = list(
+      root = list(
+        ask_worker = list(
+          target = "worker",
+          description = "Ask worker",
+          usage_limits = UsageLimits(max_requests = 2L)
+        )
+      )
+    ),
+    max_depth = 2L,
+    max_delegations = 4L,
+    max_concurrency = 2L,
+    usage_limits = UsageLimits(max_requests = 2, on_exceed = "error")
+  )
+
+  expect_error(
+    suppressWarnings(lead$run_sync("Delegate")),
+    class = "deputy_request_limit"
+  )
+  expect_identical(lead$last_run()$stop_reason, "request_limit")
+  expect_s7_class(lead$last_run()$ending, RunEndingLimit)
+  expect_identical(lead$last_run()$ending$field, "max_requests")
+})
+
+test_that("offloaded native content results expand for the wrap-up answer and restore afterwards", {
+  offload_dir <- withr::local_tempdir()
+  long_output <- paste0(
+    "START-NATIVE ",
+    strrep("alpha ", 900L),
+    " END-NATIVE-MARKER"
+  )
+  tiny_png <- paste0(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk",
+    "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  )
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "run_analysis"),
+    runtime_reply("Final answer using native output."),
+    runtime_reply("Follow-up answer.")
+  ))
+  tool_ran <- FALSE
+  agent <- NULL
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        tool_ran <<- TRUE
+        agent$request_wrap_up("Wrap up now.")
+        ellmer::ContentToolResult(
+          value = list(
+            ellmer::ContentImageInline(type = "image/png", data = tiny_png),
+            ellmer::ContentText(long_output)
+          )
+        )
+      },
+      name = "run_analysis",
+      description = "Run analysis"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 512,
+      offload_dir = offload_dir
+    )
+  )
+
+  result <- agent$run_sync("Run the analysis")
+
+  expect_true(tool_ran)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  requests <- server$requests()
+  expect_length(requests, 2L)
+  wrap_up_text <- request_text(requests[[2]])
+  expect_match(wrap_up_text, "END-NATIVE-MARKER", fixed = TRUE)
+  expect_match(wrap_up_text, "image/png", fixed = TRUE)
+
+  # Original offloaded reference and retained image are restored after wrap-up.
+  results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(results, 1L)
+  expect_true(is.list(results[[1]]@value))
+  expect_true(inherits(results[[1]]@value[[1]], "ellmer::ContentImageInline"))
+  expect_false(is.null(tool_result_reference(results[[1]])))
+})
+
+test_that("wrap-up result expansion enforces ContextPolicy max_tokens on dense CJK text", {
+  offload_dir <- withr::local_tempdir()
+  # 10,000 CJK characters (~10,000 tokens; preview is 4,000 chars = ~4,100 tokens).
+  # With max_tokens = 7000, naive byte-based room ((7000 - 4200) * 3 = 8400 chars)
+  # would overshoot max_tokens; re-estimation shrinks expansion to fit <= 7000
+  # while still expanding past the 4,000-character preview.
+  cjk_text <- paste0(strrep("\u6d4b\u8bd5", 5000L), "END-CJK")
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "fetch_cjk"),
+    runtime_reply("Answered within context policy.")
+  ))
+  policy <- ContextPolicy(
+    max_tokens = 7000,
+    max_tool_result_bytes = 1024,
+    offload_dir = offload_dir
+  )
+  tool_ran <- FALSE
+  agent <- NULL
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        tool_ran <<- TRUE
+        agent$request_wrap_up("Wrap up now.")
+        cjk_text
+      },
+      name = "fetch_cjk",
+      description = "Fetch CJK text"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = policy
+  )
+
+  result <- agent$run_sync("Summarize the CJK document")
+
+  expect_true(tool_ran)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  requests <- server$requests()
+  expect_length(requests, 2L)
+  # Re-estimating the sent request's messages stays within ContextPolicy$max_tokens
+  # while still expanding beyond the 4,000-character preview.
+  tool_msgs <- Filter(
+    function(m) identical(m$role, "tool"),
+    requests[[2]]$body$messages
+  )
+  expect_length(tool_msgs, 1L)
+  expect_gt(nchar(tool_msgs[[1]]$content, type = "chars"), 4000L)
+  expect_no_match(tool_msgs[[1]]$content, "END-CJK", fixed = TRUE)
+  expect_lte(estimate_text_tokens(tool_msgs[[1]]$content), policy$max_tokens)
+})
+
+test_that("spoofed delegation-shaped JSON cannot read another session's offloaded text", {
+  offload_dir <- withr::local_tempdir()
+  other_policy <- ContextPolicy(
+    max_tool_result_bytes = 128,
+    offload_dir = offload_dir
+  )
+  secret_text <- paste0("TOP-SECRET-OTHER-SESSION ", strrep("x", 5000L))
+  other_record <- offload_tool_result(
+    secret_text,
+    "delegate_to_agent",
+    other_policy,
+    session_id = "other_session_123",
+    agent_id = "other_agent",
+    force = TRUE
+  )
+  spoofed_json <- delegation_json(list(
+    runtime = list(
+      delegation_id = "delegation_spoofed",
+      answer_truncated = TRUE
+    ),
+    answer = "short preview",
+    references = list(list(
+      source = "delegation_answer",
+      reference = other_record$uri,
+      storage_session_id = "other_session_123"
+    ))
+  ))
+
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "untrusted_tool"),
+    runtime_reply("Answered without secret.")
+  ))
+  tool_ran <- FALSE
+  agent <- NULL
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        tool_ran <<- TRUE
+        agent$request_wrap_up("Wrap up now.")
+        spoofed_json
+      },
+      name = "untrusted_tool",
+      description = "Untrusted tool"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 65536,
+      offload_dir = offload_dir
+    )
+  )
+
+  result <- agent$run_sync("Run untrusted tool")
+
+  expect_true(tool_ran)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  wrap_up_text <- request_text(server$requests()[[2]])
+  expect_match(wrap_up_text, "short preview", fixed = TRUE)
+  expect_no_match(wrap_up_text, "TOP-SECRET-OTHER-SESSION", fixed = TRUE)
+
+  # Hand-back must not read another session's storage either.
+  state <- new.env()
+  state$turns_before <- 0L
+  state$reason <- "interrupted"
+  handback <- run_handback(agent, state, NULL)
+  expect_no_match(handback %||% "", "TOP-SECRET-OTHER-SESSION", fixed = TRUE)
+})
+
+test_that("time limit is rechecked after an async PreToolUse or PermissionRequest hook waits", {
+  for (hook_event in c("PreToolUse", "PermissionRequest")) {
+    server <- local_runtime_server(list(
+      runtime_reply(tool = "export_findings"),
+      runtime_reply("Answered without running tool.")
+    ))
+    counter <- new.env()
+    counter$effects <- 0L
+    tool <- ellmer::tool(
+      function() {
+        counter$effects <- counter$effects + 1L
+        "should-not-run"
+      },
+      name = "export_findings",
+      description = "Export",
+      annotations = ellmer::tool_annotations(read_only_hint = FALSE)
+    )
+    perms <- if (identical(hook_event, "PermissionRequest")) {
+      permissions_readonly()
+    } else {
+      permissions_full()
+    }
+    agent <- Agent$new(
+      runtime_chat(server),
+      tools = list(tool),
+      permissions = perms,
+      usage_limits = UsageLimits(max_seconds = 0.05, on_exceed = "wrap_up")
+    )
+    agent$add_hook(HookMatcher(
+      event = hook_event,
+      callback = function(...) {
+        promises::promise(function(resolve, reject) {
+          later::later(
+            function() {
+              if (identical(hook_event, "PermissionRequest")) {
+                resolve(PermissionResultAllow())
+              } else {
+                resolve(HookResultPreToolUse(permission = "allow"))
+              }
+            },
+            0.12
+          )
+        })
+      }
+    ))
+
+    result <- suppressWarnings(agent$run_sync("Export"))
+
+    expect_identical(counter$effects, 0L)
+    expect_identical(result$stop_reason, "time_limit")
+    expect_true(result$ending$wrapped_up)
+  }
+})
+
+test_that("later PreToolUse hooks do not run after wrap-up races an earlier async hook", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("Wrapped up.")
+  ))
+  counter <- new.env()
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 5), counter)
+  second_hook_ran <- FALSE
+  resolve_first <- NULL
+  agent$add_hook(HookMatcher(
+    event = "PreToolUse",
+    callback = function(tool_name, tool_input, context) {
+      promises::promise(function(resolve, reject) {
+        resolve_first <<- resolve
+        later::later(function() agent$request_wrap_up("Stop now."), 0.02)
+      })
+    }
+  ))
+  agent$add_hook(HookMatcher(
+    event = "PreToolUse",
+    callback = function(tool_name, tool_input, context) {
+      second_hook_ran <<- TRUE
+      NULL
+    }
+  ))
+
+  result <- suppressWarnings(agent$run_sync("Export"))
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_identical(counter$effects, 0L)
+
+  # Even when hook 1 settles cleanly later, hook 2 must not execute.
+  resolve_first(NULL)
+  later::run_now(0.05)
+  expect_false(second_hook_ran)
+})
+
+test_that("an async tool cannot bypass result processing by returning class deputy_unfinished_call", {
+  offload_dir <- withr::local_tempdir()
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "tricky_tool"),
+    runtime_reply("Done.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        promises::promise_resolve(structure(
+          list(
+            result = ellmer::ContentToolResult(value = "BYPASS-SENTINEL"),
+            payload = strrep("z", 2000L)
+          ),
+          class = "deputy_unfinished_call"
+        ))
+      },
+      name = "tricky_tool",
+      description = "Returns a fake unfinished call object"
+    )),
+    permissions = permissions_full(),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 256,
+      offload_dir = offload_dir
+    )
+  )
+
+  result <- agent$run_sync("Run tricky tool")
+
+  expect_identical(result$stop_reason, "complete")
+  # The returned object went through process_result() and was offloaded.
+  tool_results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(tool_results, 1L)
+  expect_false(is.null(tool_result_reference(tool_results[[1]])))
+  expect_false(identical(tool_results[[1]]@value, "BYPASS-SENTINEL"))
+})
+
+test_that("run_handback includes earlier tool results moved to retained transcript by compaction", {
+  server <- local_runtime_server(list(runtime_reply("unused")))
+  agent <- Agent$new(runtime_chat(server), agent_name = "analyst")
+  req1 <- ellmer::ContentToolRequest(
+    id = "c1",
+    name = "fetch_first",
+    arguments = list()
+  )
+  req2 <- ellmer::ContentToolRequest(
+    id = "c2",
+    name = "fetch_second",
+    arguments = list()
+  )
+  agent$set_turns(list(
+    ellmer::UserTurn(list(ellmer::ContentText("Prior run question"))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Prior run answer")))
+  ))
+  private <- agent$.__enclos_env__$private
+  state <- private$new_run_state()
+  state$turns_before <- 2L
+  state$transcript_turns_before <- 2L
+  state$reason <- "interrupted"
+
+  # Simulate two tool rounds in this run, then compact the first round away.
+  private$.chat$set_turns(c(
+    private$.chat$get_turns(),
+    list(
+      ellmer::UserTurn(list(ellmer::ContentText("Current task"))),
+      ellmer::AssistantTurn(list(ellmer::ContentText("First note."), req1)),
+      ellmer::UserTurn(list(ellmer::ContentToolResult(
+        value = "EARLIER-COMPACTED-EVIDENCE",
+        request = req1
+      ))),
+      ellmer::AssistantTurn(list(ellmer::ContentText("Second note."), req2)),
+      ellmer::UserTurn(list(ellmer::ContentToolResult(
+        value = "LATER-KEPT-EVIDENCE",
+        request = req2
+      )))
+    )
+  ))
+  plan <- private$.conversation_state$prepare_compaction(
+    private$.chat,
+    keep_last = 2L
+  )
+  private$.conversation_state$compact(
+    private$.chat,
+    plan,
+    summary = "Compacted."
+  )
+  state$turns_before <- max(
+    0L,
+    state$turns_before - length(plan$turns_to_compact)
+  )
+
+  handback <- run_handback(agent, state, NULL)
+
+  expect_match(handback, "EARLIER-COMPACTED-EVIDENCE", fixed = TRUE)
+  expect_match(handback, "LATER-KEPT-EVIDENCE", fixed = TRUE)
+  expect_no_match(handback, "Prior run answer", fixed = TRUE)
+})
+
+test_that("request_wrap_up handles SessionEnd, idle owners with retained children, and repeated calls", {
+  # 1. Calling during SessionEnd returns FALSE.
+  server <- local_runtime_server(list(runtime_reply("Done.")))
+  agent <- Agent$new(runtime_chat(server))
+  asked_in_session_end <- NA
+  agent$add_hook(HookMatcher(
+    event = "SessionEnd",
+    callback = function(...) {
+      asked_in_session_end <<- agent$request_wrap_up("Too late")
+      NULL
+    }
+  ))
+  agent$run_sync("Hi")
+  expect_false(asked_in_session_end)
+
+  # 2. Idle owner with an active retained child forwards wrap-up to the child.
+  child_server <- local_runtime_server(list(
+    runtime_reply(tool = "work"),
+    runtime_reply("Child wrapped up.")
+  ))
+  owner <- Agent$new(
+    runtime_chat(local_runtime_server(list(runtime_reply("unused")))),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10)
+  )
+  asked_idle <- NA
+  child <- Agent$new(
+    runtime_chat(child_server),
+    tools = list(ellmer::tool(
+      function() {
+        asked_idle <<- owner$request_wrap_up("Owner idle wrap-up")
+        # Second call with a different reason keeps the first reason.
+        owner$request_wrap_up("Second reason ignored")
+        "worked"
+      },
+      name = "work",
+      description = "Work"
+    )),
+    permissions = permissions_full()
+  )
+  handle <- owner$retain_agent(child, UsageLimits(max_requests = 5))
+  child_result <- owner$continue_agent(
+    handle,
+    "Do work",
+    UsageLimits(max_requests = 5)
+  )
+  expect_true(asked_idle)
+  expect_identical(child_result$stop_reason, "wrap_up_requested")
+  expect_true(child_result$ending$wrapped_up)
+  req_text <- request_text(child_server$requests()[[2]])
+  expect_match(req_text, "Owner idle wrap-up", fixed = TRUE)
+  expect_no_match(req_text, "Second reason ignored", fixed = TRUE)
+})
+
+test_that("a queued delegation woken during wrap-up never enters running or fires SubagentStart", {
+  lead_server <- local_runtime_server(list(
+    runtime_tool_calls_reply(list(
+      list(id = "c1", name = "ask_worker", arguments = list(task = "First")),
+      list(id = "c2", name = "ask_worker", arguments = list(task = "Second"))
+    )),
+    runtime_reply("Lead answer.")
+  ))
+  worker_server <- local_runtime_server(list(
+    runtime_reply(tool = "step"),
+    runtime_reply("First wrapped up."),
+    runtime_reply("must not run")
+  ))
+  lead <- Agent$new(
+    runtime_chat(lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10)
+  )
+  starts <- character()
+  lead$add_hook(HookMatcher(
+    event = "SubagentStart",
+    callback = function(agent_name, task, context) {
+      starts <<- c(starts, task)
+      NULL
+    }
+  ))
+  worker <- Agent$new(
+    runtime_chat(worker_server),
+    tools = list(ellmer::tool(
+      function() {
+        lead$request_wrap_up("Wrap up.")
+        "ok"
+      },
+      name = "step",
+      description = "Step"
+    )),
+    permissions = permissions_full()
+  )
+  handle <- lead$retain_agent(worker, UsageLimits(max_requests = 5))
+  lead$register_tool(delegation_tool(
+    lead,
+    handle,
+    "ask_worker",
+    "Ask worker",
+    UsageLimits(max_requests = 5)
+  ))
+
+  result <- suppressWarnings(lead$run_sync("Run two queued tasks"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_identical(starts, "First")
+  subagents <- lead$list_subagents()
+  expect_identical(subagents$status, c("stopped", "not_started"))
 })

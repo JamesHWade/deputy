@@ -2620,18 +2620,21 @@ Agent <- R6::R6Class(
           for (unstarted in waiting) {
             set_wrap_up_pending(unstarted, wrap_up_request_status(reason, by))
           }
-          return(invisible(length(waiting) > 0L))
+          asked_children <- isTRUE(wrap_up_descendants(self, reason))
+          return(invisible(length(waiting) > 0L || asked_children))
         }
         state <- private$current_run_state
         if (
           is.null(state) ||
             isTRUE(private$should_stop) ||
-            isTRUE(state$wrap_up_done)
+            isTRUE(state$wrap_up_done) ||
+            isTRUE(state$ended) ||
+            isTRUE(state$finished)
         ) {
           return(invisible(FALSE))
         }
         set_wrap_up_pending(state, wrap_up_request_status(reason, by))
-        wrap_up_descendants(self, reason)
+        wrap_up_descendants(self, state$wrap_up_pending$host_reason)
         invisible(TRUE)
       },
 

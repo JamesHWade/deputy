@@ -60,9 +60,12 @@ wrap_up_grace <- function() {
   grace
 }
 
+unfinished_call_token <- new.env(parent = emptyenv())
+
 unfinished_call_result <- function(grace) {
   structure(
     list(
+      token = unfinished_call_token,
       result = ellmer::ContentToolResult(
         error = paste0(
           "Not finished: the run was wrapping up and stopped waiting for ",
@@ -75,6 +78,12 @@ unfinished_call_result <- function(grace) {
     ),
     class = "deputy_unfinished_call"
   )
+}
+
+is_unfinished_call <- function(x) {
+  inherits(x, "deputy_unfinished_call") &&
+    is.list(x) &&
+    identical(x$token, unfinished_call_token)
 }
 
 # Calls a run refused without running them: when it was wrapping up, at a
@@ -220,6 +229,10 @@ wrap_up_lead_first <- 0.1
 
 call_bound_after <- function(agent, state, delay, callback) {
   bound <- call_bound(state)
+  if (is.function(bound$cancel)) {
+    try(bound$cancel(), silent = TRUE)
+    bound$cancel <- NULL
+  }
   bound$cancel <- later::later(
     function() {
       bound$cancel <- NULL
@@ -259,7 +272,8 @@ call_bound_stop_subagents <- function(
   agent,
   state,
   grace,
-  cutoff = run_clock()
+  cutoff = run_clock(),
+  stop_all = FALSE
 ) {
   bound <- call_bound(state)
   bound$phase <- "stopping"
@@ -281,13 +295,17 @@ call_bound_stop_subagents <- function(
   }
   running <- foreground_subagents(agent)
   wait <- new.env(parent = emptyenv())
-  wait$answering <- running[vapply(
-    running,
-    function(id) {
-      isTRUE(subagent_answering(private$active_subagents[[id]], cutoff))
-    },
-    logical(1)
-  )]
+  wait$answering <- if (isTRUE(stop_all)) {
+    character()
+  } else {
+    running[vapply(
+      running,
+      function(id) {
+        isTRUE(subagent_answering(private$active_subagents[[id]], cutoff))
+      },
+      logical(1)
+    )]
+  }
   stop_subagents(setdiff(running, wait$answering))
   wait$deadline <- cutoff + grace
   poll <- function() {
@@ -332,6 +350,10 @@ subagent_answering <- function(child, before = Inf) {
 
 call_bound_give_up <- function(agent, state, grace) {
   bound <- call_bound(state)
+  if (is.function(bound$cancel)) {
+    try(bound$cancel(), silent = TRUE)
+    bound$cancel <- NULL
+  }
   bound$phase <- "done"
   private <- agent$.__enclos_env__$private
   if (length(bound$calls)) {
@@ -361,7 +383,12 @@ abandon_admitted_calls <- function(agent) {
     bound$cancel()
     bound$cancel <- NULL
   }
-  call_bound_stop_subagents(agent, state, wrap_up_grace())
+  grace <- wrap_up_grace()
+  if (!length(foreground_subagents(agent))) {
+    call_bound_give_up(agent, state, grace)
+    return(invisible(TRUE))
+  }
+  call_bound_stop_subagents(agent, state, grace, stop_all = TRUE)
   invisible(TRUE)
 }
 

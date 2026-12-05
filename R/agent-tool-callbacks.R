@@ -56,6 +56,33 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           refuse_not_run(usage_limit_message(pending))
         }
       }
+      reject_if_time_limit <- function() {
+        current_limits <- private$current_usage_limits %||% self$usage_limits
+        time_status <- time_limit_status(private, current_limits)
+        if (is.null(time_status)) {
+          return(invisible(NULL))
+        }
+        if (
+          identical(current_limits$on_exceed, "wrap_up") &&
+            !is.null(run_state) &&
+            is.null(private$.approval_dir)
+        ) {
+          time_status$on_exceed <- "wrap_up"
+          if (set_wrap_up_pending(run_state, time_status)) {
+            wrap_up_descendants(self, usage_limit_message(time_status))
+          }
+          refuse_not_run(usage_limit_message(time_status))
+        }
+        if (!is.null(private$.approval_dir) && !restored_approval) {
+          private$pause_for_approval(
+            request,
+            usage_limit_message(time_status),
+            kind = "budget"
+          )
+        }
+        private$mark_usage_limit(time_status)
+        refuse_not_run(usage_limit_message(time_status))
+      }
       reject_while_wrapping_up()
 
       usage <- private$current_run_usage()
@@ -67,13 +94,17 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         time = TRUE
       )
       if (
-        identical(limit_status$reason, "time_limit") &&
+        !is.null(limit_status) &&
+          limit_status$reason %in% c("time_limit", "tool_call_limit") &&
           identical(limits$on_exceed, "wrap_up") &&
           !is.null(run_state) &&
-          is.null(private$.approval_dir)
+          is.null(private$.approval_dir) &&
+          is.null(tree_usage_status(self))
       ) {
         limit_status$on_exceed <- "wrap_up"
-        set_wrap_up_pending(run_state, limit_status)
+        if (set_wrap_up_pending(run_state, limit_status)) {
+          wrap_up_descendants(self, usage_limit_message(limit_status))
+        }
         refuse_not_run(usage_limit_message(limit_status))
       }
       if (!is.null(limit_status)) {
@@ -307,6 +338,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             refuse_not_run("The run was stopped.")
           }
           reject_while_wrapping_up()
+          reject_if_time_limit()
           after_pre_tool(hook_result)
         })
       }
@@ -330,6 +362,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             refuse_not_run("The run was stopped.")
           }
           reject_while_wrapping_up()
+          reject_if_time_limit()
           if (S7::S7_inherits(request_result, PermissionResultAllow)) {
             perm_result <- request_result
           } else if (S7::S7_inherits(request_result, PermissionResultDeny)) {
@@ -511,10 +544,14 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
                 !is.null(run_state) &&
                   identical(private$current_usage_limits$on_exceed, "wrap_up")
               ) {
-                set_wrap_up_pending(
-                  run_state,
-                  tool_loop_wrap_up_status(message)
-                )
+                if (
+                  set_wrap_up_pending(
+                    run_state,
+                    tool_loop_wrap_up_status(message)
+                  )
+                ) {
+                  wrap_up_descendants(self, message)
+                }
               } else {
                 private$request_stream_stop("tool_loop")
               }

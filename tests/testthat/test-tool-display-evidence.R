@@ -946,4 +946,14 @@ test_that("deputy's mark on a call that never ran is kept as the display's flag"
   # The mark is known, so it is not reported as left out.
   expect_null(projection$omitted$extra)
   expect_identical(tool_display_validate(projection), projection)
+
+  # The Shiny subagent chat adapter lifts display$interrupted back to
+  # extra$deputy_interrupted so shinychat never sees an unknown display field.
+  replayed <- ellmer::ContentToolResult(
+    error = "Tool call rejected. Not run: the run is wrapping up.",
+    extra = tool_display_extra(projection)
+  )
+  safe <- subagent_chat_safe_content(replayed)
+  expect_null(safe@extra$display$interrupted)
+  expect_true(isTRUE(safe@extra$deputy_interrupted))
 })

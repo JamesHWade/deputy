@@ -661,6 +661,13 @@ governed_run_stream <- coro::async_generator(function(
         rlang::cnd_signal(restore_error)
       }
     }
+    # A pass stopped mid-round keeps the results that had already arrived, so
+    # both the wrap-up answer request and Stop hooks see them instead of
+    # ellmer replacing them with "Chat ended before the tool could be invoked".
+    tryCatch(
+      retain_settled_tool_results(agent, stream_state),
+      error = function(error) NULL
+    )
     # A run about to answer without tools lets its background tasks wrap up
     # first, so their answers reach its own.
     if (limit_wrap_up_due(agent, stream_state, structured, extraction)) {
