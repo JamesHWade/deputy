@@ -1776,8 +1776,11 @@ Agent <- R6::R6Class(
     #' The run stops as soon as ellmer allows, usually during the current model
     #' request or before the next tool call. An [McpConnection] call in progress
     #' is stopped by closing its connection, which loses the server's session
-    #' state. The result's `response` is whatever text had streamed by then. To
-    #' stop the work but still get an answer, use `$request_wrap_up()`.
+    #' state. The result's `response` is whatever text had streamed by then,
+    #' and its `gathered` what the run had gathered (see [AgentResult]). Tool
+    #' calls that had returned keep their results in the conversation, and
+    #' those that had not are answered as not finished. To stop the work but
+    #' still get an answer, use `$request_wrap_up()`.
     #'
     #' A stream that has been made but not yet read has not started, so it is
     #' stopped when it starts, without a model request. So is every other
@@ -1796,8 +1799,15 @@ Agent <- R6::R6Class(
     #'
     #' Where `$interrupt()` stops the run at once and leaves it without an
     #' answer, this ends the run with one. Tool calls that are running are
-    #' left to finish; calls the model asks for after this are not run, and
-    #' the model is told why. A call whose `PreToolUse` or `PermissionRequest`
+    #' left to finish, for up to a minute (set
+    #' `options(deputy.wrap_up_grace = )`, in seconds); a call that has not
+    #' finished by then is given to the model as not finished, marked
+    #' `extra$deputy_interrupted`, and its result is not used if it comes
+    #' later. Only tools that return a promise can be left behind like this; a
+    #' synchronous tool holds R until it returns. Calls the model asks for
+    #' after this are not run, and the model is told why; their results are
+    #' marked `extra$deputy_interrupted` too, so a host can show them as not
+    #' run rather than failed. A call whose `PreToolUse` or `PermissionRequest`
     #' hook is still waiting, for example for a person, is refused at once
     #' and the hook's later answer is ignored; the hook can learn of this
     #' through `context$on_wrap_up` (see [HookEvent]). Then, in place of its
@@ -1812,12 +1822,30 @@ Agent <- R6::R6Class(
     #'
     #' Subagents that are working for the run wrap up the same way, and the
     #' lead gets their partial answers, marked as wrapped up, before it gives
-    #' its own. Subagents that have not started are not started. Background
-    #' tasks (see [background_tools()]) that are running are asked to wrap up
-    #' too, and the run waits up to a minute for them; the lead's answer
-    #' request carries every task the model had not collected, with its
-    #' answer. Tasks still running after that minute, and tasks still
-    #' waiting for their turn, are stopped.
+    #' its own. A lead whose calls are waiting for subagents waits for them
+    #' twice as long, so they can finish their own calls and then answer;
+    #' subagents still gathering after that are stopped, and the lead answers
+    #' once they have stopped. A subagent whose own answer request has
+    #' started by then is given one more grace period to finish it, and is
+    #' stopped if it has not. A subagent stopped before it answered hands its
+    #' lead what it had gathered instead of an answer: its notes and its tool
+    #' results, unsummarised (the [AgentResult]'s `gathered`, which a
+    #' delegation outcome gives as its `answer`). Subagents that have not
+    #' started are not started. Background tasks (see [background_tools()]) that are running
+    #' are asked to wrap up too, and the run waits up to the same minute for
+    #' them; the lead's answer request carries every task the model had not
+    #' collected, with its answer. Tasks still running after that, and tasks
+    #' still waiting for their turn, are stopped.
+    #'
+    #' The answer request has no tools, so the model cannot read the tool
+    #' results a [ContextPolicy] keeps outside the conversation. For that
+    #' request, the run's results the model has not read in full are given in
+    #' full in their place, the latest first, up to four times the policy's
+    #' `max_tool_result_bytes` (at least 64 KiB) and within its `max_tokens`;
+    #' the model is told which ones were shortened. The conversation keeps
+    #' the references afterwards. The instruction to answer is a
+    #' [ContentRunInstruction], so a host can leave it out of the person's own
+    #' messages.
     #'
     #' The host's request wins over request, tool-call and time limits,
     #' whatever the run's `on_exceed`: the answer request is made even when it

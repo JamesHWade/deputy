@@ -124,9 +124,16 @@ retain_pending_tool_results <- function(agent, request_turns) {
   ) {
     return(invisible(NULL))
   }
-  chat <- agent$.__enclos_env__$private$.chat
+  private <- agent$.__enclos_env__$private
+  chat <- private$.chat
   current <- chat$get_turns()
   previous <- utils::head(request_turns, -1L)
+  # The calls the run refused are kept marked as not run.
+  pending@contents <- lapply(
+    pending@contents,
+    mark_not_run_result,
+    state = private$current_run_state
+  )
   # Compaction preserves the pending round. If a host deliberately replaced
   # that conversation while we awaited, do not append orphaned tool results.
   if (
@@ -182,6 +189,9 @@ begin_model_request <- function(agent) {
   if (is.null(state)) {
     return(invisible(NULL))
   }
+  # The round before this request has its results stored; only the next
+  # round's can be left behind (retain_settled_tool_results()).
+  state$settled_results <- NULL
   if (isTRUE(state$wrap_up_active)) {
     # The one request the limit leaves for an answer; it is not checked
     # against the limit that allowed it. Recheck the shared budget now that

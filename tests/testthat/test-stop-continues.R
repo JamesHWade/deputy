@@ -38,7 +38,9 @@ test_that("a Stop hook that returns HookResultStop sends the run on, in the same
   result <- agent$last_run()
 
   expect_length(scripted$asked(), 2L)
-  expect_identical(scripted$asked()[[2L]], "Fix the table.")
+  # The model is asked the hook's words, typed as Deputy's own instruction.
+  expect_identical(scripted$asked()[[2L]]@text, "Fix the table.")
+  expect_identical(scripted$asked()[[2L]]@kind, "stop_hook")
   types <- vapply(events, function(event) event$type, character(1L))
   expect_identical(sum(types == "start"), 1L)
   expect_identical(sum(types == "stop"), 1L)
@@ -230,7 +232,9 @@ test_that("run_sync() follows a Stop hook that sends the run on", {
 
   result <- agent$run_sync("Make a table.")
 
-  expect_identical(scripted$asked()[[2L]], "Fix the table.")
+  # The model is asked the hook's words, typed as Deputy's own instruction.
+  expect_identical(scripted$asked()[[2L]]@text, "Fix the table.")
+  expect_identical(scripted$asked()[[2L]]@kind, "stop_hook")
   expect_identical(result$response, "Second answer.")
   expect_identical(result$stop_reason, "complete")
   expect_identical(result$usage$requests, 2L)

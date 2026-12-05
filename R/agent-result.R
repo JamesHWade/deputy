@@ -195,6 +195,22 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #' keeps its [RunEndingLimit] ending and also has `cut_off = TRUE`. Check
 #' `cut_off` whenever you need a whole answer.
 #'
+#' `gathered` is set when the run ended without an answer: it was stopped,
+#' hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+#' the run had gathered, unsummarised, as one text for whoever asked for the
+#' work: a line saying it was stopped before it wrote its answer, what it
+#' wrote as it worked (and any wrap-up answer cut off part way), then the
+#' results of its tool calls that finished, the latest first, each labelled
+#' with its tool and arguments, and the calls that returned nothing. Results a
+#' [ContextPolicy] kept outside the conversation are given as their text, not
+#' as references. It is at most four times the policy's
+#' `max_tool_result_bytes` characters (at least 64 KiB), the latest results
+#' first. A lead's delegation outcome gives it as the `answer` (see
+#' [DelegationOutcome]); a host whose own tool runs a subagent with
+#' `$continue_agent_async()` should hand it to its model when `response` is
+#' not an answer. `NULL` when the run answered, is waiting for an approval, or
+#' gathered nothing.
+#'
 #' `usage` covers this run only, but `cost` covers the whole conversation,
 #' including earlier runs and turns that compaction removed from the model
 #' context.
@@ -217,6 +233,8 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #' @param finish_reason The provider's finish reason for the final response,
 #'   or `NULL`. With no `ending`, a `stop_reason` of `"complete"` and a cut-off
 #'   `finish_reason` give a [RunEndingCutOff] ending.
+#' @param gathered What a run that ended without an answer had gathered, as
+#'   one string, or `NULL`.
 #' @param ending How the run ended, as a [RunEnding] object, or `NULL` to
 #'   derive it from `stop_reason` and `finish_reason`. The five classes are [RunEndingAnswered()],
 #'   [RunEndingStopped()], [RunEndingLimit()], [RunEndingCutOff()] and
@@ -287,7 +305,11 @@ AgentResult <- S7::new_class(
       "finish_reason",
       S7::new_union(NULL, S7::class_character)
     ),
-    cut_off = readonly_property("cut_off", S7::class_logical)
+    cut_off = readonly_property("cut_off", S7::class_logical),
+    gathered = readonly_property(
+      "gathered",
+      S7::new_union(NULL, S7::class_character)
+    )
   ),
   constructor = function(
     response = NULL,
@@ -314,7 +336,8 @@ AgentResult <- S7::new_class(
     delegation_id = NULL,
     run_context = list(),
     ending = NULL,
-    finish_reason = NULL
+    finish_reason = NULL,
+    gathered = NULL
   ) {
     ids <- list(
       session_id = session_id,
@@ -338,6 +361,12 @@ AgentResult <- S7::new_class(
         (!is.character(response) || length(response) != 1L || is.na(response))
     ) {
       cli_abort("{.arg response} must be NULL or one non-missing string")
+    }
+    if (
+      !is.null(gathered) &&
+        (!is.character(gathered) || length(gathered) != 1L || is.na(gathered))
+    ) {
+      cli_abort("{.arg gathered} must be NULL or one non-missing string")
     }
     if (
       !is.null(duration) &&
@@ -387,7 +416,8 @@ AgentResult <- S7::new_class(
       run_context = run_context,
       ending = ending,
       finish_reason = finish_reason,
-      cut_off = is_cut_off_finish_reason(finish_reason)
+      cut_off = is_cut_off_finish_reason(finish_reason),
+      gathered = gathered
     )
     freeze_value(value)
   }
@@ -502,6 +532,9 @@ S7::method(print, AgentResult) <- function(x, ...) {
 
     if (!is.null(x@response)) {
       cli::cli_text("response: {truncate_string(x@response, 60)}")
+    }
+    if (!is.null(x@gathered)) {
+      cli::cli_text("gathered: {nchar(x@gathered)} characters")
     }
     if (!is.null(x@session_id)) {
       cli::cli_text("session_id: {x@session_id}")

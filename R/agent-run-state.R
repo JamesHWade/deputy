@@ -429,7 +429,15 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         NULL
       }
 
+      # A run stopped before it answered hands back what it gathered. It
+      # must not keep the run from ending.
+      gathered <- tryCatch(
+        run_handback(self, state, response),
+        error = function(error) NULL
+      )
+
       AgentResult(
+        gathered = gathered,
         ending = state$ending,
         finish_reason = state$finish_reason,
         response = response,
@@ -672,6 +680,11 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
 
       # A stream dropped during the answer request still gives the tools back.
       cleanup_error <- limit_wrap_up_end(self, state)
+      # A run stopped while its calls ran keeps the results that came.
+      tryCatch(
+        retain_settled_tool_results(self, state),
+        error = function(error) NULL
+      )
       tryCatch(
         {
           observed_last_turn <- tryCatch(

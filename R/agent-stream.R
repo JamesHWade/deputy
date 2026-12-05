@@ -650,7 +650,7 @@ governed_run_stream <- coro::async_generator(function(
         chunk
       )
 
-      coro::yield(chunk)
+      coro::yield(mark_not_run_result(private$current_run_state, chunk))
       if (!isTRUE(is_generator)) {
         break
       }
@@ -690,9 +690,10 @@ governed_run_stream <- coro::async_generator(function(
       extracted_output <- tryCatch(
         coro::await(governed_structured_request(
           agent,
-          list(
-            "Extract the requested structured result from the completed task and conversation."
-          ),
+          list(run_instruction(
+            "Extract the requested structured result from the completed task and conversation.",
+            "structured_extraction"
+          )),
           extraction
         )),
         error = function(error) {
@@ -745,7 +746,7 @@ governed_run_stream <- coro::async_generator(function(
       stream_state$structured_output <- NULL
       stream <- governed_stream_start_pass(
         private,
-        messages = list(stop_answer@message),
+        messages = list(run_instruction(stop_answer@message, "stop_hook")),
         tool_mode = tool_mode,
         stream_mode = stream_mode,
         structured = NULL,

@@ -9,6 +9,59 @@
   tool-call and time limits whatever `on_exceed` says; token and cost limits
   stay hard. `$interrupt()` still stops at once with no answer.
 
+* The answer request a limit or a wrap-up leaves (`on_exceed = "wrap_up"`)
+  answers each of the model's last calls once. When some of those calls had
+  results, they were sent twice: first as ellmer's "Chat ended before the
+  tool could be invoked", then with the real result or refusal. The model
+  could read calls that ran as never run, and the conversation kept the
+  duplicates for later runs.
+
+* `ContentRunInstruction()`, a subclass of `ellmer::ContentText` with a
+  `kind`, is what Deputy now sends for the user messages it writes itself:
+  the wrap-up instruction (`"wrap_up"`), the background tasks it carries
+  (`"background_tasks"`), a Stop hook's message (`"stop_hook"`) and
+  structured-output extraction and corrections. Providers send the same text
+  as before, and recorded and saved conversations keep the class, so a host
+  can tell these messages from a person's without matching their words.
+
+* A subagent's tool card for a call that never returned to it ("Not
+  completed: ...", "Not shown: ...") is now an error result with
+  `extra$deputy_interrupted = TRUE`, so a host can show it as interrupted
+  rather than failed; the "Not shown" cards used to be plain values that read
+  as successes. The mark is not a display field, which shinychat would warn
+  about. A host's own `extra$display$interrupted` flag now survives
+  subagent inspection (saved tool displays carrying it are version 3).
+  Calls a run refuses without running them (while it wraps up, at a time or
+  budget limit, or once it was stopped or had ended) get the same mark, as
+  they stream, in the turns the run keeps, and on their subagent cards, so
+  they no longer read as failed tools.
+
+* The answer request after `Agent$request_wrap_up()` or a limit with
+  `on_exceed = "wrap_up"` gives the model, in place, the full text of the
+  run's tool results a `ContextPolicy` kept outside the conversation and the
+  model had not read, including a subagent's answer cut short in its
+  outcome. It used to see only their previews, with no tool to read the
+  rest. The latest come first, up to four times `max_tool_result_bytes` (at
+  least 64 KiB) and within the policy's `max_tokens`, and the model is told
+  which were shortened. The conversation keeps the references afterwards.
+
+* A run that wraps up now waits at most a minute for the tool calls already
+  running, as it does for background tasks; `options(deputy.wrap_up_grace =
+  )` sets both, in seconds. A call still running after that is reported to
+  the model as not finished (marked `deputy_interrupted`), and its late result is
+  dropped. A lead waiting on subagents gives them twice as long, then stops
+  those still gathering and answers once they have stopped; a subagent whose
+  own answer request has started gets one more grace period to finish it.
+  Only asynchronous tools can be left behind. A subagent stopped before it
+  answered no longer hands its lead nothing: `AgentResult` gains `gathered`,
+  what the run had gathered (its notes, then its finished tool results, the
+  latest first, labelled with tool and arguments, offloaded results as text),
+  within the wrap-up results bound, and a delegation outcome gives it as its
+  `answer` with `runtime$handed_back = TRUE`. A run stopped while its calls
+  ran now keeps the results that had come, answering the rest as not
+  finished, so a subagent's finished calls show as finished on its cards and
+  are not sent again as never run.
+
 * `UsageLimits()` gains `max_seconds`, a time limit for one run, checked
   before each model request and tool call and ending the run with
   `"time_limit"`. With `on_exceed = "wrap_up"` running tools finish and the

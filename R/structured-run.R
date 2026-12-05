@@ -137,11 +137,14 @@ governed_structured_request_async <- coro::async(function(
         parent = condition
       )
     }
-    messages <- list(paste(
-      "Correct the structured result using the existing conversation.",
-      "Do not repeat the completed task. Validation feedback:",
-      feedback,
-      sep = "\n"
+    messages <- list(run_instruction(
+      paste(
+        "Correct the structured result using the existing conversation.",
+        "Do not repeat the completed task. Validation feedback:",
+        feedback,
+        sep = "\n"
+      ),
+      "structured_correction"
     ))
   }
 })

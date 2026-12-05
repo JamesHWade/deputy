@@ -21,6 +21,34 @@ request_text <- function(request) {
   as.character(jsonlite::toJSON(request$body$messages, auto_unbox = TRUE))
 }
 
+# A provider takes one result for each call the model made, and no result
+# without its call. The fixtures reuse call ids across responses, so each
+# assistant message's calls are matched with the results that follow it.
+expect_one_result_per_call <- function(request) {
+  rounds <- list()
+  for (message in request$body$messages) {
+    if (identical(message$role, "assistant")) {
+      calls <- vapply(
+        message$tool_calls %||% list(),
+        function(call) call$id,
+        ""
+      )
+      rounds[[length(rounds) + 1L]] <- list(
+        calls = calls,
+        results = character()
+      )
+    } else if (identical(message$role, "tool")) {
+      expect_true(length(rounds) > 0L)
+      last <- length(rounds)
+      rounds[[last]]$results <- c(rounds[[last]]$results, message$tool_call_id)
+    }
+  }
+  for (round in rounds) {
+    expect_identical(anyDuplicated(round$results), 0L)
+    expect_setequal(round$results, round$calls)
+  }
+}
+
 test_that("a request limit reached mid-run gets one answer request without tools", {
   server <- local_runtime_server(list(
     runtime_reply(tool = "export_findings"),
@@ -51,6 +79,7 @@ test_that("a request limit reached mid-run gets one answer request without tools
   expect_match(request_text(requests[[3]]), "could not check", fixed = TRUE)
   # The rejected call's result still travels with the answer request.
   expect_match(request_text(requests[[3]]), "tool_call_id", fixed = TRUE)
+  expect_one_result_per_call(requests[[3]])
   # The agent has its tools back for the next run.
   expect_true("export_findings" %in% names(agent$get_tools()))
   expect_false(agent$.__enclos_env__$private$run_active)
@@ -95,6 +124,7 @@ test_that("a tool-call limit gets the same answer request", {
   )
   expect_length(limit_events, 1L)
   expect_identical(limit_events[[1]]$reason, "tool_call_limit")
+  expect_one_result_per_call(server$requests()[[3]])
 })
 
 test_that("a token or cost ceiling that is reached aborts without an answer request", {
@@ -495,6 +525,11 @@ test_that("a wrap-up asked for during a tool call lets it finish and answers wit
     fixed = TRUE
   )
   expect_match(text, "Answer now with what you have", fixed = TRUE)
+  # The call that ran answers with its result and the refused call with why
+  # it did not run, once each: not also with ellmer's note for a call it
+  # never ran.
+  expect_one_result_per_call(requests[[2]])
+  expect_no_match(text, "Chat ended before the tool could be invoked")
   limit_events <- wrap_up_events(result, "limit_wrap_up")
   expect_length(limit_events, 1L)
   expect_identical(limit_events[[1]]$reason, "wrap_up_requested")
@@ -532,6 +567,41 @@ test_that("a wrap-up asked for between responses rejects the next response's cal
   text <- request_text(requests[[2]])
   expect_match(text, "tool_call_id", fixed = TRUE)
   expect_match(text, "Please stop here.", fixed = TRUE)
+  expect_one_result_per_call(requests[[2]])
+  expect_no_match(text, "Chat ended before the tool could be invoked")
+})
+
+test_that("the conversation a wrap-up leaves answers each call once in the next run", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("Nothing was exported."),
+    runtime_reply("Here is the follow-up.")
+  ))
+  counter <- new.env()
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 5), counter)
+  asked <- FALSE
+  agent$add_hook(HookMatcher(
+    event = "PostModelRequest",
+    callback = function(context, ...) {
+      if (!asked) {
+        asked <<- TRUE
+        agent$request_wrap_up("Please stop here.")
+      }
+      NULL
+    }
+  ))
+  expect_warning(
+    agent$run_sync("Export the findings"),
+    "Failed to evaluate"
+  )
+
+  result <- agent$run_sync("Now summarize what happened")
+
+  expect_identical(result$stop_reason, "complete")
+  requests <- server$requests()
+  expect_length(requests, 3L)
+  expect_one_result_per_call(requests[[3]])
+  expect_match(request_text(requests[[3]]), "Please stop here.", fixed = TRUE)
 })
 
 test_that("asking for a wrap-up with no run active does nothing", {
@@ -748,6 +818,15 @@ test_that("a retained specialist wraps up with its lead and its answer reaches t
   lead_text <- request_text(lead_requests[[2]])
   expect_match(lead_text, "one source found", fixed = TRUE)
   expect_match(lead_text, "wrap_up_requested", fixed = TRUE)
+  # Each answer request has one result per call: the specialist's search and
+  # the lead's delegation are not also reported as never run.
+  expect_one_result_per_call(specialist_requests[[2]])
+  expect_one_result_per_call(lead_requests[[2]])
+  expect_no_match(
+    request_text(specialist_requests[[2]]),
+    "Chat ended before the tool could be invoked"
+  )
+  expect_no_match(lead_text, "Chat ended before the tool could be invoked")
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   expect_match(result$response, "partial findings", fixed = TRUE)
@@ -1476,4 +1555,1263 @@ test_that("token ceilings stay hard when the host asks for a wrap-up", {
     expect_false(result$ending$wrapped_up)
     expect_length(server$requests(), 1L)
   }
+})
+
+# Results kept outside the context ------------------------------------------
+
+long_answer <- function(tag, chars = 6000L) {
+  line <- paste0(tag, " finding; ")
+  body <- strrep(line, ceiling(chars / nchar(line)))
+  paste0(substr(body, 1L, chars - nchar(tag) - 6L), " END-", tag)
+}
+
+test_that("a lead's answer request reads its specialist's whole offloaded answer", {
+  answer <- long_answer("SPECIALIST", 9000L)
+  lead_server <- local_runtime_server(list(
+    runtime_reply(
+      tool = "ask_specialist",
+      arguments = list(task = "Find the evidence")
+    ),
+    runtime_reply("Lead answer from the specialist's findings."),
+    runtime_reply("Follow-up answer.")
+  ))
+  specialist_server <- local_runtime_server(list(
+    runtime_reply(tool = "search_evidence"),
+    runtime_reply(answer)
+  ))
+  owner <- Agent$new(
+    runtime_chat(lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 1024,
+      offload_dir = withr::local_tempdir()
+    )
+  )
+  child <- Agent$new(
+    runtime_chat(specialist_server),
+    tools = list(ellmer::tool(
+      function() {
+        owner$request_wrap_up("The time limit for this answer was reached.")
+        "source-1"
+      },
+      name = "search_evidence",
+      description = "Search for evidence"
+    )),
+    permissions = permissions_full()
+  )
+  handle <- owner$retain_agent(child, UsageLimits(max_requests = 5))
+  owner$register_tool(delegation_tool(
+    owner,
+    handle,
+    "ask_specialist",
+    "Ask the specialist",
+    UsageLimits(max_requests = 5)
+  ))
+
+  result <- owner$run_sync("Answer the question")
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  lead_requests <- lead_server$requests()
+  expect_length(lead_requests, 2L)
+  expect_null(lead_requests[[2]]$body$tools)
+  wrap_up_text <- request_text(lead_requests[[2]])
+  # The whole answer, not only the preview of its first 4000 characters.
+  # The delegation's outcome gives the first 8 KiB of the answer and a
+  # reference to the rest; the answer request has the rest in place.
+  expect_match(wrap_up_text, "END-SPECIALIST", fixed = TRUE)
+  expect_match(wrap_up_text, '\\"answer_truncated\\":false', fixed = TRUE)
+  expect_one_result_per_call(lead_requests[[2]])
+  expect_match(wrap_up_text, "Answer now with what you have", fixed = TRUE)
+
+  # The conversation keeps the outcome as it was.
+  results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(owner$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(results, 1L)
+  expect_match(results[[1]]@value, '"answer_truncated":true', fixed = TRUE)
+  expect_no_match(results[[1]]@value, "END-SPECIALIST", fixed = TRUE)
+
+  # The next turn has its tools back and a well-formed request.
+  owner$run_sync("And what about the second company?")
+  lead_requests <- lead_server$requests()
+  expect_length(lead_requests, 3L)
+  expect_false(is.null(lead_requests[[3]]$body$tools))
+  follow_up_text <- request_text(lead_requests[[3]])
+  expect_one_result_per_call(lead_requests[[3]])
+  expect_no_match(follow_up_text, "END-SPECIALIST", fixed = TRUE)
+  expect_match(follow_up_text, "Answer now with what you have", fixed = TRUE)
+})
+
+test_that("offloaded results given in full stay within a bound, the latest first", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "fetch_page", calls = 3L),
+    runtime_reply("Answer from the pages.")
+  ))
+  pages <- c(
+    long_answer("PAGEA"),
+    long_answer("PAGEB"),
+    long_answer("PAGEC")
+  )
+  fetched <- 0L
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() {
+        fetched <<- fetched + 1L
+        if (fetched == 3L) {
+          agent$request_wrap_up("Please stop here.")
+        }
+        pages[[fetched]]
+      },
+      name = "fetch_page",
+      description = "Fetch a page"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    context_policy = ContextPolicy(
+      max_tool_result_bytes = 1024,
+      offload_dir = withr::local_tempdir()
+    )
+  )
+  # Room for one page in full and most of another.
+  local_mocked_bindings(wrap_up_results_budget = function(policy) 11000)
+
+  result <- agent$run_sync("Read the three pages")
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  requests <- server$requests()
+  expect_length(requests, 2L)
+  expect_one_result_per_call(requests[[2]])
+  messages <- requests[[2]]$body$messages
+  tool_text <- function(id) {
+    for (message in messages) {
+      if (identical(message$tool_call_id, id)) {
+        return(paste(unlist(message$content), collapse = ""))
+      }
+    }
+    NULL
+  }
+  # The latest call in full; the one before shortened to the room left; the
+  # first left as its preview and reference.
+  expect_match(tool_text("call_fixture_3"), "END-PAGEC", fixed = TRUE)
+  second <- tool_text("call_fixture_2")
+  expect_no_match(second, "END-PAGEB", fixed = TRUE)
+  expect_match(second, "Shortened for this answer", fixed = TRUE)
+  expect_lte(nchar(second), 5000L + 200L)
+  expect_match(
+    tool_text("call_fixture_1"),
+    "Tool result offloaded by Deputy",
+    fixed = TRUE
+  )
+  added <- nchar(tool_text("call_fixture_3")) + nchar(second)
+  expect_lte(added, 11000L + 200L)
+  # The request says which results were not given in full, ahead of the
+  # unchanged instruction.
+  text <- request_text(requests[[2]])
+  expect_match(text, "call_fixture_2", fixed = TRUE)
+  expect_match(text, "call_fixture_1", fixed = TRUE)
+  expect_match(
+    text,
+    paste(
+      "Please stop here. No more tools are available.",
+      "Answer now with what you have gathered so far,",
+      "and say what you could not check or finish."
+    ),
+    fixed = TRUE
+  )
+  shortened <- Filter(
+    function(x) is_run_instruction(x, "shortened_results"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(shortened, 1L)
+  # Every result is offloaded again in the conversation.
+  results <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(results, 3L)
+  expect_true(all(vapply(
+    results,
+    function(x) !is.null(tool_result_reference(x)),
+    logical(1)
+  )))
+})
+
+test_that("a result the model read in full is not given again", {
+  reference <- paste0(
+    "deputy://tool-result/result_",
+    strrep("a", 64L),
+    "?text_sha256=",
+    strrep("b", 64L)
+  )
+  read_request <- function(id) {
+    ellmer::ContentToolRequest(
+      id = id,
+      name = "deputy_read_tool_result",
+      arguments = list(reference = reference)
+    )
+  }
+  chunk <- function(id, offset, next_offset, total) {
+    ellmer::ContentToolResult(
+      value = paste(
+        paste0("reference: ", reference),
+        paste0("offset: ", offset),
+        paste0("next_offset: ", next_offset),
+        paste0("total_chars: ", total),
+        paste0("complete: ", next_offset >= total),
+        "content:",
+        "...",
+        sep = "\n"
+      ),
+      request = read_request(id)
+    )
+  }
+  turns_reading <- function(...) {
+    chunks <- list(...)
+    list(
+      ellmer::AssistantTurn(lapply(chunks, function(x) x@request)),
+      ellmer::UserTurn(chunks)
+    )
+  }
+  id <- paste0("result_", strrep("a", 64L))
+  expect_true(
+    id %in%
+      wrap_up_results_read(turns_reading(
+        chunk("r1", 0, 8192, 10000),
+        chunk("r2", 8192, 10000, 10000)
+      ))
+  )
+  # A gap, or a read that stops short, leaves it unread.
+  expect_false(
+    id %in%
+      wrap_up_results_read(turns_reading(
+        chunk("r1", 0, 4000, 10000),
+        chunk("r2", 8192, 10000, 10000)
+      ))
+  )
+  expect_false(
+    id %in%
+      wrap_up_results_read(turns_reading(
+        chunk("r1", 0, 8192, 10000)
+      ))
+  )
+})
+
+# The wait for calls already running --------------------------------------
+
+# A tool whose call asks its run (or `asker`) to wrap up and then takes
+# `seconds` to return `value`, by a timer: an asynchronous tool R can go on
+# from.
+slow_tool <- function(name, value, seconds, asker, calls) {
+  ellmer::tool(
+    function() {
+      calls$n <- (calls$n %||% 0L) + 1L
+      if (calls$n == 1L) {
+        later::later(
+          function() asker()$request_wrap_up("Please stop here."),
+          0.01
+        )
+      }
+      promises::promise(function(resolve, reject) {
+        later::later(function() resolve(value), seconds)
+      })
+    },
+    name = name,
+    description = "Search slowly"
+  )
+}
+
+test_that("a call still running after the grace period is reported unfinished", {
+  withr::local_options(deputy.wrap_up_grace = 0.05)
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "slow_search"),
+    runtime_reply("Answer without the search."),
+    runtime_reply("Follow-up answer.")
+  ))
+  calls <- new.env()
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(slow_tool(
+      "slow_search",
+      "LATE-RESULT",
+      0.5,
+      function() agent,
+      calls
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5)
+  )
+
+  started <- proc.time()[["elapsed"]]
+  result <- suppressWarnings(agent$run_sync("Search"))
+  waited <- proc.time()[["elapsed"]] - started
+
+  # The run did not wait for the call to return.
+  expect_lt(waited, 0.5)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  requests <- server$requests()
+  expect_length(requests, 2L)
+  expect_null(requests[[2]]$body$tools)
+  text <- request_text(requests[[2]])
+  expect_match(text, "Not finished", fixed = TRUE)
+  expect_no_match(text, "LATE-RESULT", fixed = TRUE)
+  expect_one_result_per_call(requests[[2]])
+  call_result <- Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )[[1]]
+  expect_true(call_result@extra$deputy_interrupted)
+  expect_null(call_result@extra$display$interrupted)
+  turns <- agent$get_turns()
+  events <- length(agent$last_run()$events)
+
+  # The result that comes later changes nothing.
+  later::run_now(0.7)
+  expect_identical(agent$get_turns(), turns)
+  expect_identical(length(agent$last_run()$events), events)
+
+  agent$run_sync("And now?")
+  requests <- server$requests()
+  expect_length(requests, 3L)
+  expect_one_result_per_call(requests[[3]])
+  expect_no_match(request_text(requests[[3]]), "LATE-RESULT", fixed = TRUE)
+})
+
+wrap_up_specialist_fixture <- function(
+  lead_replies,
+  specialist_replies,
+  seconds = 0.5
+) {
+  lead_server <- local_runtime_server(
+    lead_replies,
+    .local_envir = parent.frame()
+  )
+  specialist_server <- local_runtime_server(
+    specialist_replies,
+    .local_envir = parent.frame()
+  )
+  fixture <- new.env()
+  fixture$lead_server <- lead_server
+  fixture$specialist_server <- specialist_server
+  fixture$calls <- new.env()
+  fixture$owner <- Agent$new(
+    runtime_chat(lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 6)
+  )
+  fixture$child <- Agent$new(
+    runtime_chat(specialist_server),
+    tools = list(slow_tool(
+      "search_evidence",
+      "LATE-SOURCE",
+      seconds,
+      function() fixture$owner,
+      fixture$calls
+    )),
+    permissions = permissions_full()
+  )
+  handle <- fixture$owner$retain_agent(
+    fixture$child,
+    UsageLimits(max_requests = 6)
+  )
+  fixture$owner$register_tool(delegation_tool(
+    fixture$owner,
+    handle,
+    "ask_specialist",
+    "Ask the specialist",
+    UsageLimits(max_requests = 6)
+  ))
+  fixture
+}
+
+test_that("a specialist stops waiting for its own call and its answer reaches the lead", {
+  # The lead waits as long again for its specialist's answer request.
+  withr::local_options(deputy.wrap_up_grace = 0.25)
+  fixture <- wrap_up_specialist_fixture(
+    list(
+      runtime_reply(
+        tool = "ask_specialist",
+        arguments = list(task = "Find the evidence")
+      ),
+      runtime_reply("Lead answer from the specialist.")
+    ),
+    list(
+      runtime_reply(tool = "search_evidence"),
+      runtime_reply("Specialist answer: the search did not finish.")
+    ),
+    seconds = 0.9
+  )
+
+  started <- proc.time()[["elapsed"]]
+  result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
+  waited <- proc.time()[["elapsed"]] - started
+
+  expect_lt(waited, 0.9)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  specialist_requests <- fixture$specialist_server$requests()
+  expect_length(specialist_requests, 2L)
+  expect_match(
+    request_text(specialist_requests[[2]]),
+    "Not finished",
+    fixed = TRUE
+  )
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 2L)
+  expect_match(
+    request_text(lead_requests[[2]]),
+    "the search did not finish",
+    fixed = TRUE
+  )
+  expect_one_result_per_call(lead_requests[[2]])
+})
+
+test_that("a specialist that does not answer in time is stopped before its lead answers", {
+  withr::local_options(deputy.wrap_up_grace = 0.05)
+  # The specialist is never asked to wrap up, so only its lead's wait ends
+  # its work.
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  fixture <- wrap_up_specialist_fixture(
+    list(
+      runtime_reply(
+        tool = "ask_specialist",
+        arguments = list(task = "Find the evidence")
+      ),
+      runtime_reply("Lead answer without the specialist."),
+      runtime_reply(
+        tool = "ask_specialist",
+        arguments = list(task = "Try again")
+      ),
+      runtime_reply("Lead follow-up.")
+    ),
+    list(
+      runtime_reply(tool = "search_evidence"),
+      runtime_reply("Specialist second answer.")
+    )
+  )
+
+  started <- proc.time()[["elapsed"]]
+  result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
+  waited <- proc.time()[["elapsed"]] - started
+
+  expect_lt(waited, 0.5)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  # The specialist ended before its lead did: nothing of it runs on.
+  expect_false(fixture$child$.__enclos_env__$private$run_active)
+  expect_length(fixture$owner$.__enclos_env__$private$active_subagents, 0L)
+  status <- fixture$owner$list_subagents()$status
+  expect_identical(status, "stopped")
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 2L)
+  expect_one_result_per_call(lead_requests[[2]])
+  expect_no_match(request_text(lead_requests[[2]]), "LATE-SOURCE", fixed = TRUE)
+  turns <- fixture$owner$get_turns()
+
+  later::run_now(0.7)
+  expect_identical(fixture$owner$get_turns(), turns)
+
+  # The next turn can use the specialist again.
+  fixture$owner$run_sync("Try again")
+  specialist_requests <- fixture$specialist_server$requests()
+  expect_length(specialist_requests, 2L)
+  expect_one_result_per_call(specialist_requests[[2]])
+  expect_no_match(
+    request_text(specialist_requests[[2]]),
+    "LATE-SOURCE",
+    fixed = TRUE
+  )
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 4L)
+  expect_one_result_per_call(lead_requests[[4]])
+  expect_match(
+    request_text(lead_requests[[4]]),
+    "Specialist second answer.",
+    fixed = TRUE
+  )
+})
+
+test_that("the grace period is one option for calls and background tasks", {
+  withr::local_options(deputy.wrap_up_grace = 7)
+  expect_identical(wrap_up_grace(), 7)
+  expect_identical(background_wrap_up_grace(), 7)
+  withr::local_options(deputy.wrap_up_grace = -1)
+  expect_warning(grace <- wrap_up_grace(), "deputy.wrap_up_grace")
+  expect_identical(grace, 60)
+})
+
+# The results of `contents` (a list of contents or turns) that are tool results.
+tool_results_in <- function(contents) {
+  contents <- unlist(
+    lapply(contents, function(x) {
+      if (inherits(x, "ellmer::Turn")) x@contents else list(x)
+    }),
+    recursive = FALSE
+  )
+  Filter(function(x) inherits(x, "ellmer::ContentToolResult"), contents)
+}
+
+test_that("a call refused because the run is wrapping up is marked as not run", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("Nothing was exported.")
+  ))
+  counter <- new.env()
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 5), counter)
+  agent$add_hook(HookMatcher(
+    event = "PostModelRequest",
+    callback = function(context, ...) {
+      agent$request_wrap_up("Please stop here.")
+      NULL
+    }
+  ))
+
+  seen <- suppressWarnings(activity_collect(agent, "Export the findings"))
+
+  expect_identical(counter$effects, 0L)
+  # As it streams, and in the turn the run keeps it in: a refusal, not a
+  # failure, so a host can show it as not run without reading the words.
+  for (results in list(
+    tool_results_in(seen),
+    tool_results_in(agent$get_turns())
+  )) {
+    expect_length(results, 1L)
+    expect_match(results[[1L]]@error, "Not run: the run is wrapping up.")
+    expect_true(isTRUE(results[[1L]]@extra$deputy_interrupted))
+    expect_null(results[[1L]]@extra$display)
+  }
+})
+
+test_that("a call refused at a time limit that wraps up is marked as not run", {
+  clock <- local_fake_clock()
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings", calls = 2L),
+    runtime_reply("One export done before the time limit.")
+  ))
+  made <- time_agent(
+    server,
+    UsageLimits(max_requests = 5, max_seconds = 60, on_exceed = "wrap_up"),
+    clock
+  )
+
+  stream <- made$agent$stream_async(
+    "Export the findings twice",
+    tool_mode = "sequential",
+    stream = "content"
+  )
+  seen <- suppressWarnings(collect_async_stream(stream))
+
+  # The first call ran; the second was refused at the limit.
+  expect_identical(made$counter$effects, 1L)
+  for (results in list(
+    tool_results_in(seen),
+    tool_results_in(made$agent$get_turns())
+  )) {
+    expect_length(results, 2L)
+    expect_identical(results[[1L]]@value, "export-0042")
+    expect_null(results[[1L]]@extra$deputy_interrupted)
+    expect_match(results[[2L]]@error, "time limit", fixed = TRUE)
+    expect_true(isTRUE(results[[2L]]@extra$deputy_interrupted))
+  }
+})
+
+test_that("a call that ran and failed is not marked as not run", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings"),
+    runtime_reply("The export failed.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() stop("The export service is down."),
+      name = "export_findings",
+      description = "Export the findings"
+    )),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5, on_exceed = "wrap_up")
+  )
+
+  seen <- suppressWarnings(activity_collect(agent, "Export the findings"))
+
+  for (results in list(
+    tool_results_in(seen),
+    tool_results_in(agent$get_turns())
+  )) {
+    expect_length(results, 1L)
+    error <- results[[1L]]@error
+    if (inherits(error, "condition")) {
+      error <- conditionMessage(error)
+    }
+    expect_match(error, "export service is down")
+    expect_null(results[[1L]]@extra$deputy_interrupted)
+  }
+})
+
+test_that("only the refused call's own result is marked, by its id and words", {
+  state <- new.env()
+  request <- ellmer::ContentToolRequest(id = "call_1", name = "search")
+  expect_error(
+    refuse_not_run_call(state, request, "The run was stopped."),
+    class = "ellmer_tool_reject"
+  )
+  refused <- ellmer::ContentToolResult(
+    error = "Tool call rejected. The run was stopped.",
+    request = request
+  )
+  expect_true(mark_not_run_result(state, refused)@extra$deputy_interrupted)
+  # Another call, or the same call's own failure, is left as it is.
+  other <- ellmer::ContentToolResult(
+    error = "Tool call rejected. The run was stopped.",
+    request = ellmer::ContentToolRequest(id = "call_2", name = "search")
+  )
+  failed <- ellmer::ContentToolResult(error = "HTTP 500", request = request)
+  ran <- ellmer::ContentToolResult(value = "hit", request = request)
+  for (x in list(other, failed, ran)) {
+    expect_identical(mark_not_run_result(state, x), x)
+  }
+  expect_identical(mark_not_run_result(NULL, refused), refused)
+})
+
+test_that("a specialist's call refused as its lead wraps up shows on its card as not run", {
+  root_server <- local_runtime_server(list(
+    runtime_reply(tool = "ask_sales", arguments = list(task = "Sales?")),
+    runtime_reply("Lead answer.")
+  ))
+  root <- Agent$new(
+    runtime_chat(root_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 5),
+    delegation_disclosure = activity_disclosure()
+  )
+  counter <- new.env(parent = emptyenv())
+  counter$calls <- 0L
+  sales <- activity_specialist(
+    "sales",
+    "60",
+    responses = list(
+      runtime_reply(tool = "call_measure"),
+      runtime_reply("Sales answer without the measure.")
+    ),
+    counter = counter
+  )
+  sales$agent$add_hook(HookMatcher(
+    event = "PostModelRequest",
+    callback = function(context, ...) {
+      root$request_wrap_up("Time is up.")
+      NULL
+    }
+  ))
+  activity_retain(root, sales$agent, "ask_sales")
+  activity_enable(root, function() "viewer", 0.05)
+
+  seen <- suppressWarnings(activity_collect(root, "Report."))
+
+  expect_identical(counter$calls, 0L)
+  cards <- tool_results_in(activity_items(seen))
+  expect_length(cards, 1L)
+  expect_match(cards[[1L]]@error, "Not run: the run is wrapping up.")
+  expect_true(isTRUE(cards[[1L]]@extra$deputy_interrupted))
+  expect_identical(cards[[1L]]@extra$display$label, "sales")
+  # The card is kept in the lead's turns as it was shown.
+  kept <- tool_results_in(activity_items(unlist(
+    lapply(root$get_turns(), function(turn) turn@contents),
+    recursive = FALSE
+  )))
+  expect_true(isTRUE(kept[[1L]]@extra$deputy_interrupted))
+})
+
+# What a subagent stopped before it answered hands back ---------------------
+
+# A streamed reply in which the model writes a note and asks for a tool, as a
+# subagent does between its searches.
+note_and_call_reply <- function(note, tool, arguments = list()) {
+  usage <- list(prompt_tokens = 10, completion_tokens = 5, total_tokens = 15)
+  call <- list(
+    index = 0L,
+    id = "call_fixture",
+    type = "function",
+    `function` = list(
+      name = tool,
+      arguments = as.character(jsonlite::toJSON(arguments, auto_unbox = TRUE))
+    )
+  )
+  chunks <- list(
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(
+        index = 0L,
+        delta = list(role = "assistant", content = note)
+      ))
+    ),
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(index = 0L, delta = list(tool_calls = list(call))))
+    ),
+    list(
+      id = "fixture",
+      model = "gpt-4o-mini",
+      choices = list(list(
+        index = 0L,
+        delta = list(),
+        finish_reason = "tool_calls"
+      )),
+      usage = usage
+    )
+  )
+  body <- paste0(
+    paste0(
+      "data: ",
+      vapply(
+        chunks,
+        function(x) {
+          as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"))
+        },
+        character(1)
+      ),
+      "\n\n",
+      collapse = ""
+    ),
+    "data: [DONE]\n\n"
+  )
+  list(
+    status = 200L,
+    headers = list("Content-Type" = "text/event-stream"),
+    body = body
+  )
+}
+
+page_tool <- function(pages) {
+  calls <- new.env()
+  calls$n <- 0L
+  ellmer::tool(
+    function(url) {
+      calls$n <- calls$n + 1L
+      pages[[min(calls$n, length(pages))]]
+    },
+    name = "fetch_page",
+    description = "Fetch a page",
+    arguments = list(url = ellmer::type_string("The page"))
+  )
+}
+
+# A lead with a retained analyst. The analyst fetches pages, then makes a
+# search that takes `seconds` and asks the lead to wrap up as it starts.
+# With `via = "host"` the lead reaches it the way a host's own tool does
+# (dowassistant's `agent_<name>` tools): `$continue_agent_async()` and the
+# result's `response`, or "produced no final answer" when there is none.
+handback_fixture <- function(
+  lead_replies,
+  analyst_replies,
+  pages,
+  seconds = 2,
+  via = c("delegation_tool", "host"),
+  lead_policy = NULL,
+  analyst_policy = NULL,
+  disclosure = DelegationDisclosure(),
+  .local_envir = parent.frame()
+) {
+  via <- match.arg(via)
+  fixture <- new.env()
+  fixture$lead_server <- local_runtime_server(
+    lead_replies,
+    .local_envir = .local_envir
+  )
+  fixture$analyst_server <- local_turn_server(
+    analyst_replies,
+    .local_envir = .local_envir
+  )
+  fixture$owner <- Agent$new(
+    runtime_chat(fixture$lead_server),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 20),
+    context_policy = lead_policy,
+    delegation_disclosure = disclosure
+  )
+  fixture$analyst <- Agent$new(
+    runtime_chat(fixture$analyst_server),
+    tools = list(
+      page_tool(pages),
+      slow_tool(
+        "slow_search",
+        "LATE-SOURCE",
+        seconds,
+        function() {
+          fixture$owner
+        },
+        new.env()
+      )
+    ),
+    permissions = permissions_full(),
+    agent_name = "company_analyst",
+    context_policy = analyst_policy
+  )
+  handle <- fixture$owner$retain_agent(
+    fixture$analyst,
+    UsageLimits(max_requests = 12)
+  )
+  if (identical(via, "delegation_tool")) {
+    fixture$owner$register_tool(delegation_tool(
+      fixture$owner,
+      handle,
+      "ask_analyst",
+      "Ask the analyst",
+      UsageLimits(max_requests = 12)
+    ))
+  } else {
+    owner <- fixture$owner
+    fixture$owner$register_tool(ellmer::tool(
+      coro::async(function(task) {
+        result <- coro::await(owner$continue_agent_async(
+          handle,
+          task,
+          UsageLimits(max_requests = 12),
+          queue = TRUE
+        ))
+        text <- paste(as.character(result$response %||% ""), collapse = "\n")
+        if (!nzchar(trimws(text))) {
+          text <- "The subagent produced no final answer."
+        }
+        text
+      }),
+      name = "ask_analyst",
+      description = "Ask the analyst",
+      arguments = list(task = ellmer::type_string("The task"))
+    ))
+  }
+  fixture
+}
+
+handback_lead_replies <- function() {
+  list(
+    runtime_reply(
+      tool = "ask_analyst",
+      arguments = list(task = "Compare BASF and Covestro")
+    ),
+    runtime_reply("Lead answer from what the analyst gathered."),
+    runtime_reply("Follow-up answer.")
+  )
+}
+
+handback_outcome <- function(lead) {
+  results <- tool_results_in(lead$get_turns(activity = FALSE))
+  jsonlite::fromJSON(results[[1L]]@value, simplifyVector = FALSE)
+}
+
+test_that("a subagent stopped while it gathers hands its lead what it gathered", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  # The analyst never hears of the wrap-up, so only its lead's wait ends its
+  # work, while its search is still running.
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      note_and_call_reply(
+        "BASF looks most relevant; checking Covestro next.",
+        "fetch_page",
+        list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      runtime_reply("never asked for")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA).")
+  )
+
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  analyst <- fixture$analyst$last_run()
+  expect_identical(analyst$stop_reason, "wrap_up_requested")
+  gathered <- analyst$gathered
+  expect_true(is_nonempty_string(gathered))
+  expect_true(startsWith(
+    gathered,
+    paste(
+      "company_analyst was stopped before it wrote its answer.",
+      "What it had gathered, unsummarised:"
+    )
+  ))
+  expect_match(gathered, "BASF looks most relevant", fixed = TRUE)
+  expect_match(
+    gathered,
+    'fetch_page(url = "https://example.com/basf")',
+    fixed = TRUE
+  )
+  expect_match(gathered, "EVIDENCE-ALPHA", fixed = TRUE)
+  # The search that never returned is named, not given a result.
+  expect_match(gathered, "slow_search", fixed = TRUE)
+  expect_no_match(gathered, "LATE-SOURCE", fixed = TRUE)
+  expect_lte(nchar(gathered), wrap_up_results_budget(NULL))
+
+  # The lead's outcome is the hand-back, and says so.
+  outcome <- handback_outcome(fixture$owner)
+  expect_identical(outcome$answer, gathered)
+  expect_true(isTRUE(outcome$runtime$handed_back))
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 2L)
+  expect_null(lead_requests[[2]]$body$tools)
+  text <- request_text(lead_requests[[2]])
+  expect_match(text, "What it had gathered, unsummarised", fixed = TRUE)
+  expect_match(text, "EVIDENCE-ALPHA", fixed = TRUE)
+  expect_one_result_per_call(lead_requests[[2]])
+
+  # The next turn has its tools back and a well-formed request.
+  fixture$owner$run_sync("And now?")
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 3L)
+  expect_false(is.null(lead_requests[[3]]$body$tools))
+  expect_one_result_per_call(lead_requests[[3]])
+  expect_no_match(request_text(lead_requests[[3]]), "LATE-SOURCE", fixed = TRUE)
+})
+
+test_that("a host's own subagent tool gets the hand-back on the result", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      runtime_reply(
+        tool = "fetch_page",
+        arguments = list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      runtime_reply("never asked for")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA)."),
+    via = "host"
+  )
+
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+
+  analyst <- fixture$analyst$last_run()
+  # No answer and nothing written: `response` is empty, as a host that reads
+  # only it sees ("produced no final answer"); `gathered` has the material.
+  expect_null(analyst$response)
+  expect_match(analyst$gathered, "EVIDENCE-ALPHA", fixed = TRUE)
+  expect_identical(result$stop_reason, "wrap_up_requested")
+})
+
+test_that("a subagent already answering when its lead's wait ends is let finish", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  # The analyst's answer request holds R for longer than its lead waits, as a
+  # model that is slow to start answering does: when R is free again the
+  # lead's wait is over while the answer is still to be read.
+  answer <- runtime_reply(
+    "Analyst answer: BASF raised MDI capacity (EVIDENCE-ALPHA)."
+  )
+  attr(answer, "fixture_delay") <- 0.8
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      runtime_reply(
+        tool = "fetch_page",
+        arguments = list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      answer
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA)."),
+    via = "host"
+  )
+
+  started <- proc.time()[["elapsed"]]
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+  waited <- proc.time()[["elapsed"]] - started
+
+  # The search (2 seconds) was not waited for.
+  expect_lt(waited, 2)
+  analyst <- fixture$analyst$last_run()
+  expect_true(analyst$ending$wrapped_up)
+  expect_match(analyst$response, "Analyst answer", fixed = TRUE)
+  expect_null(analyst$gathered)
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 2L)
+  text <- request_text(lead_requests[[2]])
+  expect_match(text, "Analyst answer: BASF", fixed = TRUE)
+  expect_no_match(text, "produced no final answer", fixed = TRUE)
+  expect_one_result_per_call(lead_requests[[2]])
+  expect_identical(result$stop_reason, "wrap_up_requested")
+})
+
+test_that("the wait for a subagent's answer is bounded, then it hands back", {
+  withr::local_options(deputy.wrap_up_grace = 0.2)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  # Taken for a subagent writing its answer, the analyst is given one more
+  # grace period before it is stopped, and no more.
+  answering <- new.env()
+  answering$seen <- 0L
+  local_mocked_bindings(subagent_answering = function(child) {
+    answering$seen <- answering$seen + 1L
+    TRUE
+  })
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      runtime_reply(
+        tool = "fetch_page",
+        arguments = list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      runtime_reply("never asked for")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA).")
+  )
+
+  started <- proc.time()[["elapsed"]]
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+  waited <- proc.time()[["elapsed"]] - started
+
+  expect_gt(answering$seen, 0L)
+  # Two grace periods for its calls and subagents, one more for the answer.
+  expect_gt(waited, 0.6)
+  expect_lt(waited, 2)
+  expect_match(
+    request_text(fixture$lead_server$requests()[[2]]),
+    "EVIDENCE-ALPHA",
+    fixed = TRUE
+  )
+  expect_identical(result$stop_reason, "wrap_up_requested")
+})
+
+test_that("offloaded results are handed back as content, latest first, within the bound", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  pages <- lapply(1:5, function(i) long_answer(paste0("PAGE", i), 20000L))
+  lead_dir <- withr::local_tempdir()
+  analyst_dir <- withr::local_tempdir()
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    c(
+      lapply(1:5, function(i) {
+        runtime_reply(
+          tool = "fetch_page",
+          arguments = list(url = paste0("https://example.com/", i))
+        )
+      }),
+      list(runtime_reply(tool = "slow_search"), runtime_reply("never"))
+    ),
+    pages = pages,
+    lead_policy = ContextPolicy(
+      max_tool_result_bytes = 1024,
+      offload_dir = lead_dir
+    ),
+    analyst_policy = ContextPolicy(
+      max_tool_result_bytes = 1024,
+      offload_dir = analyst_dir
+    )
+  )
+
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+
+  gathered <- fixture$analyst$last_run()$gathered
+  budget <- wrap_up_results_budget(fixture$analyst$context_policy)
+  expect_lte(nchar(gathered), budget)
+  # Content, not references the lead could not open without tools.
+  expect_no_match(gathered, "deputy://tool-result", fixed = TRUE)
+  expect_no_match(gathered, "deputy_read_tool_result(", fixed = TRUE)
+  # The latest first: three whole, the fourth shortened, the first left out.
+  for (tag in c("END-PAGE5", "END-PAGE4", "END-PAGE3")) {
+    expect_match(gathered, tag, fixed = TRUE)
+  }
+  expect_no_match(gathered, "END-PAGE2", fixed = TRUE)
+  expect_match(gathered, "PAGE2 finding", fixed = TRUE)
+  expect_no_match(gathered, "PAGE1 finding", fixed = TRUE)
+  expect_match(gathered, "[Shortened here:", fixed = TRUE)
+  expect_match(gathered, "Not included", fixed = TRUE)
+  at <- function(tag) regexpr(tag, gathered, fixed = TRUE)[[1L]]
+  expect_lt(at("END-PAGE5"), at("END-PAGE4"))
+  expect_lt(at("END-PAGE4"), at("END-PAGE3"))
+  expect_match(
+    gathered,
+    'fetch_page(url = "https://example.com/5")',
+    fixed = TRUE
+  )
+
+  # The lead keeps it out of its context, and its answer request, which has
+  # no tools to read it with, has it in place.
+  lead_requests <- fixture$lead_server$requests()
+  expect_length(lead_requests, 2L)
+  text <- request_text(lead_requests[[2]])
+  expect_match(text, "What it had gathered, unsummarised", fixed = TRUE)
+  expect_match(text, "END-PAGE5", fixed = TRUE)
+  expect_one_result_per_call(lead_requests[[2]])
+  expect_identical(result$stop_reason, "wrap_up_requested")
+})
+
+test_that("a stopped subagent's finished calls stay finished on its cards", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      runtime_reply(
+        tool = "fetch_page",
+        arguments = list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      runtime_reply("never asked for")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA)."),
+    disclosure = activity_disclosure()
+  )
+  activity_enable(fixture$owner, function() "viewer", 0.05)
+
+  seen <- suppressWarnings(activity_collect(fixture$owner, "Compare them"))
+
+  cards <- tool_results_in(activity_items(seen))
+  names <- vapply(cards, function(x) x@request@name, character(1))
+  page <- cards[names == "fetch_page"]
+  expect_length(page, 1L)
+  expect_null(page[[1L]]@error)
+  expect_null(page[[1L]]@extra$deputy_interrupted)
+  expect_match(page[[1L]]@value, "EVIDENCE-ALPHA", fixed = TRUE)
+  search <- cards[names == "slow_search"]
+  expect_length(search, 1L)
+  expect_true(isTRUE(search[[1L]]@extra$deputy_interrupted))
+  # The hand-back has the same finished result as the card, once, and the
+  # card is not in what the lead's model reads.
+  gathered <- fixture$analyst$last_run()$gathered
+  expect_match(gathered, page[[1L]]@value, fixed = TRUE)
+  lead_text <- request_text(fixture$lead_server$requests()[[2]])
+  expect_identical(
+    lengths(regmatches(
+      lead_text,
+      gregexpr("EVIDENCE-ALPHA", lead_text, fixed = TRUE)
+    )),
+    1L
+  )
+})
+
+test_that("a subagent stopped part way through a round keeps the results that came", {
+  withr::local_options(deputy.wrap_up_grace = 0.3)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  # Searches run side by side: one has returned when the analyst is stopped,
+  # the other has not.
+  fixture <- handback_fixture(
+    c(
+      handback_lead_replies()[1:2],
+      list(
+        runtime_reply(
+          tool = "ask_analyst",
+          arguments = list(task = "Now Huntsman")
+        ),
+        runtime_reply("Follow-up answer.")
+      )
+    ),
+    list(
+      runtime_tool_calls_reply(list(
+        list(
+          id = "call_page",
+          name = "fetch_page",
+          arguments = list(url = "https://example.com/basf")
+        ),
+        list(id = "call_search", name = "slow_search", arguments = list())
+      )),
+      runtime_reply("Analyst answer about Huntsman.")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA)."),
+    disclosure = activity_disclosure()
+  )
+  activity_enable(fixture$owner, function() "viewer", 0.05)
+
+  seen <- suppressWarnings(activity_collect(fixture$owner, "Compare them"))
+
+  # The round's results are kept in the analyst's conversation: the one that
+  # came, and the other as not finished.
+  turns <- fixture$analyst$get_turns()
+  kept <- tool_results_in(turns[length(turns)])
+  expect_length(kept, 2L)
+  expect_match(kept[[1L]]@value, "EVIDENCE-ALPHA", fixed = TRUE)
+  expect_true(isTRUE(kept[[2L]]@extra$deputy_interrupted))
+  # Its card reads as finished; the other as cut off.
+  cards <- tool_results_in(activity_items(seen))
+  names <- vapply(cards, function(x) x@request@name, character(1))
+  expect_null(cards[names == "fetch_page"][[1L]]@extra$deputy_interrupted)
+  expect_match(
+    cards[names == "fetch_page"][[1L]]@value,
+    "EVIDENCE-ALPHA",
+    fixed = TRUE
+  )
+  expect_true(isTRUE(
+    cards[names == "slow_search"][[1L]]@extra$deputy_interrupted
+  ))
+  expect_match(
+    fixture$analyst$last_run()$gathered,
+    "EVIDENCE-ALPHA",
+    fixed = TRUE
+  )
+
+  # The analyst's next task carries each call's one result, not ellmer's
+  # "never invoked" for the call that had returned.
+  fixture$owner$run_sync("Now Huntsman")
+  analyst_requests <- fixture$analyst_server$requests()
+  last <- analyst_requests[[length(analyst_requests)]]
+  expect_one_result_per_call(last)
+  text <- request_text(last)
+  expect_match(text, "EVIDENCE-ALPHA", fixed = TRUE)
+  expect_no_match(
+    text,
+    "Chat ended before the tool could be invoked",
+    fixed = TRUE
+  )
+  expect_match(
+    request_text(fixture$lead_server$requests()[[4]]),
+    "Analyst answer about Huntsman.",
+    fixed = TRUE
+  )
+})
+
+test_that("an answer cut off part way is handed back with what was gathered", {
+  server <- local_runtime_server(list(runtime_reply("unused")))
+  agent <- Agent$new(runtime_chat(server), agent_name = "company_analyst")
+  request <- ellmer::ContentToolRequest(
+    id = "call_1",
+    name = "web_search",
+    arguments = list(query = "BASF MDI capacity")
+  )
+  agent$set_turns(list(
+    ellmer::UserTurn(list(ellmer::ContentText("Compare BASF"))),
+    ellmer::AssistantTurn(list(
+      ellmer::ContentText("Searching BASF first."),
+      request
+    )),
+    ellmer::UserTurn(list(ellmer::ContentToolResult(
+      value = "BASF adds 20% MDI capacity (EVIDENCE-BETA).",
+      request = request
+    )))
+  ))
+  state <- new.env()
+  state$turns_before <- 0L
+  state$reason <- "wrap_up_requested"
+  state$wrap_up_partial <- "BASF leads on capacity, because"
+
+  text <- run_handback(agent, state, NULL)
+
+  expect_match(
+    text,
+    "What it wrote as it worked:\nSearching BASF first.",
+    fixed = TRUE
+  )
+  expect_match(
+    text,
+    "Its answer, cut off when it was stopped:\nBASF leads on capacity, because",
+    fixed = TRUE
+  )
+  expect_match(
+    text,
+    paste0(
+      '[1] web_search(query = "BASF MDI capacity")\n',
+      "BASF adds 20% MDI capacity (EVIDENCE-BETA)."
+    ),
+    fixed = TRUE
+  )
+  # A run that answered, or one waiting for an approval, hands back nothing.
+  state$wrap_up_answered <- TRUE
+  expect_null(run_handback(agent, state, "The answer."))
+  state$wrap_up_answered <- FALSE
+  state$reason <- "approval_pending"
+  expect_null(run_handback(agent, state, NULL))
 })

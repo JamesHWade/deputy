@@ -243,7 +243,8 @@ definition, and at most the lead's remaining time. See
 
 ### Answer with what it has
 
-A run stopped by a limit has no answer, only whatever text had streamed. With
+A run stopped by a limit has no answer, only whatever text had streamed and,
+in the result's `gathered`, its notes and tool results, unsummarised. With
 `UsageLimits(on_exceed = "wrap_up")`, a run that reaches its request,
 tool-call or time limit, or that stops on `"tool_loop"`, gets one more
 request, without tools, telling the model to answer now with what it has

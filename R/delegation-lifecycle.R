@@ -174,6 +174,8 @@ lead_settle_delegation <- function(
     error$reason
   }
   record$result <- result$response %||% last_result$response
+  # What a child stopped before it answered gathered: its outcome's answer.
+  record$gathered <- response_result$gathered
   record$usage <- result$usage %||% child_private$last_run_usage
   record$agent_result <- result
   record$artifacts <- child_private$delegation_artifacts %||% list()

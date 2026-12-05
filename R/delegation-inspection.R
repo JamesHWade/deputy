@@ -82,7 +82,9 @@ DelegationDisclosure <- S7::new_class(
 #'   `cut_off` and other facts
 #'   recorded by the runtime.
 #' @param answer The subagent's final reply, cut to 8 KiB. A longer reply is
-#'   saved in full in `references`.
+#'   saved in full in `references`. A subagent stopped before it answered
+#'   hands back what it had gathered instead (its result's `gathered`; see
+#'   [AgentResult]), and `runtime$handed_back` is `TRUE`.
 #' @param references Saved artifacts, such as the full answer or large tool
 #'   results, with their origin and whether they are still available.
 #' @param claims The subagent's report of `missing_evidence` and
@@ -210,7 +212,8 @@ lead_artifact_storage <- function(lead, record, reference) {
 lead_prepare_outcome <- function(lead, id) {
   private <- agent_private(lead)
   record <- private$subagent_runs[[id]]
-  text <- enc2utf8(record$result %||% "")
+  # A child stopped before it answered hands back what it gathered instead.
+  text <- enc2utf8(record$gathered %||% record$result %||% "")
   record$answer <- inspection_text(text)
   record$answer_truncated <- nchar(text, type = "bytes") > 8192L
   record$references <- lapply(record$artifacts, function(ref) {
@@ -340,6 +343,9 @@ delegation_outcome <- function(record, compact = FALSE) {
     fields
   }
   runtime$cut_off <- isTRUE(record$cut_off)
+  if (!is.null(record$gathered)) {
+    runtime$handed_back <- TRUE
+  }
   if (compact) {
     # Display labels may be shortened; opaque correlations must stay exact.
     runtime$agent_name <- inspection_text(runtime$agent_name, 512L)

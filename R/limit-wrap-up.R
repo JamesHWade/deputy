@@ -109,6 +109,7 @@ wrap_up_signal_fire <- function(signal) {
     return(invisible(FALSE))
   }
   signal$fired <- TRUE
+  signal$fired_at <- run_clock()
   callbacks <- signal$callbacks
   signal$callbacks <- list()
   for (callback in callbacks) {
@@ -276,7 +277,6 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
       status = status,
       turns = turns,
       results = results,
-      replace_last = FALSE,
       background = background$tasks
     ))
   }
@@ -299,26 +299,72 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
   if (!pending_results && !dangling_calls) {
     return(NULL)
   }
-  results <- c(
-    if (pending_results) last@contents else list(),
-    background$messages
-  )
-  if (!limit_wrap_up_fits(agent, state, status, results)) {
-    return(NULL)
-  }
-  list(
+  # Pending results stay in the conversation as their own turn, ahead of the
+  # question. They must not travel with the question instead: ellmer answers
+  # every call of a conversation that ends on the model's calls with "Chat
+  # ended before the tool could be invoked", so the calls would be answered
+  # twice, first as never run.
+  results <- background$messages
+  plan <- list(
     status = status,
     turns = turns,
     results = results,
-    replace_last = pending_results,
     background = background$tasks
+  )
+  # The request has no tools to read offloaded results with, so the ones the
+  # model has not read are given in full, as far as the bound allows.
+  full <- wrap_up_full_results(
+    agent,
+    state,
+    turns,
+    wrap_up_results_room(agent, status, results)
+  )
+  if (!is.null(full)) {
+    with_full <- c(results, if (!is.null(full$note)) list(full$note))
+    if (limit_wrap_up_fits(agent, state, status, with_full, full$added)) {
+      plan$results <- with_full
+      plan$full <- full
+      return(plan)
+    }
+  }
+  if (!limit_wrap_up_fits(agent, state, status, results)) {
+    return(NULL)
+  }
+  plan
+}
+
+# Characters of offloaded results the answer request may carry: the bound,
+# and no more than the policy's context limit leaves after the request as it
+# stands.
+wrap_up_results_room <- function(agent, status, results) {
+  policy <- agent$.__enclos_env__$private$.context_policy
+  if (is.null(policy)) {
+    return(0)
+  }
+  budget <- wrap_up_results_budget(policy)
+  if (is.null(policy$max_tokens)) {
+    return(budget)
+  }
+  needed <- limit_wrap_up_estimate(agent, status, results)
+  if (is.na(needed)) {
+    return(0)
+  }
+  min(
+    budget,
+    max(0, (policy$max_tokens - needed) * context_estimate_bytes_per_token)
   )
 }
 
 # Whether the token and cost ceilings leave room for one more request: none
 # may be reached, and the input and total ceilings must leave more than the
 # conversation is estimated to take.
-limit_wrap_up_fits <- function(agent, state, status, results = list()) {
+limit_wrap_up_fits <- function(
+  agent,
+  state,
+  status,
+  results = list(),
+  added = character()
+) {
   private <- agent$.__enclos_env__$private
   limits <- state$limits
   usage <- private$current_run_usage()
@@ -342,10 +388,19 @@ limit_wrap_up_fits <- function(agent, state, status, results = list()) {
   if (!length(room)) {
     return(TRUE)
   }
-  # Estimated here, from the Chat as it stands, whichever estimator the
-  # context policy uses (a provider count would be a request of its own) and
-  # without recording a frame snapshot for a request that is not made.
-  needed <- tryCatch(
+  # Results given in full are counted whole, on top of the references they
+  # stand in for.
+  needed <- limit_wrap_up_estimate(agent, status, c(results, as.list(added)))
+  isTRUE(needed < min(room))
+}
+
+# The answer request's estimated size in tokens, or NA. Estimated here, from
+# the Chat as it stands, whichever estimator the context policy uses (a
+# provider count would be a request of its own) and without recording a
+# frame snapshot for a request that is not made.
+limit_wrap_up_estimate <- function(agent, status, results) {
+  private <- agent$.__enclos_env__$private
+  tryCatch(
     local_context_estimate(
       system_prompt = private$.chat$get_system_prompt(),
       tools = list(),
@@ -357,7 +412,6 @@ limit_wrap_up_fits <- function(agent, state, status, results = list()) {
     ),
     error = function(error) NA_real_
   )
-  isTRUE(needed < min(room))
 }
 
 # Starts the answer pass. Returns the stream to read, or NULL if the run ends
@@ -384,17 +438,16 @@ limit_wrap_up_start <- function(
   state$wrap_up_saved <- list(
     tools = chat$get_tools(),
     turns = plan$turns,
-    response_parts = state$response_parts
+    response_parts = state$response_parts,
+    swaps = plan$full$swaps
   )
   tryCatch(
     {
-      # The results of the calls that were not run travel with the question,
-      # as ellmer sends the results of a call it never ran.
-      if (isTRUE(plan$replace_last)) {
-        chat$set_turns(utils::head(plan$turns, -1L))
-      }
       background_wrap_up_collected(plan$background)
       chat$set_tools(list())
+      if (!is.null(plan$full)) {
+        chat$set_turns(plan$full$turns)
+      }
       private$should_stop <- FALSE
       private$stop_reason <- NULL
       private$stop_requested_by <- NULL
@@ -402,7 +455,13 @@ limit_wrap_up_start <- function(
       state$response_parts <- character()
       state$wrap_up_reason <- plan$status$reason
       private$start_async_stream(
-        messages = c(plan$results, list(limit_wrap_up_message(plan$status))),
+        messages = c(
+          plan$results,
+          list(run_instruction(
+            limit_wrap_up_message(plan$status),
+            "wrap_up"
+          ))
+        ),
         tool_mode = tool_mode,
         stream = stream_mode,
         controller = private$current_stream_controller,
@@ -439,7 +498,17 @@ limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
     error = identity
   )
   turns_error <- NULL
-  if (!isTRUE(state$wrap_up_answered)) {
+  if (isTRUE(state$wrap_up_answered)) {
+    # The answer is kept; the results given in full for it go back to their
+    # references, as the conversation had them.
+    turns_error <- tryCatch(
+      {
+        wrap_up_results_restore(chat, saved$swaps)
+        NULL
+      },
+      error = identity
+    )
+  } else {
     turns_error <- tryCatch(
       {
         chat$set_turns(saved$turns)
@@ -447,6 +516,9 @@ limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
       },
       error = identity
     )
+    # An answer cut off part way is not the run's response, but it goes in
+    # what the run hands back (run_handback()).
+    state$wrap_up_partial <- paste(state$response_parts, collapse = "")
     state$response_parts <- saved$response_parts
   }
   restore_error <- tools_error %||% turns_error

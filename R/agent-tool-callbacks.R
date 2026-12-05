@@ -45,10 +45,15 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # A run that is wrapping up lets the calls that are running finish and
       # starts no more, including calls whose hooks answer after it began.
       run_state <- private$current_run_state
+      # A call refused here was never run, which its result is marked to say
+      # (refuse_not_run_call()).
+      refuse_not_run <- function(reason) {
+        refuse_not_run_call(run_state, request, reason)
+      }
       reject_while_wrapping_up <- function() {
         pending <- run_state$wrap_up_pending
         if (!is.null(pending) && !isTRUE(private$should_stop)) {
-          ellmer::tool_reject(usage_limit_message(pending))
+          refuse_not_run(usage_limit_message(pending))
         }
       }
       reject_while_wrapping_up()
@@ -69,7 +74,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       ) {
         limit_status$on_exceed <- "wrap_up"
         set_wrap_up_pending(run_state, limit_status)
-        ellmer::tool_reject(usage_limit_message(limit_status))
+        refuse_not_run(usage_limit_message(limit_status))
       }
       if (!is.null(limit_status)) {
         if (!is.null(private$.approval_dir) && !restored_approval) {
@@ -80,13 +85,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         private$mark_usage_limit(limit_status)
-        ellmer::tool_reject(usage_limit_message(limit_status))
+        refuse_not_run(usage_limit_message(limit_status))
       }
 
       # A run that has been stopped starts no more tools: a call that comes
       # after the stop is not put to the permission policy or to any hook.
       if (isTRUE(private$should_stop)) {
-        ellmer::tool_reject("The run was stopped.")
+        refuse_not_run("The run was stopped.")
       }
 
       context <- private$hook_context(
@@ -293,13 +298,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         hook_then(fired, function(hook_result) {
           if (run_over()) {
-            ellmer::tool_reject("The run has ended.")
+            refuse_not_run("The run has ended.")
           }
           # A stop that came while the call was being admitted: an interrupt
           # while a hook's promise was pending, or one a callback made
           # itself. A hook's own "stop after this tool" is asked for below.
           if (isTRUE(private$should_stop)) {
-            ellmer::tool_reject("The run was stopped.")
+            refuse_not_run("The run was stopped.")
           }
           reject_while_wrapping_up()
           after_pre_tool(hook_result)
@@ -317,12 +322,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         return(hook_then(fired, function(request_result) {
           if (run_over()) {
-            ellmer::tool_reject("The run has ended.")
+            refuse_not_run("The run has ended.")
           }
           # A stop that came while the hook was being asked wins over its
           # answer: an allow must not run a call that has been cancelled.
           if (isTRUE(private$should_stop)) {
-            ellmer::tool_reject("The run was stopped.")
+            refuse_not_run("The run was stopped.")
           }
           reject_while_wrapping_up()
           if (S7::S7_inherits(request_result, PermissionResultAllow)) {
@@ -344,6 +349,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
     # Callback for tool results (hooks)
     handle_tool_result = function(result) {
+      # Kept for a run stopped before ellmer stores the round's results
+      # (retain_settled_tool_results()).
+      remember_settled_result(private$current_run_state, result)
       # Validate and extract tool result data safely
       # ContentToolResult (S7) has: value, error, extra, request
       # request is ContentToolRequest with: id, name, arguments, tool, extra

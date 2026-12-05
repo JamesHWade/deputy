@@ -31,8 +31,8 @@ background_abort <- function(message, ...) {
 #' them to stop, so its usage includes theirs. The exception is an owner run
 #' that stops to answer without tools, because `owner$request_wrap_up()` was
 #' called or a limit with `on_exceed = "wrap_up"` was reached: its running
-#' tasks are asked to wrap up too, and the run waits up to a minute for their
-#' answers, which it passes to the model with every other task it had not
+#' tasks are asked to wrap up too, and the run waits up to a minute
+#' (`options(deputy.wrap_up_grace = )`, in seconds) for their answers, which it passes to the model with every other task it had not
 #' collected. Tasks still running after that are cancelled, and tasks still
 #' waiting for their agent never start. Use `owner$background_tasks()`
 #' to see every task of the latest run, including ones the model never
@@ -844,7 +844,7 @@ background_join <- function(owner, reason = "parent_completed") {
 # Seconds a run that wraps up waits for its background tasks to give their
 # own answers before it stops them.
 background_wrap_up_grace <- function() {
-  60
+  wrap_up_grace()
 }
 
 # The owner's pass ended on a wrap-up, so it is about to answer without
@@ -919,10 +919,13 @@ background_wrap_up_message <- function(owner) {
     background_task_view(owner, task, outcome = TRUE)
   })
   list(
-    messages = list(paste0(
-      "Your background tasks ended as follows; ",
-      "you had not collected them with task_wait.\n",
-      delegation_json(list(tasks = unname(views)))
+    messages = list(run_instruction(
+      paste0(
+        "Your background tasks ended as follows; ",
+        "you had not collected them with task_wait.\n",
+        delegation_json(list(tasks = unname(views)))
+      ),
+      "background_tasks"
     )),
     tasks = tasks
   )
