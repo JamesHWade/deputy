@@ -33,6 +33,24 @@ is `TRUE`. A truncated wrap-up answer keeps its
 ending and also has `cut_off = TRUE`. Check `cut_off` whenever you need
 a whole answer.
 
+`gathered` is set when the run ended without an answer: it was stopped,
+hit a limit with no wrap-up, or its wrap-up answer was cut off. It is
+what the run had gathered, unsummarised, as one text for whoever asked
+for the work: a line saying it was stopped before it wrote its answer,
+what it wrote as it worked (and any wrap-up answer cut off part way),
+then the results of its tool calls that finished, the latest first, each
+labelled with its tool and arguments, and the calls that returned
+nothing. Results a
+[ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
+kept outside the conversation are given as their text, not as
+references. It is at most four times the policy's
+`max_tool_result_bytes` characters (at least 64 KiB), the latest results
+first. A lead's delegation outcome gives it as the `answer` (see
+[DelegationOutcome](https://jameshwade.github.io/deputy/reference/DelegationOutcome.md));
+a host whose own tool runs a subagent with `$continue_agent_async()`
+should hand it to its model when `response` is not an answer. `NULL`
+when the run answered, is waiting for an approval, or gathered nothing.
+
 `usage` covers this run only, but `cost` covers the whole conversation,
 including earlier runs and turns that compaction removed from the model
 context.
@@ -59,7 +77,8 @@ AgentResult(
   delegation_id = NULL,
   run_context = list(),
   ending = NULL,
-  finish_reason = NULL
+  finish_reason = NULL,
+  gathered = NULL
 )
 ```
 
@@ -133,6 +152,11 @@ AgentResult(
   `finish_reason` give a
   [RunEndingCutOff](https://jameshwade.github.io/deputy/reference/RunEnding.md)
   ending.
+
+- gathered:
+
+  What a run that ended without an answer had gathered, as one string,
+  or `NULL`.
 
 ## Value
 

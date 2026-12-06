@@ -25,7 +25,9 @@ an error or its stream is abandoned. With tools run concurrently, other
 tool calls of the same response may start or finish while a hook waits. If
 $interrupt() is called while a hook waits, or by the callback itself, the
 run stops when the hook answers, and a tool it was asked about does not
-run."><meta property="og:description" content="HookEvent lists the events you can attach a hook to with HookMatcher().
+run. If the run starts to wrap up ($request_wrap_up()) while a
+PreToolUse or PermissionRequest hook waits, the call is refused at once
+and the run does not wait for the hook; see on_wrap_up below."><meta property="og:description" content="HookEvent lists the events you can attach a hook to with HookMatcher().
 When several hooks match an event, they run in the order they were added.
 The first callback that returns a non-NULL value decides the outcome, and
 the remaining hooks for that event don't run. If a PreToolUse callback
@@ -51,7 +53,9 @@ an error or its stream is abandoned. With tools run concurrently, other
 tool calls of the same response may start or finish while a hook waits. If
 $interrupt() is called while a hook waits, or by the callback itself, the
 run stops when the hook answers, and a tool it was asked about does not
-run."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
+run. If the run starts to wrap up ($request_wrap_up()) while a
+PreToolUse or PermissionRequest hook waits, the call is refused at once
+and the run does not wait for the hook; see on_wrap_up below."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -59,7 +63,7 @@ run."><meta property="og:image" content="https://jameshwade.github.io/deputy/log
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -141,7 +145,9 @@ an error or its stream is abandoned. With tools run concurrently, other
 tool calls of the same response may start or finish while a hook waits. If
 <code>$interrupt()</code> is called while a hook waits, or by the callback itself, the
 run stops when the hook answers, and a tool it was asked about does not
-run.</p>
+run. If the run starts to wrap up (<code>$request_wrap_up()</code>) while a
+<code>PreToolUse</code> or <code>PermissionRequest</code> hook waits, the call is refused at once
+and the run does not wait for the hook; see <code>on_wrap_up</code> below.</p>
     </div>
 
     <div class="section level2">
@@ -226,6 +232,17 @@ run.</p></li>
 <li><p><code>tool_annotations</code>, <code>tool_arguments</code>, <code>tool_metadata</code> (PreToolUse,
 PermissionRequest): the tool's annotations, declared arguments and
 <code><a href="tool_metadata.html">tool_metadata()</a></code>, when available.</p></li>
+<li><p><code>on_wrap_up</code> (PreToolUse, PermissionRequest, during a run): a function.
+<code>context$on_wrap_up(callback)</code> calls <code>callback()</code>, with no arguments,
+once, when the run starts to wrap up: <code>$request_wrap_up()</code> was called on
+it or on a run it works for, or it reached a limit it wraps up on (see
+<a href="UsageLimits.html">UsageLimits</a>). If the run is already wrapping up, <code>callback()</code> is called
+at once. It returns a function that removes <code>callback</code>. When the run
+starts to wrap up, a call whose hook has not answered yet is refused at
+once, and the hook's later answer is ignored, so a hook that asks a
+person should use this to take its question down, and should still
+settle its promise. Not given to hooks with a <code>timeout</code>, which run in
+another R process.</p></li>
 <li><p><code>usage</code>, <code>cost</code>, <code>ending</code> (Stop, SessionEnd): the run's <a href="AgentUsage.html">AgentUsage</a>, the
 conversation's cost, as returned by <code>agent$cost()</code>, and the run's
 <a href="RunEnding.html">RunEnding</a> as it stands.</p></li>

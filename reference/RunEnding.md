@@ -16,10 +16,12 @@ without reading the `stop_reason` string:
   [UsageLimits](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
   field, the figure reached and the figure allowed, when the limit has
   them. `wrapped_up` is `TRUE` when the model was given one more
-  request, without tools, to answer with what it had (only with
-  `on_exceed = "wrap_up"`), and the result's `response` is that answer
-  (see
+  request, without tools, to answer with what it had (with
+  `on_exceed = "wrap_up"`, or after `$request_wrap_up()`), and the
+  result's `response` is that answer (see
   [UsageLimits](https://jameshwade.github.io/deputy/reference/UsageLimits.md)).
+  A run ended by `$request_wrap_up()` has the reason
+  `"wrap_up_requested"`.
 
 - `RunEndingCutOff`: the provider cut the answer short. `finish_reason`
   says why. The result's `stop_reason` is still `"complete"`, since the
@@ -71,8 +73,8 @@ RunEndingFailed(reason = "error", error = NULL, phase = NULL)
 - reason:
 
   For `RunEndingStopped()`, the reason the stopper gave, or `NULL`. For
-  `RunEndingLimit()`, the limit's stop reason, such as
-  `"request_limit"`. For `RunEndingFailed()`, the failure's stop reason,
+  `RunEndingLimit()`, the limit's stop reason, such as `"request_limit"`
+  or `"time_limit"`. For `RunEndingFailed()`, the failure's stop reason,
   `"error"` by default.
 
 - field:
@@ -92,9 +94,10 @@ RunEndingFailed(reason = "error", error = NULL, phase = NULL)
 
 - wrapped_up:
 
-  `TRUE` if the model answered in the extra request that a request or
-  tool-call limit allows when `on_exceed = "wrap_up"`, `FALSE` (the
-  default) otherwise.
+  `TRUE` if the model answered in the extra request that a request,
+  tool-call or time limit or a tool loop allows when
+  `on_exceed = "wrap_up"`, or that `$request_wrap_up()` asks for,
+  `FALSE` (the default) otherwise.
 
 - finish_reason:
 
@@ -121,7 +124,8 @@ A `RunEnding` object of the class named.
 
 - `"request_limit"`, `"tool_call_limit"`, `"input_token_limit"`,
   `"output_token_limit"`, `"total_token_limit"`, `"cost_limit"`,
-  `"cost_unavailable"`, `"tool_loop"`: a limit.
+  `"cost_unavailable"`, `"time_limit"`, `"tool_loop"`,
+  `"wrap_up_requested"`: a limit.
 
 - `"error"`, `"provider_error"`, `"file_checkpoint_error"` and the
   reasons a failed delegation or batch gives: failed.

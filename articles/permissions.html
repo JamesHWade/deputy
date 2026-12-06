@@ -24,7 +24,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -447,11 +447,18 @@ run, so a restored conversation starts with a fresh budget.</p>
 <td><code>max_cost_usd</code></td>
 <td><code>"cost_limit"</code></td>
 </tr>
+<tr class="odd">
+<td><code>max_seconds</code></td>
+<td><code>"time_limit"</code></td>
+</tr>
 </tbody>
 </table>
-<p>Request and tool-call limits are checked before each request or call.
-Token and cost limits can only be checked once a response reports its
-usage, so a run can overshoot them by one response.</p>
+<p>Request, tool-call and time limits are checked before each request or
+call. Token and cost limits can only be checked once a response reports
+its usage, so a run can overshoot them by one response. A time limit can
+be overshot by a request or tool call that is under way when it is
+reached; time a hook spends waiting, for example for a person, counts
+towards it.</p>
 <p>Cost comes from ellmer’s price table. For models newer than your
 installed ellmer’s bundled table (such as <code>gpt-6.2-sol</code> or
 <code>gemini-4-neon</code> on ellmer 0.5.2), run
@@ -475,7 +482,71 @@ partial result.</p>
 makes the same tool call three times in a row and gets the same result
 each time.</p>
 <p>Subagents get the lead agent’s remaining budget, further limited by
-their own definition. See <a href="multi-agent.html">Subagents</a>.</p>
+their own definition, and at most the lead’s remaining time. See <a href="multi-agent.html">Subagents</a>.</p>
+<div class="section level3">
+<h3 id="answer-with-what-it-has">Answer with what it has<a class="anchor" aria-label="anchor" href="#answer-with-what-it-has"></a>
+</h3>
+<p>A run stopped by a limit has no answer, only whatever text had
+streamed and, in the result’s <code>gathered</code>, its notes and tool
+results, unsummarised. With
+<code>UsageLimits(on_exceed = "wrap_up")</code>, a run that reaches its
+request, tool-call or time limit, or that stops on
+<code>"tool_loop"</code>, gets one more request, without tools, telling
+the model to answer now with what it has gathered and to say what it
+could not check. The stop reason is still the limit’s, and
+<code>result$ending$wrapped_up</code> is <code>TRUE</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span></span>
+<span>  <span class="st">"Review every open issue."</span>,</span>
+<span>  usage_limits <span class="op">=</span> <span class="fu"><a href="../reference/UsageLimits.html">UsageLimits</a></span><span class="op">(</span>max_seconds <span class="op">=</span> <span class="fl">600</span>, on_exceed <span class="op">=</span> <span class="st">"wrap_up"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">result</span><span class="op">$</span><span class="va">stop_reason</span>        <span class="co"># "time_limit"</span></span>
+<span><span class="va">result</span><span class="op">$</span><span class="va">ending</span><span class="op">$</span><span class="va">wrapped_up</span>  <span class="co"># TRUE: result$response is the model's answer</span></span></code></pre></div>
+<p>To decide yourself when the work should end, call
+<code>agent$request_wrap_up()</code> while the run streams, for example
+from a timer or after asking the user. Tool calls that are running
+finish, the calls the model asks for next are refused, and the model
+then answers without tools. The reason you give is passed to the model
+so it can say why the answer is incomplete. Subagents working for the
+run wrap up the same way, and the lead answers from their partial
+answers. This works whatever <code>on_exceed</code> is, and the run ends
+with <code>"wrap_up_requested"</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">stream</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">stream_async</span><span class="op">(</span><span class="va">input</span><span class="op">$</span><span class="va">chat_user_input</span><span class="op">)</span></span>
+<span><span class="va">timer</span> <span class="op">&lt;-</span> <span class="fu">later</span><span class="fu">::</span><span class="fu"><a href="https://later.r-lib.org/reference/later.html" class="external-link">later</a></span><span class="op">(</span></span>
+<span>  <span class="kw">function</span><span class="op">(</span><span class="op">)</span> <span class="va">agent</span><span class="op">$</span><span class="fu">request_wrap_up</span><span class="op">(</span><span class="st">"The time limit for this answer was reached."</span><span class="op">)</span>,</span>
+<span>  delay <span class="op">=</span> <span class="fl">600</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu">shinychat</span><span class="fu">::</span><span class="fu"><a href="https://posit-dev.github.io/shinychat/r/reference/chat_append.html" class="external-link">chat_append</a></span><span class="op">(</span><span class="st">"chat"</span>, <span class="va">stream</span><span class="op">)</span></span>
+<span><span class="fu">promises</span><span class="fu">::</span><span class="fu"><a href="https://rstudio.github.io/promises/reference/then.html" class="external-link">then</a></span><span class="op">(</span><span class="fu"><a href="../reference/stream_result.html">stream_result</a></span><span class="op">(</span><span class="va">stream</span><span class="op">)</span>, <span class="kw">function</span><span class="op">(</span><span class="va">result</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu">timer</span><span class="op">(</span><span class="op">)</span> <span class="co"># cancel the timer if the run finished first</span></span>
+<span>  <span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="va">result</span><span class="op">$</span><span class="va">stop_reason</span>, <span class="st">"wrap_up_requested"</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>    <span class="co"># result$ending is a RunEndingLimit; result$ending$wrapped_up says</span></span>
+<span>    <span class="co"># whether the model gave its answer.</span></span>
+<span>  <span class="op">}</span></span>
+<span><span class="op">}</span><span class="op">)</span></span></code></pre></div>
+<p>A call that a <code>PreToolUse</code> or
+<code>PermissionRequest</code> hook is holding, for example while it
+asks a person, is refused as soon as the run wraps up; the run does not
+wait for the hook. A hook that puts a question to a person can take it
+down when that happens:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">add_hook</span><span class="op">(</span><span class="fu"><a href="../reference/HookMatcher.html">HookMatcher</a></span><span class="op">(</span></span>
+<span>  <span class="st">"PreToolUse"</span>,</span>
+<span>  promise_timeout <span class="op">=</span> <span class="fl">960</span>,</span>
+<span>  callback <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">tool_name</span>, <span class="va">tool_input</span>, <span class="va">context</span><span class="op">)</span> <span class="op">{</span></span>
+<span>    <span class="va">question</span> <span class="op">&lt;-</span> <span class="fu">ask_person</span><span class="op">(</span><span class="va">tool_name</span><span class="op">)</span> <span class="co"># your dialog; returns a promise</span></span>
+<span>    <span class="va">context</span><span class="op">$</span><span class="fu">on_wrap_up</span><span class="op">(</span><span class="kw">function</span><span class="op">(</span><span class="op">)</span> <span class="fu">close_dialog</span><span class="op">(</span><span class="va">question</span><span class="op">)</span><span class="op">)</span></span>
+<span>    <span class="va">question</span></span>
+<span>  <span class="op">}</span></span>
+<span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>The host’s request wins over request, tool-call and time limits, even
+with <code>on_exceed = "error"</code>. Token and cost limits stay hard:
+a run that reaches one ends on it without the answer.</p>
+<p><code>agent$interrupt()</code> is different: it stops the run and its
+subagents at once and leaves no answer. Use it for a Stop button; use
+<code>request_wrap_up()</code> when you still want the answer.</p>
+</div>
 </div>
 <div class="section level2">
 <h2 id="permissions-are-not-a-sandbox">Permissions are not a sandbox<a class="anchor" aria-label="anchor" href="#permissions-are-not-a-sandbox"></a>

@@ -9,8 +9,9 @@ RunEndingLimit: the run reached a limit. reason names it, and field,
 actual and limit give the UsageLimits field, the figure reached and
 the figure allowed, when the limit has them. wrapped_up is TRUE when
 the model was given one more request, without tools, to answer with what
-it had (only with on_exceed = &quot;wrap_up&quot;), and the result's response is that answer (see
-UsageLimits).
+it had (with on_exceed = &quot;wrap_up&quot;, or after $request_wrap_up()), and
+the result's response is that answer (see UsageLimits). A run ended
+by $request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
 RunEndingCutOff: the provider cut the answer short. finish_reason says
 why. The result's stop_reason is still &quot;complete&quot;, since the run was
 not stopped.
@@ -32,8 +33,9 @@ RunEndingLimit: the run reached a limit. reason names it, and field,
 actual and limit give the UsageLimits field, the figure reached and
 the figure allowed, when the limit has them. wrapped_up is TRUE when
 the model was given one more request, without tools, to answer with what
-it had (only with on_exceed = &quot;wrap_up&quot;), and the result's response is that answer (see
-UsageLimits).
+it had (with on_exceed = &quot;wrap_up&quot;, or after $request_wrap_up()), and
+the result's response is that answer (see UsageLimits). A run ended
+by $request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
 RunEndingCutOff: the provider cut the answer short. finish_reason says
 why. The result's stop_reason is still &quot;complete&quot;, since the run was
 not stopped.
@@ -53,7 +55,7 @@ NULL), @ or S7::prop()."><meta property="og:image" content="https://jameshwade.g
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -121,8 +123,9 @@ and <code>reason</code> is the reason they gave.</p></li>
 <code>actual</code> and <code>limit</code> give the <a href="UsageLimits.html">UsageLimits</a> field, the figure reached and
 the figure allowed, when the limit has them. <code>wrapped_up</code> is <code>TRUE</code> when
 the model was given one more request, without tools, to answer with what
-it had (only with <code>on_exceed = "wrap_up"</code>), and the result's <code>response</code> is that answer (see
-<a href="UsageLimits.html">UsageLimits</a>).</p></li>
+it had (with <code>on_exceed = "wrap_up"</code>, or after <code>$request_wrap_up()</code>), and
+the result's <code>response</code> is that answer (see <a href="UsageLimits.html">UsageLimits</a>). A run ended
+by <code>$request_wrap_up()</code> has the reason <code>"wrap_up_requested"</code>.</p></li>
 <li><p><code>RunEndingCutOff</code>: the provider cut the answer short. <code>finish_reason</code> says
 why. The result's <code>stop_reason</code> is still <code>"complete"</code>, since the run was
 not stopped.</p></li>
@@ -169,7 +172,7 @@ the constructors to build an <a href="AgentResult.html">AgentResult</a> yourself
 <dt id="arg-reason">reason<a class="anchor" aria-label="anchor" href="#arg-reason"></a></dt>
 <dd><p>For <code>RunEndingStopped()</code>, the reason the stopper gave, or
 <code>NULL</code>. For <code>RunEndingLimit()</code>, the limit's stop reason, such as
-<code>"request_limit"</code>. For <code>RunEndingFailed()</code>, the failure's stop reason,
+<code>"request_limit"</code> or <code>"time_limit"</code>. For <code>RunEndingFailed()</code>, the failure's stop reason,
 <code>"error"</code> by default.</p></dd>
 
 
@@ -189,7 +192,9 @@ unknown, as the cost is for <code>"cost_unavailable"</code>.</p></dd>
 
 <dt id="arg-wrapped-up">wrapped_up<a class="anchor" aria-label="anchor" href="#arg-wrapped-up"></a></dt>
 <dd><p><code>TRUE</code> if the model answered in the extra request that a
-request or tool-call limit allows when <code>on_exceed = "wrap_up"</code>, <code>FALSE</code> (the default) otherwise.</p></dd>
+request, tool-call or time limit or a tool loop allows when
+<code>on_exceed = "wrap_up"</code>, or that <code>$request_wrap_up()</code> asks for, <code>FALSE</code>
+(the default) otherwise.</p></dd>
 
 
 <dt id="arg-finish-reason">finish_reason<a class="anchor" aria-label="anchor" href="#arg-finish-reason"></a></dt>
@@ -218,7 +223,8 @@ of <code>"max_tokens"</code>, <code>"context_window"</code> or <code>"content_fi
 is <code>"max_tokens"</code>, <code>"context_window"</code> or <code>"content_filter"</code>.</p></li>
 <li><p><code>"request_limit"</code>, <code>"tool_call_limit"</code>, <code>"input_token_limit"</code>,
 <code>"output_token_limit"</code>, <code>"total_token_limit"</code>, <code>"cost_limit"</code>,
-<code>"cost_unavailable"</code>, <code>"tool_loop"</code>: a limit.</p></li>
+<code>"cost_unavailable"</code>, <code>"time_limit"</code>, <code>"tool_loop"</code>,
+<code>"wrap_up_requested"</code>: a limit.</p></li>
 <li><p><code>"error"</code>, <code>"provider_error"</code>, <code>"file_checkpoint_error"</code> and the reasons
 a failed delegation or batch gives: failed.</p></li>
 <li><p>Anything else: stopped. <code>by</code> is <code>"caller"</code> for <code>$interrupt()</code>, <code>"hook"</code>

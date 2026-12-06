@@ -32,7 +32,10 @@ run ends with an error or its stream is abandoned. With tools run
 concurrently, other tool calls of the same response may start or finish
 while a hook waits. If `$interrupt()` is called while a hook waits, or
 by the callback itself, the run stops when the hook answers, and a tool
-it was asked about does not run.
+it was asked about does not run. If the run starts to wrap up
+(`$request_wrap_up()`) while a `PreToolUse` or `PermissionRequest` hook
+waits, the call is refused at once and the run does not wait for the
+hook; see `on_wrap_up` below.
 
 ## Usage
 
@@ -167,6 +170,20 @@ Some events add fields:
   PermissionRequest): the tool's annotations, declared arguments and
   [`tool_metadata()`](https://jameshwade.github.io/deputy/reference/tool_metadata.md),
   when available.
+
+- `on_wrap_up` (PreToolUse, PermissionRequest, during a run): a
+  function. `context$on_wrap_up(callback)` calls `callback()`, with no
+  arguments, once, when the run starts to wrap up: `$request_wrap_up()`
+  was called on it or on a run it works for, or it reached a limit it
+  wraps up on (see
+  [UsageLimits](https://jameshwade.github.io/deputy/reference/UsageLimits.md)).
+  If the run is already wrapping up, `callback()` is called at once. It
+  returns a function that removes `callback`. When the run starts to
+  wrap up, a call whose hook has not answered yet is refused at once,
+  and the hook's later answer is ignored, so a hook that asks a person
+  should use this to take its question down, and should still settle its
+  promise. Not given to hooks with a `timeout`, which run in another R
+  process.
 
 - `usage`, `cost`, `ending` (Stop, SessionEnd): the run's
   [AgentUsage](https://jameshwade.github.io/deputy/reference/AgentUsage.md),

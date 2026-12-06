@@ -27,7 +27,10 @@ DelegationOutcome(runtime, answer = "", references = list(), claims = list())
 - answer:
 
   The subagent's final reply, cut to 8 KiB. A longer reply is saved in
-  full in `references`.
+  full in `references`. A subagent stopped before it answered hands back
+  what it had gathered instead (its result's `gathered`; see
+  [AgentResult](https://jameshwade.github.io/deputy/reference/AgentResult.md)),
+  and `runtime$handed_back` is `TRUE`.
 
 - references:
 

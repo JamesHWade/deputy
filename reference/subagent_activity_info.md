@@ -40,6 +40,15 @@ For a card, a list with:
 
 Fields with no value are left out.
 
+A result card for a call that never returned to the card, because its
+subagent stopped, the reply ended, the conversation was saved or the
+activity stopped being shown, is an error result whose
+`extra$deputy_interrupted` is `TRUE`, so a host can show it as
+interrupted rather than failed. So is the card for a call the subagent's
+run refused without running it (as it wrapped up, say), or stopped
+waiting for. The mark is kept out of `extra$display`, whose fields
+shinychat checks.
+
 ## See also
 
 [`subagent_chat_activity()`](https://jameshwade.github.io/deputy/reference/subagent_chat_activity.md)

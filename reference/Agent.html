@@ -23,7 +23,7 @@ working_dir, are read-only afterwards."><meta property="og:image" content="https
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -172,6 +172,7 @@ hooks with <code>$add_hook()</code>.</p></dd>
 <li><p><a href="#method-Agent-delegation_graph_usage"><code>Agent$delegation_graph_usage()</code></a></p></li>
 <li><p><a href="#method-Agent-release_agent_graph"><code>Agent$release_agent_graph()</code></a></p></li>
 <li><p><a href="#method-Agent-continue_agent_async"><code>Agent$continue_agent_async()</code></a></p></li>
+<li><p><a href="#method-Agent-extend_agent"><code>Agent$extend_agent()</code></a></p></li>
 <li><p><a href="#method-Agent-background_tasks"><code>Agent$background_tasks()</code></a></p></li>
 <li><p><a href="#method-Agent-continue_agent"><code>Agent$continue_agent()</code></a></p></li>
 <li><p><a href="#method-Agent-cancel_agent"><code>Agent$cancel_agent()</code></a></p></li>
@@ -229,6 +230,7 @@ hooks with <code>$add_hook()</code>.</p></dd>
 <li><p><a href="#method-Agent-cost"><code>Agent$cost()</code></a></p></li>
 <li><p><a href="#method-Agent-usage"><code>Agent$usage()</code></a></p></li>
 <li><p><a href="#method-Agent-interrupt"><code>Agent$interrupt()</code></a></p></li>
+<li><p><a href="#method-Agent-request_wrap_up"><code>Agent$request_wrap_up()</code></a></p></li>
 <li><p><a href="#method-Agent-provider"><code>Agent$provider()</code></a></p></li>
 <li><p><a href="#method-Agent-save_session"><code>Agent$save_session()</code></a></p></li>
 <li><p><a href="#method-Agent-load_session"><code>Agent$load_session()</code></a></p></li>
@@ -565,6 +567,44 @@ cancelled before it starts, the result has zero usage and no run ID.</p>
 
 </div>
 
+<p></p><hr><a id="method-Agent-extend_agent"></a><div class="section">
+<h3 id="agent-extend-agent-"><code>Agent$extend_agent()</code><a class="anchor" aria-label="anchor" href="#agent-extend-agent-"></a></h3>
+<p>Give a retained agent's running task more to spend, for example when a
+person grants it another budget while it works.</p>
+<p>A task's limits are fixed when it starts, and what they allow is set
+aside from this agent's budget. This raises the limits of the task the
+agent is running now by <code>usage_limits</code> and sets that much more aside, so
+a task can start with a small allowance and be given more only when it
+needs it. Only the count limits the task already has are raised:
+<code>max_requests</code>, <code>max_tool_calls</code>, the token limits and <code>max_cost_usd</code>.
+Each is raised as far as there is room: what this agent's current run
+allows (or its own limits, when no run is going), less what it has used
+and what its other tasks have set aside; what remains of the handle's
+total budget; and the retained agent's own limits. Not available for
+members of a delegation graph.</p><div class="section">
+<h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">extend_agent</span><span class="op">(</span><span class="va">handle</span>, <span class="va">usage_limits</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>handle</code></dt>
+<dd><p>A handle from <code>$retain_agent()</code>.</p></dd>
+
+      <dt><code>usage_limits</code></dt>
+<dd><p><a href="UsageLimits.html">UsageLimits</a> giving how much to add to each limit,
+such as <code>UsageLimits(max_requests = 5)</code>. <code>NULL</code> fields are left as
+they are; time and the <code>on_</code> options are ignored.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
+<p>A <a href="UsageLimits.html">UsageLimits</a> with what was added to each limit that was
+raised (<code>0</code> where there was no room), or <code>NULL</code> when nothing was
+added: there was no room, or the agent has no task running.</p>
+</div>
+
+</div>
+
 <p></p><hr><a id="method-Agent-background_tasks"></a><div class="section">
 <h3 id="agent-background-tasks-"><code>Agent$background_tasks()</code><a class="anchor" aria-label="anchor" href="#agent-background-tasks-"></a></h3>
 <p>List the background tasks the agent's model started with the tools
@@ -580,10 +620,10 @@ in <code>cancel_note</code>. Pass <code>delegation_id</code> to
 <code>$inspect_subagents()</code> or <code>$read_subagent_result()</code> for the task's
 history and outcome. A task that was cancelled or rejected before its
 turn came never ran, so nothing was recorded for it there.</p><div class="section">
-<h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
+<h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">background_tasks</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-6">Returns<a class="anchor" aria-label="anchor" href="#returns-6"></a></h4>
+<h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
 <p>A data frame with one row per task, oldest first.</p>
 </div>
 
@@ -592,17 +632,17 @@ turn came never ran, so nothing was recorded for it there.</p><div class="sectio
 <p></p><hr><a id="method-Agent-continue_agent"></a><div class="section">
 <h3 id="agent-continue-agent-"><code>Agent$continue_agent()</code><a class="anchor" aria-label="anchor" href="#agent-continue-agent-"></a></h3>
 <p>Blocking version of <code>$continue_agent_async()</code>.</p><div class="section">
-<h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
+<h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">continue_agent</span><span class="op">(</span><span class="va">handle</span>, <span class="va">task</span>, <span class="va">usage_limits</span>, queue <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
+<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>handle, task, usage_limits, queue</code></dt>
 <dd><p>See <code>$continue_agent_async()</code>.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-7">Returns<a class="anchor" aria-label="anchor" href="#returns-7"></a></h4>
+<h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
 <p>An <a href="AgentResult.html">AgentResult</a>.</p>
 </div>
 
@@ -613,10 +653,10 @@ turn came never ran, so nothing was recorded for it there.</p><div class="sectio
 <p>Ask a retained agent to stop its current task. The run stops at the next
 safe point and keeps the conversation so far. Calling this more than once
 is harmless.</p><div class="section">
-<h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
+<h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">cancel_agent</span><span class="op">(</span><span class="va">handle</span>, reason <span class="op">=</span> <span class="st">"interrupted"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
+<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>handle</code></dt>
 <dd><p>A handle from <code>$retain_agent()</code>.</p></dd>
 
@@ -626,7 +666,7 @@ is harmless.</p><div class="section">
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-8">Returns<a class="anchor" aria-label="anchor" href="#returns-8"></a></h4>
+<h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
 <p><code>TRUE</code>, invisibly, if a task was cancelled; <code>FALSE</code> if the agent
 was idle.</p>
 </div>
@@ -643,17 +683,17 @@ connections stay open. Errors while the agent is running: cancel it with
 <code>$cancel_agent()</code> and wait for the task to end first. Agents in a graph
 are released with <code>$release_agent_graph()</code>. Handles don't survive an R
 restart.</p><div class="section">
-<h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
+<h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">release_agent</span><span class="op">(</span><span class="va">handle</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
+<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>handle</code></dt>
 <dd><p>A handle from <code>$retain_agent()</code>.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-9">Returns<a class="anchor" aria-label="anchor" href="#returns-9"></a></h4>
+<h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
 <p><code>NULL</code>, invisibly.</p>
 </div>
 
@@ -671,10 +711,10 @@ are <code>NA</code> until known, and <code>completed_at</code> is set when the r
 suspended. <code>input_error</code> says why a task was rejected before it ran:
 <code>"invalid"</code>, <code>"missing"</code>, <code>"stale"</code>, <code>"unauthorized"</code> or <code>"oversized"</code>.
 <code>hook_error</code> records errors from hooks watching the subagent.</p><div class="section">
-<h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
+<h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">list_subagents</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-10">Returns<a class="anchor" aria-label="anchor" href="#returns-10"></a></h4>
+<h4 id="returns-11">Returns<a class="anchor" aria-label="anchor" href="#returns-11"></a></h4>
 <p>A data frame with one row per delegation.</p>
 </div>
 
@@ -683,10 +723,10 @@ suspended. <code>input_error</code> says why a task was rejected before it ran:
 <p></p><hr><a id="method-Agent-get_subagent_results"></a><div class="section">
 <h3 id="agent-get-subagent-results-"><code>Agent$get_subagent_results()</code><a class="anchor" aria-label="anchor" href="#agent-get-subagent-results-"></a></h3>
 <p>Get the results of delegated runs.</p><div class="section">
-<h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
+<h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_subagent_results</span><span class="op">(</span>agent_name <span class="op">=</span> <span class="cn">NULL</span>, delegation_id <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
+<h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>agent_name</code></dt>
 <dd><p>Only return results from subagents with this name.</p></dd>
 
@@ -696,7 +736,7 @@ suspended. <code>input_error</code> says why a task was rejected before it ran:
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-11">Returns<a class="anchor" aria-label="anchor" href="#returns-11"></a></h4>
+<h4 id="returns-12">Returns<a class="anchor" aria-label="anchor" href="#returns-12"></a></h4>
 <p>A list of <a href="AgentResult.html">AgentResult</a> objects, oldest first. It holds <code>NULL</code>
 for runs that are still going, never started, or failed without a
 result.</p>
@@ -710,10 +750,10 @@ result.</p>
 still running, you get the turns completed so far. Reading them doesn't
 add anything to this agent's context. No disclosure checks are applied,
 so use <code>$inspect_subagents()</code> before showing history to users.</p><div class="section">
-<h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
+<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_subagent_messages</span><span class="op">(</span>agent_name <span class="op">=</span> <span class="cn">NULL</span>, session_id <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
+<h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>agent_name</code></dt>
 <dd><p>Only return turns from subagents with this name.</p></dd>
 
@@ -724,7 +764,7 @@ ID.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-12">Returns<a class="anchor" aria-label="anchor" href="#returns-12"></a></h4>
+<h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
 <p>A list with one list of ellmer turns per delegation.</p>
 </div>
 
@@ -735,14 +775,14 @@ ID.</p></dd>
 <p>See what each subagent was given at the start, or what its model context
 holds now, oldest first. Nothing is sent to a model. No disclosure checks
 are applied.</p><div class="section">
-<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
+<h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_subagent_contexts</span><span class="op">(</span></span>
 <span>  delegation_id <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  view <span class="op">=</span> <span class="st">"initial"</span>,</span>
 <span>  redact <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
+<h4 id="arguments-10">Arguments<a class="anchor" aria-label="anchor" href="#arguments-10"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>delegation_id</code></dt>
 <dd><p>Only return this delegation.</p></dd>
 
@@ -758,7 +798,7 @@ task, instructions and source text. Other metadata is still included.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-13">Returns<a class="anchor" aria-label="anchor" href="#returns-13"></a></h4>
+<h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
 <p>A list with one entry per delegation, <code>NULL</code> where nothing is
 available. For a finished subagent, <code>"current"</code> shows its context when
 it finished.</p>
@@ -770,10 +810,10 @@ it finished.</p>
 <h3 id="agent-observe-subagents-"><code>Agent$observe_subagents()</code><a class="anchor" aria-label="anchor" href="#agent-observe-subagents-"></a></h3>
 <p>Follow subagent activity as it happens. The returned subscription lets
 you poll for new events without affecting the subagents' runs.</p><div class="section">
-<h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
+<h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">observe_subagents</span><span class="op">(</span><span class="va">requester</span>, delegation_id <span class="op">=</span> <span class="cn">NULL</span>, after <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-10">Arguments<a class="anchor" aria-label="anchor" href="#arguments-10"></a></h4>
+<h4 id="arguments-11">Arguments<a class="anchor" aria-label="anchor" href="#arguments-11"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>requester</code></dt>
 <dd><p>Whoever is asking, as identified by your app (for
 example a user ID). The <code>delegation_disclosure</code> policy checks it on
@@ -789,7 +829,7 @@ resume from. <code>NULL</code> starts from now.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-14">Returns<a class="anchor" aria-label="anchor" href="#returns-14"></a></h4>
+<h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
 <p>A <a href="DelegationSubscription.html">DelegationSubscription</a>. Closing it stops observing but
 doesn't stop any subagent.</p>
 </div>
@@ -802,10 +842,10 @@ doesn't stop any subagent.</p>
 delegation graph, its own delegations stop too. This doesn't consult
 <code>delegation_disclosure</code>, so check that the user may do this before
 calling it. Models can't call this method.</p><div class="section">
-<h4 id="usage-15">Usage<a class="anchor" aria-label="anchor" href="#usage-15"></a></h4>
+<h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">interrupt_subagent</span><span class="op">(</span><span class="va">delegation_id</span>, reason <span class="op">=</span> <span class="st">"interrupted"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-11">Arguments<a class="anchor" aria-label="anchor" href="#arguments-11"></a></h4>
+<h4 id="arguments-12">Arguments<a class="anchor" aria-label="anchor" href="#arguments-12"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>delegation_id</code></dt>
 <dd><p>The delegation to stop.</p></dd>
 
@@ -815,7 +855,7 @@ calling it. Models can't call this method.</p><div class="section">
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-15">Returns<a class="anchor" aria-label="anchor" href="#returns-15"></a></h4>
+<h4 id="returns-16">Returns<a class="anchor" aria-label="anchor" href="#returns-16"></a></h4>
 <p><code>TRUE</code>, invisibly, if a run was stopped; <code>FALSE</code> if the
 delegation is unknown or already finished.</p>
 </div>
@@ -830,10 +870,10 @@ claimed), usage, the <a href="DelegationManifest.html">DelegationManifest</a> it
 Retained agents also report their total usage across tasks; unknown usage
 is <code>NULL</code>. Each view passes through the <code>delegation_disclosure</code> policy,
 which may redact it. Errors if <code>requester</code> isn't allowed. Nothing is run.</p><div class="section">
-<h4 id="usage-16">Usage<a class="anchor" aria-label="anchor" href="#usage-16"></a></h4>
+<h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">inspect_subagents</span><span class="op">(</span><span class="va">requester</span>, delegation_id <span class="op">=</span> <span class="cn">NULL</span>, transcript <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-12">Arguments<a class="anchor" aria-label="anchor" href="#arguments-12"></a></h4>
+<h4 id="arguments-13">Arguments<a class="anchor" aria-label="anchor" href="#arguments-13"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>requester</code></dt>
 <dd><p>Whoever is asking, as identified by your app. Never pass
 values that came from a model.</p></dd>
@@ -855,7 +895,7 @@ and the transcript record names what was.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-16">Returns<a class="anchor" aria-label="anchor" href="#returns-16"></a></h4>
+<h4 id="returns-17">Returns<a class="anchor" aria-label="anchor" href="#returns-17"></a></h4>
 <p>A list of views, one per delegation. Changing them doesn't
 affect any agent.</p>
 </div>
@@ -867,17 +907,17 @@ affect any agent.</p>
 <p>Export finished delegations, with their conversations, so you can store
 them and view them later with <code><a href="delegation_history.html">delegation_history()</a></code>. The export is a
 record to read, not something you can resume.</p><div class="section">
-<h4 id="usage-17">Usage<a class="anchor" aria-label="anchor" href="#usage-17"></a></h4>
+<h4 id="usage-18">Usage<a class="anchor" aria-label="anchor" href="#usage-18"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">export_subagents</span><span class="op">(</span><span class="va">requester</span>, delegation_id <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-13">Arguments<a class="anchor" aria-label="anchor" href="#arguments-13"></a></h4>
+<h4 id="arguments-14">Arguments<a class="anchor" aria-label="anchor" href="#arguments-14"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>requester, delegation_id</code></dt>
 <dd><p>See <code>$inspect_subagents()</code>.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-17">Returns<a class="anchor" aria-label="anchor" href="#returns-17"></a></h4>
+<h4 id="returns-18">Returns<a class="anchor" aria-label="anchor" href="#returns-18"></a></h4>
 <p>A plain list for <code><a href="delegation_history.html">delegation_history()</a></code>. Errors if a selected
 delegation is still running. Reading it back checks a
 <a href="DelegationDisclosure.html">DelegationDisclosure</a> again.</p>
@@ -889,10 +929,10 @@ delegation is still running. Reading it back checks a
 <h3 id="agent-read-subagent-result-"><code>Agent$read_subagent_result()</code><a class="anchor" aria-label="anchor" href="#agent-read-subagent-result-"></a></h3>
 <p>Read part of a large result that a subagent saved, using a reference
 from its <code>$inspect_subagents()</code> view. No tool or model is run.</p><div class="section">
-<h4 id="usage-18">Usage<a class="anchor" aria-label="anchor" href="#usage-18"></a></h4>
+<h4 id="usage-19">Usage<a class="anchor" aria-label="anchor" href="#usage-19"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">read_subagent_result</span><span class="op">(</span><span class="va">requester</span>, <span class="va">delegation_id</span>, <span class="va">reference</span>, offset <span class="op">=</span> <span class="fl">0L</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-14">Arguments<a class="anchor" aria-label="anchor" href="#arguments-14"></a></h4>
+<h4 id="arguments-15">Arguments<a class="anchor" aria-label="anchor" href="#arguments-15"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>requester, delegation_id</code></dt>
 <dd><p>See <code>$inspect_subagents()</code>.</p></dd>
 
@@ -906,7 +946,7 @@ view. Errors if it isn't there or the saved result is gone.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-18">Returns<a class="anchor" aria-label="anchor" href="#returns-18"></a></h4>
+<h4 id="returns-19">Returns<a class="anchor" aria-label="anchor" href="#returns-19"></a></h4>
 <p>The view after redaction: a list whose <code>result</code> holds up to
 8,192 characters from <code>offset</code>, with the next offset and total length.</p>
 </div>
@@ -920,7 +960,7 @@ view. Errors if it isn't there or the saved result is gone.</p></dd>
 The run continues until the model finishes, a usage limit is reached or
 it is interrupted. The <code>"stop"</code> event gives the reason, and <code>$last_run()</code>
 then returns the <a href="AgentResult.html">AgentResult</a>.</p><div class="section">
-<h4 id="usage-19">Usage<a class="anchor" aria-label="anchor" href="#usage-19"></a></h4>
+<h4 id="usage-20">Usage<a class="anchor" aria-label="anchor" href="#usage-20"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span></span>
 <span>  <span class="va">task</span>,</span>
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -931,7 +971,7 @@ then returns the <a href="AgentResult.html">AgentResult</a>.</p><div class="sect
 <span>  max_corrections <span class="op">=</span> <span class="fl">0L</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-15">Arguments<a class="anchor" aria-label="anchor" href="#arguments-15"></a></h4>
+<h4 id="arguments-16">Arguments<a class="anchor" aria-label="anchor" href="#arguments-16"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>task</code></dt>
 <dd><p>The task for the agent.</p></dd>
 
@@ -969,7 +1009,7 @@ Every attempt counts toward the run's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-19">Returns<a class="anchor" aria-label="anchor" href="#returns-19"></a></h4>
+<h4 id="returns-20">Returns<a class="anchor" aria-label="anchor" href="#returns-20"></a></h4>
 <p>A generator yielding <a href="AgentEvent.html">AgentEvent</a> objects.</p>
 </div>
 
@@ -980,7 +1020,7 @@ Every attempt counts toward the run's limits.</p></dd>
 <p>Run a task and wait for it to finish.</p>
 <p>Runs <code>$run()</code> to the end and returns the <a href="AgentResult.html">AgentResult</a>, which holds
 every event.</p><div class="section">
-<h4 id="usage-20">Usage<a class="anchor" aria-label="anchor" href="#usage-20"></a></h4>
+<h4 id="usage-21">Usage<a class="anchor" aria-label="anchor" href="#usage-21"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span></span>
 <span>  <span class="va">task</span>,</span>
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -991,7 +1031,7 @@ every event.</p><div class="section">
 <span>  max_corrections <span class="op">=</span> <span class="fl">0L</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-16">Arguments<a class="anchor" aria-label="anchor" href="#arguments-16"></a></h4>
+<h4 id="arguments-17">Arguments<a class="anchor" aria-label="anchor" href="#arguments-17"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>task</code></dt>
 <dd><p>The task for the agent.</p></dd>
 
@@ -1027,7 +1067,7 @@ Every attempt counts toward the run's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-20">Returns<a class="anchor" aria-label="anchor" href="#returns-20"></a></h4>
+<h4 id="returns-21">Returns<a class="anchor" aria-label="anchor" href="#returns-21"></a></h4>
 <p>An <a href="AgentResult.html">AgentResult</a> object.</p>
 </div>
 
@@ -1038,10 +1078,10 @@ Every attempt counts toward the run's limits.</p></dd>
 <p>Send a message and return the reply, like <code>ellmer::Chat$chat()</code>, with the
 agent's tools, permissions, hooks and usage limits applied. <code>$last_run()</code>
 then returns the full <a href="AgentResult.html">AgentResult</a>.</p><div class="section">
-<h4 id="usage-21">Usage<a class="anchor" aria-label="anchor" href="#usage-21"></a></h4>
+<h4 id="usage-22">Usage<a class="anchor" aria-label="anchor" href="#usage-22"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat</span><span class="op">(</span><span class="va">...</span>, echo <span class="op">=</span> <span class="cn">NULL</span>, run_context <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-17">Arguments<a class="anchor" aria-label="anchor" href="#arguments-17"></a></h4>
+<h4 id="arguments-18">Arguments<a class="anchor" aria-label="anchor" href="#arguments-18"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Message content, as for ellmer.</p></dd>
 
@@ -1056,7 +1096,7 @@ this run.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-21">Returns<a class="anchor" aria-label="anchor" href="#returns-21"></a></h4>
+<h4 id="returns-22">Returns<a class="anchor" aria-label="anchor" href="#returns-22"></a></h4>
 <p>The reply text.</p>
 </div>
 
@@ -1065,14 +1105,14 @@ this run.</p></dd>
 <p></p><hr><a id="method-Agent-chat_async"></a><div class="section">
 <h3 id="agent-chat-async-"><code>Agent$chat_async()</code><a class="anchor" aria-label="anchor" href="#agent-chat-async-"></a></h3>
 <p>Asynchronous version of <code>$chat()</code>.</p><div class="section">
-<h4 id="usage-22">Usage<a class="anchor" aria-label="anchor" href="#usage-22"></a></h4>
+<h4 id="usage-23">Usage<a class="anchor" aria-label="anchor" href="#usage-23"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat_async</span><span class="op">(</span></span>
 <span>  <span class="va">...</span>,</span>
 <span>  tool_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"concurrent"</span>, <span class="st">"sequential"</span><span class="op">)</span>,</span>
 <span>  run_context <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-18">Arguments<a class="anchor" aria-label="anchor" href="#arguments-18"></a></h4>
+<h4 id="arguments-19">Arguments<a class="anchor" aria-label="anchor" href="#arguments-19"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Message content, as for ellmer.</p></dd>
 
@@ -1087,7 +1127,7 @@ this run.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-22">Returns<a class="anchor" aria-label="anchor" href="#returns-22"></a></h4>
+<h4 id="returns-23">Returns<a class="anchor" aria-label="anchor" href="#returns-23"></a></h4>
 <p>A promise that resolves to the reply text.</p>
 </div>
 
@@ -1098,61 +1138,8 @@ this run.</p></dd>
 <p>Extract structured data, like
 <code>ellmer::Chat$chat_structured()</code>, with the agent's permissions, hooks and
 usage limits applied.</p><div class="section">
-<h4 id="usage-23">Usage<a class="anchor" aria-label="anchor" href="#usage-23"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat_structured</span><span class="op">(</span></span>
-<span>  <span class="va">...</span>,</span>
-<span>  <span class="va">type</span>,</span>
-<span>  echo <span class="op">=</span> <span class="st">"none"</span>,</span>
-<span>  convert <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  run_context <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  validate <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  max_corrections <span class="op">=</span> <span class="fl">0L</span></span>
-<span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div><p></p><div class="section">
-<h4 id="arguments-19">Arguments<a class="anchor" aria-label="anchor" href="#arguments-19"></a></h4>
-<p></p><div class="arguments"><dl><dt><code>...</code></dt>
-<dd><p>Message content, as for ellmer.</p></dd>
-
-      <dt><code>type</code></dt>
-<dd><p>An ellmer type describing the data, such as
-<code><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">ellmer::type_object()</a></code>.</p></dd>
-
-      <dt><code>echo</code></dt>
-<dd><p>Passed to ellmer.</p></dd>
-
-      <dt><code>convert</code></dt>
-<dd><p>Passed to ellmer: whether to convert the result to R
-objects.</p></dd>
-
-      <dt><code>run_context</code></dt>
-<dd><p>Named list merged into the agent's <code>run_context</code> for
-this run.</p></dd>
-
-      <dt><code>validate</code></dt>
-<dd><p>Optional function that checks the extracted value. Return
-<code>TRUE</code> to accept it, or <code>FALSE</code> or a message to reject it; a message is
-sent to the model as feedback. An error or any other return value, such
-as <code>NA</code>, ends the run with an error.</p></dd>
-
-      <dt><code>max_corrections</code></dt>
-<dd><p>How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the usage limits.</p></dd>
-
-
-</dl><p></p></div>
-</div><p></p><div class="section">
-<h4 id="returns-23">Returns<a class="anchor" aria-label="anchor" href="#returns-23"></a></h4>
-<p>The extracted data.</p>
-</div>
-
-</div>
-
-<p></p><hr><a id="method-Agent-chat_structured_async"></a><div class="section">
-<h3 id="agent-chat-structured-async-"><code>Agent$chat_structured_async()</code><a class="anchor" aria-label="anchor" href="#agent-chat-structured-async-"></a></h3>
-<p>Asynchronous version of <code>$chat_structured()</code>.</p><div class="section">
 <h4 id="usage-24">Usage<a class="anchor" aria-label="anchor" href="#usage-24"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat_structured_async</span><span class="op">(</span></span>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat_structured</span><span class="op">(</span></span>
 <span>  <span class="va">...</span>,</span>
 <span>  <span class="va">type</span>,</span>
 <span>  echo <span class="op">=</span> <span class="st">"none"</span>,</span>
@@ -1196,6 +1183,59 @@ Every attempt counts toward the usage limits.</p></dd>
 </dl><p></p></div>
 </div><p></p><div class="section">
 <h4 id="returns-24">Returns<a class="anchor" aria-label="anchor" href="#returns-24"></a></h4>
+<p>The extracted data.</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-Agent-chat_structured_async"></a><div class="section">
+<h3 id="agent-chat-structured-async-"><code>Agent$chat_structured_async()</code><a class="anchor" aria-label="anchor" href="#agent-chat-structured-async-"></a></h3>
+<p>Asynchronous version of <code>$chat_structured()</code>.</p><div class="section">
+<h4 id="usage-25">Usage<a class="anchor" aria-label="anchor" href="#usage-25"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">chat_structured_async</span><span class="op">(</span></span>
+<span>  <span class="va">...</span>,</span>
+<span>  <span class="va">type</span>,</span>
+<span>  echo <span class="op">=</span> <span class="st">"none"</span>,</span>
+<span>  convert <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  run_context <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  validate <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  max_corrections <span class="op">=</span> <span class="fl">0L</span></span>
+<span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-21">Arguments<a class="anchor" aria-label="anchor" href="#arguments-21"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>...</code></dt>
+<dd><p>Message content, as for ellmer.</p></dd>
+
+      <dt><code>type</code></dt>
+<dd><p>An ellmer type describing the data, such as
+<code><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">ellmer::type_object()</a></code>.</p></dd>
+
+      <dt><code>echo</code></dt>
+<dd><p>Passed to ellmer.</p></dd>
+
+      <dt><code>convert</code></dt>
+<dd><p>Passed to ellmer: whether to convert the result to R
+objects.</p></dd>
+
+      <dt><code>run_context</code></dt>
+<dd><p>Named list merged into the agent's <code>run_context</code> for
+this run.</p></dd>
+
+      <dt><code>validate</code></dt>
+<dd><p>Optional function that checks the extracted value. Return
+<code>TRUE</code> to accept it, or <code>FALSE</code> or a message to reject it; a message is
+sent to the model as feedback. An error or any other return value, such
+as <code>NA</code>, ends the run with an error.</p></dd>
+
+      <dt><code>max_corrections</code></dt>
+<dd><p>How many times to ask the model to fix a rejected
+value. Defaults to 0. If the value is still rejected, the run errors.
+Every attempt counts toward the usage limits.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-25">Returns<a class="anchor" aria-label="anchor" href="#returns-25"></a></h4>
 <p>A promise that resolves to the extracted data.</p>
 </div>
 
@@ -1205,7 +1245,7 @@ Every attempt counts toward the usage limits.</p></dd>
 <h3 id="agent-stream-"><code>Agent$stream()</code><a class="anchor" aria-label="anchor" href="#agent-stream-"></a></h3>
 <p>Stream a reply, like <code>ellmer::Chat$stream()</code>, with the agent's
 permissions, hooks and usage limits applied.</p><div class="section">
-<h4 id="usage-25">Usage<a class="anchor" aria-label="anchor" href="#usage-25"></a></h4>
+<h4 id="usage-26">Usage<a class="anchor" aria-label="anchor" href="#usage-26"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">stream</span><span class="op">(</span></span>
 <span>  <span class="va">...</span>,</span>
 <span>  stream <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"text"</span>, <span class="st">"content"</span><span class="op">)</span>,</span>
@@ -1215,7 +1255,7 @@ permissions, hooks and usage limits applied.</p><div class="section">
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-21">Arguments<a class="anchor" aria-label="anchor" href="#arguments-21"></a></h4>
+<h4 id="arguments-22">Arguments<a class="anchor" aria-label="anchor" href="#arguments-22"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Message content, as for ellmer.</p></dd>
 
@@ -1245,7 +1285,7 @@ agent's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-25">Returns<a class="anchor" aria-label="anchor" href="#returns-25"></a></h4>
+<h4 id="returns-26">Returns<a class="anchor" aria-label="anchor" href="#returns-26"></a></h4>
 <p>A generator.</p>
 </div>
 
@@ -1256,7 +1296,7 @@ agent's limits.</p></dd>
 <p>Asynchronous version of <code>$stream()</code>. This is the method shinychat uses:
 the stream is the same as ellmer's, with the agent's permissions, hooks,
 usage limits and compaction applied.</p><div class="section">
-<h4 id="usage-26">Usage<a class="anchor" aria-label="anchor" href="#usage-26"></a></h4>
+<h4 id="usage-27">Usage<a class="anchor" aria-label="anchor" href="#usage-27"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">stream_async</span><span class="op">(</span></span>
 <span>  <span class="va">...</span>,</span>
 <span>  tool_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"concurrent"</span>, <span class="st">"sequential"</span><span class="op">)</span>,</span>
@@ -1267,7 +1307,7 @@ usage limits and compaction applied.</p><div class="section">
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-22">Arguments<a class="anchor" aria-label="anchor" href="#arguments-22"></a></h4>
+<h4 id="arguments-23">Arguments<a class="anchor" aria-label="anchor" href="#arguments-23"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Message content, as for ellmer, including the attachment
 <code>Content</code> objects that shinychat sends.</p></dd>
@@ -1302,7 +1342,7 @@ agent's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-26">Returns<a class="anchor" aria-label="anchor" href="#returns-26"></a></h4>
+<h4 id="returns-27">Returns<a class="anchor" aria-label="anchor" href="#returns-27"></a></h4>
 <p>An asynchronous generator suitable for <code><a href="https://posit-dev.github.io/shinychat/r/reference/chat_append.html" class="external-link">shinychat::chat_append()</a></code>.
 <code><a href="stream_result.html">stream_result()</a></code> gives a promise of this run's <a href="AgentResult.html">AgentResult</a>.</p>
 </div>
@@ -1312,10 +1352,10 @@ agent's limits.</p></dd>
 <p></p><hr><a id="method-Agent-last_run"></a><div class="section">
 <h3 id="agent-last-run-"><code>Agent$last_run()</code><a class="anchor" aria-label="anchor" href="#agent-last-run-"></a></h3>
 <p>Get the result of the most recent run.</p><div class="section">
-<h4 id="usage-27">Usage<a class="anchor" aria-label="anchor" href="#usage-27"></a></h4>
+<h4 id="usage-28">Usage<a class="anchor" aria-label="anchor" href="#usage-28"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">last_run</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-27">Returns<a class="anchor" aria-label="anchor" href="#returns-27"></a></h4>
+<h4 id="returns-28">Returns<a class="anchor" aria-label="anchor" href="#returns-28"></a></h4>
 <p>An <a href="AgentResult.html">AgentResult</a>, or <code>NULL</code> before the first run finishes.</p>
 </div>
 
@@ -1324,10 +1364,10 @@ agent's limits.</p></dd>
 <p></p><hr><a id="method-Agent-last_compaction"></a><div class="section">
 <h3 id="agent-last-compaction-"><code>Agent$last_compaction()</code><a class="anchor" aria-label="anchor" href="#agent-last-compaction-"></a></h3>
 <p>Get the result of the most recent compaction.</p><div class="section">
-<h4 id="usage-28">Usage<a class="anchor" aria-label="anchor" href="#usage-28"></a></h4>
+<h4 id="usage-29">Usage<a class="anchor" aria-label="anchor" href="#usage-29"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">last_compaction</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-28">Returns<a class="anchor" aria-label="anchor" href="#returns-28"></a></h4>
+<h4 id="returns-29">Returns<a class="anchor" aria-label="anchor" href="#returns-29"></a></h4>
 <p>A <a href="DeputyCompaction.html">DeputyCompaction</a>, or <code>NULL</code> if there hasn't been one.</p>
 </div>
 
@@ -1337,10 +1377,10 @@ agent's limits.</p></dd>
 <h3 id="agent-resolve-tool-result-"><code>Agent$resolve_tool_result()</code><a class="anchor" aria-label="anchor" href="#agent-resolve-tool-result-"></a></h3>
 <p>Get the full value of a large tool result that was saved
 outside the model context.</p><div class="section">
-<h4 id="usage-29">Usage<a class="anchor" aria-label="anchor" href="#usage-29"></a></h4>
+<h4 id="usage-30">Usage<a class="anchor" aria-label="anchor" href="#usage-30"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">resolve_tool_result</span><span class="op">(</span><span class="va">reference</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-23">Arguments<a class="anchor" aria-label="anchor" href="#arguments-23"></a></h4>
+<h4 id="arguments-24">Arguments<a class="anchor" aria-label="anchor" href="#arguments-24"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>reference</code></dt>
 <dd><p>A <code>deputy://tool-result/...</code> reference, or text
 containing one, such as the placeholder the model saw.</p></dd>
@@ -1348,7 +1388,7 @@ containing one, such as the placeholder the model saw.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-29">Returns<a class="anchor" aria-label="anchor" href="#returns-29"></a></h4>
+<h4 id="returns-30">Returns<a class="anchor" aria-label="anchor" href="#returns-30"></a></h4>
 <p>The stored R value. ellmer content objects saved during
 compaction come back as text.</p>
 </div>
@@ -1361,10 +1401,10 @@ compaction come back as text.</p>
 the conversation with a preview and a reference in place of it (see
 <code><a href="tool_result_reference.html">tool_result_reference()</a></code>): its value, its error message, or its list
 of content objects.</p><div class="section">
-<h4 id="usage-30">Usage<a class="anchor" aria-label="anchor" href="#usage-30"></a></h4>
+<h4 id="usage-31">Usage<a class="anchor" aria-label="anchor" href="#usage-31"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">restore_tool_result</span><span class="op">(</span><span class="va">content</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-24">Arguments<a class="anchor" aria-label="anchor" href="#arguments-24"></a></h4>
+<h4 id="arguments-25">Arguments<a class="anchor" aria-label="anchor" href="#arguments-25"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>content</code></dt>
 <dd><p>An ellmer <a href="https://ellmer.tidyverse.org/reference/Content.html" class="external-link">ContentToolResult</a>,
 such as one from <code>$get_turns()</code>.</p></dd>
@@ -1372,7 +1412,7 @@ such as one from <code>$get_turns()</code>.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-30">Returns<a class="anchor" aria-label="anchor" href="#returns-30"></a></h4>
+<h4 id="returns-31">Returns<a class="anchor" aria-label="anchor" href="#returns-31"></a></h4>
 <p><code>content</code> with what the tool returned. <code>content</code> unchanged when
 it holds no reference, or the result can no longer be read, for
 example after <code>$clear_tool_results()</code>.</p>
@@ -1389,10 +1429,10 @@ References to them in the conversation stop resolving and the model
 sees only their previews. A session saved with <code>$save_session()</code> keeps
 its own copy. This errors while the agent, or one it retains, is
 running.</p><div class="section">
-<h4 id="usage-31">Usage<a class="anchor" aria-label="anchor" href="#usage-31"></a></h4>
+<h4 id="usage-32">Usage<a class="anchor" aria-label="anchor" href="#usage-32"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">clear_tool_results</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-31">Returns<a class="anchor" aria-label="anchor" href="#returns-31"></a></h4>
+<h4 id="returns-32">Returns<a class="anchor" aria-label="anchor" href="#returns-32"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1404,10 +1444,10 @@ running.</p><div class="section">
 <code>$add_turn()</code> does. Subagent tool calls shown in them, as
 <code>$get_turns()</code> returns them, stay in the conversation but are not sent
 to the model.</p><div class="section">
-<h4 id="usage-32">Usage<a class="anchor" aria-label="anchor" href="#usage-32"></a></h4>
+<h4 id="usage-33">Usage<a class="anchor" aria-label="anchor" href="#usage-33"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">add_turn</span><span class="op">(</span><span class="va">user</span>, <span class="va">assistant</span>, log_tokens <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-25">Arguments<a class="anchor" aria-label="anchor" href="#arguments-25"></a></h4>
+<h4 id="arguments-26">Arguments<a class="anchor" aria-label="anchor" href="#arguments-26"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>user</code></dt>
 <dd><p>A user turn.</p></dd>
 
@@ -1420,7 +1460,7 @@ to the model.</p><div class="section">
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-32">Returns<a class="anchor" aria-label="anchor" href="#returns-32"></a></h4>
+<h4 id="returns-33">Returns<a class="anchor" aria-label="anchor" href="#returns-33"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1434,10 +1474,10 @@ sources. The note is part of the conversation <code>$get_turns()</code> returns,
 after the turn's other contents, so a saved chat history keeps it,
 but it is never sent to the model. A turn that compaction removed
 from the model's context can still take a note.</p><div class="section">
-<h4 id="usage-33">Usage<a class="anchor" aria-label="anchor" href="#usage-33"></a></h4>
+<h4 id="usage-34">Usage<a class="anchor" aria-label="anchor" href="#usage-34"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">add_note</span><span class="op">(</span><span class="va">turn</span>, <span class="va">content</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-26">Arguments<a class="anchor" aria-label="anchor" href="#arguments-26"></a></h4>
+<h4 id="arguments-27">Arguments<a class="anchor" aria-label="anchor" href="#arguments-27"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>turn</code></dt>
 <dd><p>Position of the turn in <code>$get_turns()</code>.</p></dd>
 
@@ -1449,7 +1489,7 @@ the model's context when the conversation is restored.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-33">Returns<a class="anchor" aria-label="anchor" href="#returns-33"></a></h4>
+<h4 id="returns-34">Returns<a class="anchor" aria-label="anchor" href="#returns-34"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1468,10 +1508,10 @@ reply that delegated them; the model never sees them. Notes added
 with <code>$add_note()</code> come last in their turns. A tool error is
 returned as a plain condition with the same message, so the
 conversation can be saved and read back by shinychat's history.</p><div class="section">
-<h4 id="usage-34">Usage<a class="anchor" aria-label="anchor" href="#usage-34"></a></h4>
+<h4 id="usage-35">Usage<a class="anchor" aria-label="anchor" href="#usage-35"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_turns</span><span class="op">(</span>include_system_prompt <span class="op">=</span> <span class="cn">FALSE</span>, activity <span class="op">=</span> <span class="cn">TRUE</span>, notes <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-27">Arguments<a class="anchor" aria-label="anchor" href="#arguments-27"></a></h4>
+<h4 id="arguments-28">Arguments<a class="anchor" aria-label="anchor" href="#arguments-28"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>include_system_prompt</code></dt>
 <dd><p>Include the system prompt as a turn.</p></dd>
 
@@ -1486,7 +1526,7 @@ model was given can leave them out.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-34">Returns<a class="anchor" aria-label="anchor" href="#returns-34"></a></h4>
+<h4 id="returns-35">Returns<a class="anchor" aria-label="anchor" href="#returns-35"></a></h4>
 <p>A list of ellmer turns.</p>
 </div>
 
@@ -1497,10 +1537,10 @@ model was given can leave them out.</p></dd>
 <p>Get the turns the model currently sees. After compaction
 this is shorter than <code>$get_turns()</code>, and tool results cleared by
 <code>$microcompact()</code> show their marker.</p><div class="section">
-<h4 id="usage-35">Usage<a class="anchor" aria-label="anchor" href="#usage-35"></a></h4>
+<h4 id="usage-36">Usage<a class="anchor" aria-label="anchor" href="#usage-36"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_context_turns</span><span class="op">(</span>include_system_prompt <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-28">Arguments<a class="anchor" aria-label="anchor" href="#arguments-28"></a></h4>
+<h4 id="arguments-29">Arguments<a class="anchor" aria-label="anchor" href="#arguments-29"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>include_system_prompt</code></dt>
 <dd><p>Include the system prompt, with any
 compaction summary, as a turn.</p></dd>
@@ -1508,7 +1548,7 @@ compaction summary, as a turn.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-35">Returns<a class="anchor" aria-label="anchor" href="#returns-35"></a></h4>
+<h4 id="returns-36">Returns<a class="anchor" aria-label="anchor" href="#returns-36"></a></h4>
 <p>A list of ellmer turns.</p>
 </div>
 
@@ -1522,17 +1562,17 @@ removed. During a run, usage counted so far still counts. Subagent
 tool calls and notes in <code>value</code> (the contents the agent's <code>notes</code>
 function recognizes) stay in the conversation but are not sent to the
 model.</p><div class="section">
-<h4 id="usage-36">Usage<a class="anchor" aria-label="anchor" href="#usage-36"></a></h4>
+<h4 id="usage-37">Usage<a class="anchor" aria-label="anchor" href="#usage-37"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_turns</span><span class="op">(</span><span class="va">value</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-29">Arguments<a class="anchor" aria-label="anchor" href="#arguments-29"></a></h4>
+<h4 id="arguments-30">Arguments<a class="anchor" aria-label="anchor" href="#arguments-30"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>value</code></dt>
 <dd><p>A list of ellmer turns.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-36">Returns<a class="anchor" aria-label="anchor" href="#returns-36"></a></h4>
+<h4 id="returns-37">Returns<a class="anchor" aria-label="anchor" href="#returns-37"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1542,10 +1582,10 @@ model.</p><div class="section">
 <h3 id="agent-get-system-prompt-"><code>Agent$get_system_prompt()</code><a class="anchor" aria-label="anchor" href="#agent-get-system-prompt-"></a></h3>
 <p>Get the system prompt, as ellmer's <code>$get_system_prompt()</code>
 does. After compaction it includes the conversation summary.</p><div class="section">
-<h4 id="usage-37">Usage<a class="anchor" aria-label="anchor" href="#usage-37"></a></h4>
+<h4 id="usage-38">Usage<a class="anchor" aria-label="anchor" href="#usage-38"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_system_prompt</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-37">Returns<a class="anchor" aria-label="anchor" href="#returns-37"></a></h4>
+<h4 id="returns-38">Returns<a class="anchor" aria-label="anchor" href="#returns-38"></a></h4>
 <p>The system prompt or <code>NULL</code>.</p>
 </div>
 
@@ -1563,10 +1603,10 @@ the end of the prompt, as compaction put it there, unless
 <code>keep_summary</code> is <code>FALSE</code>. With <code>value = NULL</code>, the system prompt holds
 only the loaded skills' prompts and the summary, or is <code>NULL</code> if there
 are none.</p><div class="section">
-<h4 id="usage-38">Usage<a class="anchor" aria-label="anchor" href="#usage-38"></a></h4>
+<h4 id="usage-39">Usage<a class="anchor" aria-label="anchor" href="#usage-39"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_system_prompt</span><span class="op">(</span><span class="va">value</span>, keep_summary <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-30">Arguments<a class="anchor" aria-label="anchor" href="#arguments-30"></a></h4>
+<h4 id="arguments-31">Arguments<a class="anchor" aria-label="anchor" href="#arguments-31"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>value</code></dt>
 <dd><p>The new system prompt or <code>NULL</code>.</p></dd>
 
@@ -1578,7 +1618,7 @@ summary.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-38">Returns<a class="anchor" aria-label="anchor" href="#returns-38"></a></h4>
+<h4 id="returns-39">Returns<a class="anchor" aria-label="anchor" href="#returns-39"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1587,10 +1627,10 @@ summary.</p></dd>
 <p></p><hr><a id="method-Agent-get_tools"></a><div class="section">
 <h3 id="agent-get-tools-"><code>Agent$get_tools()</code><a class="anchor" aria-label="anchor" href="#agent-get-tools-"></a></h3>
 <p>Get the registered tools, as ellmer's <code>$get_tools()</code> does.</p><div class="section">
-<h4 id="usage-39">Usage<a class="anchor" aria-label="anchor" href="#usage-39"></a></h4>
+<h4 id="usage-40">Usage<a class="anchor" aria-label="anchor" href="#usage-40"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_tools</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-39">Returns<a class="anchor" aria-label="anchor" href="#returns-39"></a></h4>
+<h4 id="returns-40">Returns<a class="anchor" aria-label="anchor" href="#returns-40"></a></h4>
 <p>A named list of ellmer tool definitions.</p>
 </div>
 
@@ -1600,17 +1640,17 @@ summary.</p></dd>
 <h3 id="agent-set-tools-"><code>Agent$set_tools()</code><a class="anchor" aria-label="anchor" href="#agent-set-tools-"></a></h3>
 <p>Replace all registered tools. The new tools are checked and
 wrapped as in <code>$register_tools()</code>.</p><div class="section">
-<h4 id="usage-40">Usage<a class="anchor" aria-label="anchor" href="#usage-40"></a></h4>
+<h4 id="usage-41">Usage<a class="anchor" aria-label="anchor" href="#usage-41"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_tools</span><span class="op">(</span><span class="va">tools</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-31">Arguments<a class="anchor" aria-label="anchor" href="#arguments-31"></a></h4>
+<h4 id="arguments-32">Arguments<a class="anchor" aria-label="anchor" href="#arguments-32"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>tools</code></dt>
 <dd><p>A list of ellmer tool definitions.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-40">Returns<a class="anchor" aria-label="anchor" href="#returns-40"></a></h4>
+<h4 id="returns-41">Returns<a class="anchor" aria-label="anchor" href="#returns-41"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1619,17 +1659,17 @@ wrapped as in <code>$register_tools()</code>.</p><div class="section">
 <p></p><hr><a id="method-Agent-get_tokens"></a><div class="section">
 <h3 id="agent-get-tokens-"><code>Agent$get_tokens()</code><a class="anchor" aria-label="anchor" href="#agent-get-tokens-"></a></h3>
 <p>Get token usage by turn, as ellmer's <code>$get_tokens()</code> does.</p><div class="section">
-<h4 id="usage-41">Usage<a class="anchor" aria-label="anchor" href="#usage-41"></a></h4>
+<h4 id="usage-42">Usage<a class="anchor" aria-label="anchor" href="#usage-42"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_tokens</span><span class="op">(</span>include_system_prompt <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-32">Arguments<a class="anchor" aria-label="anchor" href="#arguments-32"></a></h4>
+<h4 id="arguments-33">Arguments<a class="anchor" aria-label="anchor" href="#arguments-33"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>include_system_prompt</code></dt>
 <dd><p>Deprecated; passed to ellmer.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-41">Returns<a class="anchor" aria-label="anchor" href="#returns-41"></a></h4>
+<h4 id="returns-42">Returns<a class="anchor" aria-label="anchor" href="#returns-42"></a></h4>
 <p>A data frame.</p>
 </div>
 
@@ -1638,17 +1678,17 @@ wrapped as in <code>$register_tools()</code>.</p><div class="section">
 <p></p><hr><a id="method-Agent-get_cost"></a><div class="section">
 <h3 id="agent-get-cost-"><code>Agent$get_cost()</code><a class="anchor" aria-label="anchor" href="#agent-get-cost-"></a></h3>
 <p>Get the estimated cost, as ellmer's <code>$get_cost()</code> does.</p><div class="section">
-<h4 id="usage-42">Usage<a class="anchor" aria-label="anchor" href="#usage-42"></a></h4>
+<h4 id="usage-43">Usage<a class="anchor" aria-label="anchor" href="#usage-43"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_cost</span><span class="op">(</span>include <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"all"</span>, <span class="st">"last"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-33">Arguments<a class="anchor" aria-label="anchor" href="#arguments-33"></a></h4>
+<h4 id="arguments-34">Arguments<a class="anchor" aria-label="anchor" href="#arguments-34"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>include</code></dt>
 <dd><p><code>"all"</code> for every turn or <code>"last"</code> for the latest request.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-42">Returns<a class="anchor" aria-label="anchor" href="#returns-42"></a></h4>
+<h4 id="returns-43">Returns<a class="anchor" aria-label="anchor" href="#returns-43"></a></h4>
 <p>The cost, as returned by ellmer.</p>
 </div>
 
@@ -1657,10 +1697,10 @@ wrapped as in <code>$register_tools()</code>.</p><div class="section">
 <p></p><hr><a id="method-Agent-token_count"></a><div class="section">
 <h3 id="agent-token-count-"><code>Agent$token_count()</code><a class="anchor" aria-label="anchor" href="#agent-token-count-"></a></h3>
 <p>Count tokens, as ellmer's <code>$token_count()</code> does.</p><div class="section">
-<h4 id="usage-43">Usage<a class="anchor" aria-label="anchor" href="#usage-43"></a></h4>
+<h4 id="usage-44">Usage<a class="anchor" aria-label="anchor" href="#usage-44"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">token_count</span><span class="op">(</span><span class="va">...</span>, include <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"new"</span>, <span class="st">"complete"</span><span class="op">)</span>, type <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-34">Arguments<a class="anchor" aria-label="anchor" href="#arguments-34"></a></h4>
+<h4 id="arguments-35">Arguments<a class="anchor" aria-label="anchor" href="#arguments-35"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>...</code></dt>
 <dd><p>Message content, as for ellmer.</p></dd>
 
@@ -1674,7 +1714,7 @@ the whole context too.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-43">Returns<a class="anchor" aria-label="anchor" href="#returns-43"></a></h4>
+<h4 id="returns-44">Returns<a class="anchor" aria-label="anchor" href="#returns-44"></a></h4>
 <p>Estimated token count.</p>
 </div>
 
@@ -1683,10 +1723,10 @@ the whole context too.</p></dd>
 <p></p><hr><a id="method-Agent-get_provider"></a><div class="section">
 <h3 id="agent-get-provider-"><code>Agent$get_provider()</code><a class="anchor" aria-label="anchor" href="#agent-get-provider-"></a></h3>
 <p>Get the ellmer provider.</p><div class="section">
-<h4 id="usage-44">Usage<a class="anchor" aria-label="anchor" href="#usage-44"></a></h4>
+<h4 id="usage-45">Usage<a class="anchor" aria-label="anchor" href="#usage-45"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_provider</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-44">Returns<a class="anchor" aria-label="anchor" href="#returns-44"></a></h4>
+<h4 id="returns-45">Returns<a class="anchor" aria-label="anchor" href="#returns-45"></a></h4>
 <p>An ellmer provider object.</p>
 </div>
 
@@ -1695,10 +1735,10 @@ the whole context too.</p></dd>
 <p></p><hr><a id="method-Agent-get_model"></a><div class="section">
 <h3 id="agent-get-model-"><code>Agent$get_model()</code><a class="anchor" aria-label="anchor" href="#agent-get-model-"></a></h3>
 <p>Get the model name.</p><div class="section">
-<h4 id="usage-45">Usage<a class="anchor" aria-label="anchor" href="#usage-45"></a></h4>
+<h4 id="usage-46">Usage<a class="anchor" aria-label="anchor" href="#usage-46"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_model</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-45">Returns<a class="anchor" aria-label="anchor" href="#returns-45"></a></h4>
+<h4 id="returns-46">Returns<a class="anchor" aria-label="anchor" href="#returns-46"></a></h4>
 <p>The model name.</p>
 </div>
 
@@ -1707,10 +1747,10 @@ the whole context too.</p></dd>
 <p></p><hr><a id="method-Agent-get_model_object"></a><div class="section">
 <h3 id="agent-get-model-object-"><code>Agent$get_model_object()</code><a class="anchor" aria-label="anchor" href="#agent-get-model-object-"></a></h3>
 <p>Get ellmer's model object.</p><div class="section">
-<h4 id="usage-46">Usage<a class="anchor" aria-label="anchor" href="#usage-46"></a></h4>
+<h4 id="usage-47">Usage<a class="anchor" aria-label="anchor" href="#usage-47"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_model_object</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-46">Returns<a class="anchor" aria-label="anchor" href="#returns-46"></a></h4>
+<h4 id="returns-47">Returns<a class="anchor" aria-label="anchor" href="#returns-47"></a></h4>
 <p>An ellmer model object, including parameters and extra arguments.</p>
 </div>
 
@@ -1719,17 +1759,17 @@ the whole context too.</p></dd>
 <p></p><hr><a id="method-Agent-set_model"></a><div class="section">
 <h3 id="agent-set-model-"><code>Agent$set_model()</code><a class="anchor" aria-label="anchor" href="#agent-set-model-"></a></h3>
 <p>Change the model.</p><div class="section">
-<h4 id="usage-47">Usage<a class="anchor" aria-label="anchor" href="#usage-47"></a></h4>
+<h4 id="usage-48">Usage<a class="anchor" aria-label="anchor" href="#usage-48"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_model</span><span class="op">(</span><span class="va">model</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-35">Arguments<a class="anchor" aria-label="anchor" href="#arguments-35"></a></h4>
+<h4 id="arguments-36">Arguments<a class="anchor" aria-label="anchor" href="#arguments-36"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>model</code></dt>
 <dd><p>Model name.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-47">Returns<a class="anchor" aria-label="anchor" href="#returns-47"></a></h4>
+<h4 id="returns-48">Returns<a class="anchor" aria-label="anchor" href="#returns-48"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1749,10 +1789,10 @@ replaced Chat is left with no tools or tool callbacks. Callbacks you
 registered directly on it are not moved; register them with
 <code>$on_tool_request()</code> and <code>$on_tool_result()</code> instead. An agent whose
 Chat another agent also uses can't replace it.</p><div class="section">
-<h4 id="usage-48">Usage<a class="anchor" aria-label="anchor" href="#usage-48"></a></h4>
+<h4 id="usage-49">Usage<a class="anchor" aria-label="anchor" href="#usage-49"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_chat</span><span class="op">(</span><span class="va">chat</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-36">Arguments<a class="anchor" aria-label="anchor" href="#arguments-36"></a></h4>
+<h4 id="arguments-37">Arguments<a class="anchor" aria-label="anchor" href="#arguments-37"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>chat</code></dt>
 <dd><p>An ellmer Chat with no turns or tools, not used by another
 agent. Its system prompt is
@@ -1762,7 +1802,7 @@ Chats: remove them with <code>$set_tools()</code> first.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-48">Returns<a class="anchor" aria-label="anchor" href="#returns-48"></a></h4>
+<h4 id="returns-49">Returns<a class="anchor" aria-label="anchor" href="#returns-49"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1773,10 +1813,10 @@ Chats: remove them with <code>$set_tools()</code> first.</p></dd>
 <p>Replace the <a href="ContextPolicy.html">ContextPolicy</a>, for example to compact at a different size
 after switching to a model with a larger or smaller context window. The
 new policy applies from the next run.</p><div class="section">
-<h4 id="usage-49">Usage<a class="anchor" aria-label="anchor" href="#usage-49"></a></h4>
+<h4 id="usage-50">Usage<a class="anchor" aria-label="anchor" href="#usage-50"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_context_policy</span><span class="op">(</span><span class="va">context_policy</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-37">Arguments<a class="anchor" aria-label="anchor" href="#arguments-37"></a></h4>
+<h4 id="arguments-38">Arguments<a class="anchor" aria-label="anchor" href="#arguments-38"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>context_policy</code></dt>
 <dd><p>A <a href="ContextPolicy.html">ContextPolicy</a>. It must use the same
 <code>offload_dir</code> as the current policy, because large tool results that
@@ -1785,7 +1825,7 @@ were already saved are read back from there.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-49">Returns<a class="anchor" aria-label="anchor" href="#returns-49"></a></h4>
+<h4 id="returns-50">Returns<a class="anchor" aria-label="anchor" href="#returns-50"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -1799,10 +1839,10 @@ hooks.</p>
 servers, not in R, so they are checked once, when you register them. The
 permissions must have <code>web = TRUE</code>, list the tool in <code>tool_allowlist</code> and
 have no <code>can_use_tool</code> callback.</p><div class="section">
-<h4 id="usage-50">Usage<a class="anchor" aria-label="anchor" href="#usage-50"></a></h4>
+<h4 id="usage-51">Usage<a class="anchor" aria-label="anchor" href="#usage-51"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">register_tool</span><span class="op">(</span><span class="va">tool</span>, replace <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-38">Arguments<a class="anchor" aria-label="anchor" href="#arguments-38"></a></h4>
+<h4 id="arguments-39">Arguments<a class="anchor" aria-label="anchor" href="#arguments-39"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>tool</code></dt>
 <dd><p>A tool created with <code><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">ellmer::tool()</a></code> or a supported
 provider-native web tool.</p></dd>
@@ -1814,7 +1854,7 @@ If <code>FALSE</code> (the default), a name clash is an error.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-50">Returns<a class="anchor" aria-label="anchor" href="#returns-50"></a></h4>
+<h4 id="returns-51">Returns<a class="anchor" aria-label="anchor" href="#returns-51"></a></h4>
 <p>The agent, invisibly, for chaining.</p>
 </div>
 
@@ -1825,10 +1865,10 @@ If <code>FALSE</code> (the default), a name clash is an error.</p></dd>
 <p>Add several tools, as <code>$register_tool()</code> does. All of them are checked
 before any is added, so if one fails, none are added. List names are
 ignored: each tool keeps its own name.</p><div class="section">
-<h4 id="usage-51">Usage<a class="anchor" aria-label="anchor" href="#usage-51"></a></h4>
+<h4 id="usage-52">Usage<a class="anchor" aria-label="anchor" href="#usage-52"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">register_tools</span><span class="op">(</span><span class="va">tools</span>, replace <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-39">Arguments<a class="anchor" aria-label="anchor" href="#arguments-39"></a></h4>
+<h4 id="arguments-40">Arguments<a class="anchor" aria-label="anchor" href="#arguments-40"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>tools</code></dt>
 <dd><p>A list of tools created with <code><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">ellmer::tool()</a></code> or supported
 provider-native web tools.</p></dd>
@@ -1841,7 +1881,7 @@ same name in <code>tools</code> are always an error.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-51">Returns<a class="anchor" aria-label="anchor" href="#returns-51"></a></h4>
+<h4 id="returns-52">Returns<a class="anchor" aria-label="anchor" href="#returns-52"></a></h4>
 <p>The agent, invisibly, for chaining.</p>
 </div>
 
@@ -1851,32 +1891,12 @@ same name in <code>tools</code> are always an error.</p></dd>
 <h3 id="agent-on-tool-request-"><code>Agent$on_tool_request()</code><a class="anchor" aria-label="anchor" href="#agent-on-tool-request-"></a></h3>
 <p>Add a callback that runs when the model requests a tool, as
 ellmer's <code>$on_tool_request()</code> does.</p><div class="section">
-<h4 id="usage-52">Usage<a class="anchor" aria-label="anchor" href="#usage-52"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">on_tool_request</span><span class="op">(</span><span class="va">callback</span><span class="op">)</span></span></code></pre></div><p></p></div>
-</div><p></p><div class="section">
-<h4 id="arguments-40">Arguments<a class="anchor" aria-label="anchor" href="#arguments-40"></a></h4>
-<p></p><div class="arguments"><dl><dt><code>callback</code></dt>
-<dd><p>A function with one <code>request</code> argument.</p></dd>
-
-
-</dl><p></p></div>
-</div><p></p><div class="section">
-<h4 id="returns-52">Returns<a class="anchor" aria-label="anchor" href="#returns-52"></a></h4>
-<p>A function that removes the callback.</p>
-</div>
-
-</div>
-
-<p></p><hr><a id="method-Agent-on_tool_result"></a><div class="section">
-<h3 id="agent-on-tool-result-"><code>Agent$on_tool_result()</code><a class="anchor" aria-label="anchor" href="#agent-on-tool-result-"></a></h3>
-<p>Add a callback that runs when a tool returns a result, as
-ellmer's <code>$on_tool_result()</code> does.</p><div class="section">
 <h4 id="usage-53">Usage<a class="anchor" aria-label="anchor" href="#usage-53"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">on_tool_result</span><span class="op">(</span><span class="va">callback</span><span class="op">)</span></span></code></pre></div><p></p></div>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">on_tool_request</span><span class="op">(</span><span class="va">callback</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
 <h4 id="arguments-41">Arguments<a class="anchor" aria-label="anchor" href="#arguments-41"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>callback</code></dt>
-<dd><p>A function with one <code>result</code> argument.</p></dd>
+<dd><p>A function with one <code>request</code> argument.</p></dd>
 
 
 </dl><p></p></div>
@@ -1887,22 +1907,42 @@ ellmer's <code>$on_tool_result()</code> does.</p><div class="section">
 
 </div>
 
+<p></p><hr><a id="method-Agent-on_tool_result"></a><div class="section">
+<h3 id="agent-on-tool-result-"><code>Agent$on_tool_result()</code><a class="anchor" aria-label="anchor" href="#agent-on-tool-result-"></a></h3>
+<p>Add a callback that runs when a tool returns a result, as
+ellmer's <code>$on_tool_result()</code> does.</p><div class="section">
+<h4 id="usage-54">Usage<a class="anchor" aria-label="anchor" href="#usage-54"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">on_tool_result</span><span class="op">(</span><span class="va">callback</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-42">Arguments<a class="anchor" aria-label="anchor" href="#arguments-42"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>callback</code></dt>
+<dd><p>A function with one <code>result</code> argument.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-54">Returns<a class="anchor" aria-label="anchor" href="#returns-54"></a></h4>
+<p>A function that removes the callback.</p>
+</div>
+
+</div>
+
 <p></p><hr><a id="method-Agent-add_hook"></a><div class="section">
 <h3 id="agent-add-hook-"><code>Agent$add_hook()</code><a class="anchor" aria-label="anchor" href="#agent-add-hook-"></a></h3>
 <p>Add a hook. Hooks run at set points in a run (see <a href="HookEvent.html">HookEvent</a>). They can
 observe the run and, at some points, change it, for example by denying a
 tool call.</p><div class="section">
-<h4 id="usage-54">Usage<a class="anchor" aria-label="anchor" href="#usage-54"></a></h4>
+<h4 id="usage-55">Usage<a class="anchor" aria-label="anchor" href="#usage-55"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">add_hook</span><span class="op">(</span><span class="va">hook</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-42">Arguments<a class="anchor" aria-label="anchor" href="#arguments-42"></a></h4>
+<h4 id="arguments-43">Arguments<a class="anchor" aria-label="anchor" href="#arguments-43"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>hook</code></dt>
 <dd><p>A <a href="HookMatcher.html">HookMatcher</a> object.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-54">Returns<a class="anchor" aria-label="anchor" href="#returns-54"></a></h4>
+<h4 id="returns-55">Returns<a class="anchor" aria-label="anchor" href="#returns-55"></a></h4>
 <p>The agent, invisibly, for chaining.</p>
 </div><p></p><div class="section">
 <h4 id="examples">Examples<a class="anchor" aria-label="anchor" href="#examples"></a></h4>
@@ -1926,10 +1966,10 @@ tool call.</p><div class="section">
 <h3 id="agent-turns-"><code>Agent$turns()</code><a class="anchor" aria-label="anchor" href="#agent-turns-"></a></h3>
 <p>Get the whole conversation, including turns removed by compaction. The
 same as <code>$get_turns()</code>.</p><div class="section">
-<h4 id="usage-55">Usage<a class="anchor" aria-label="anchor" href="#usage-55"></a></h4>
+<h4 id="usage-56">Usage<a class="anchor" aria-label="anchor" href="#usage-56"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">turns</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-55">Returns<a class="anchor" aria-label="anchor" href="#returns-55"></a></h4>
+<h4 id="returns-56">Returns<a class="anchor" aria-label="anchor" href="#returns-56"></a></h4>
 <p>A list of ellmer turns.</p>
 </div>
 
@@ -1939,17 +1979,17 @@ same as <code>$get_turns()</code>.</p><div class="section">
 <h3 id="agent-last-turn-"><code>Agent$last_turn()</code><a class="anchor" aria-label="anchor" href="#agent-last-turn-"></a></h3>
 <p>Get the last turn in the conversation with a given role. Subagent tool
 calls shown in it are included, as <code>$get_turns()</code> includes them.</p><div class="section">
-<h4 id="usage-56">Usage<a class="anchor" aria-label="anchor" href="#usage-56"></a></h4>
+<h4 id="usage-57">Usage<a class="anchor" aria-label="anchor" href="#usage-57"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">last_turn</span><span class="op">(</span>role <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"assistant"</span>, <span class="st">"user"</span>, <span class="st">"system"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-43">Arguments<a class="anchor" aria-label="anchor" href="#arguments-43"></a></h4>
+<h4 id="arguments-44">Arguments<a class="anchor" aria-label="anchor" href="#arguments-44"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>role</code></dt>
 <dd><p><code>"assistant"</code>, <code>"user"</code> or <code>"system"</code>.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-56">Returns<a class="anchor" aria-label="anchor" href="#returns-56"></a></h4>
+<h4 id="returns-57">Returns<a class="anchor" aria-label="anchor" href="#returns-57"></a></h4>
 <p>An ellmer turn, or <code>NULL</code>.</p>
 </div>
 
@@ -1958,10 +1998,10 @@ calls shown in it are included, as <code>$get_turns()</code> includes them.</p><
 <p></p><hr><a id="method-Agent-session_id"></a><div class="section">
 <h3 id="agent-session-id-"><code>Agent$session_id()</code><a class="anchor" aria-label="anchor" href="#agent-session-id-"></a></h3>
 <p>Get the agent's session ID.</p><div class="section">
-<h4 id="usage-57">Usage<a class="anchor" aria-label="anchor" href="#usage-57"></a></h4>
+<h4 id="usage-58">Usage<a class="anchor" aria-label="anchor" href="#usage-58"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">session_id</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-57">Returns<a class="anchor" aria-label="anchor" href="#returns-57"></a></h4>
+<h4 id="returns-58">Returns<a class="anchor" aria-label="anchor" href="#returns-58"></a></h4>
 <p>A string.</p>
 </div>
 
@@ -1970,10 +2010,10 @@ calls shown in it are included, as <code>$get_turns()</code> includes them.</p><
 <p></p><hr><a id="method-Agent-get_permission_mode"></a><div class="section">
 <h3 id="agent-get-permission-mode-"><code>Agent$get_permission_mode()</code><a class="anchor" aria-label="anchor" href="#agent-get-permission-mode-"></a></h3>
 <p>Get the current permission mode.</p><div class="section">
-<h4 id="usage-58">Usage<a class="anchor" aria-label="anchor" href="#usage-58"></a></h4>
+<h4 id="usage-59">Usage<a class="anchor" aria-label="anchor" href="#usage-59"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">get_permission_mode</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-58">Returns<a class="anchor" aria-label="anchor" href="#returns-58"></a></h4>
+<h4 id="returns-59">Returns<a class="anchor" aria-label="anchor" href="#returns-59"></a></h4>
 <p>The mode, such as <code>"standard"</code>.</p>
 </div>
 
@@ -1989,17 +2029,17 @@ does nothing. The agent's other permission settings still apply within
 the new mode. If the new mode doesn't allow web access,
 provider-native web tools are removed, since Deputy can't check their
 calls.</p><div class="section">
-<h4 id="usage-59">Usage<a class="anchor" aria-label="anchor" href="#usage-59"></a></h4>
+<h4 id="usage-60">Usage<a class="anchor" aria-label="anchor" href="#usage-60"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">set_permission_mode</span><span class="op">(</span><span class="va">mode</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-44">Arguments<a class="anchor" aria-label="anchor" href="#arguments-44"></a></h4>
+<h4 id="arguments-45">Arguments<a class="anchor" aria-label="anchor" href="#arguments-45"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>mode</code></dt>
 <dd><p>Permission mode, see <a href="PermissionMode.html">PermissionMode</a>.</p></dd>
 
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-59">Returns<a class="anchor" aria-label="anchor" href="#returns-59"></a></h4>
+<h4 id="returns-60">Returns<a class="anchor" aria-label="anchor" href="#returns-60"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -2011,10 +2051,10 @@ calls.</p><div class="section">
 including turns that compaction removed from the model's context. The
 requests that wrote compaction summaries aren't conversation turns, so
 they aren't included; see <code>$last_compaction()</code>.</p><div class="section">
-<h4 id="usage-60">Usage<a class="anchor" aria-label="anchor" href="#usage-60"></a></h4>
+<h4 id="usage-61">Usage<a class="anchor" aria-label="anchor" href="#usage-61"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">cost</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-60">Returns<a class="anchor" aria-label="anchor" href="#returns-60"></a></h4>
+<h4 id="returns-61">Returns<a class="anchor" aria-label="anchor" href="#returns-61"></a></h4>
 <p>A list with <code>input</code>, <code>output</code> and <code>cached</code> token counts, the
 estimated <code>total</code> cost, <code>complete</code> (whether every response had a cost)
 and <code>missing</code> (how many didn't). <code>total</code> is <code>NA</code> when <code>complete</code> is
@@ -2030,10 +2070,10 @@ removed from the model's context. <code>tool_calls</code> counts the tool calls 
 model asked for. Compaction summary requests aren't included; see
 <code>$last_compaction()</code>. For one run's usage, use <code>$usage</code> on its
 <a href="AgentResult.html">AgentResult</a> or the <code>"usage"</code> event from <code>$run()</code>.</p><div class="section">
-<h4 id="usage-61">Usage<a class="anchor" aria-label="anchor" href="#usage-61"></a></h4>
+<h4 id="usage-62">Usage<a class="anchor" aria-label="anchor" href="#usage-62"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">usage</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-61">Returns<a class="anchor" aria-label="anchor" href="#returns-61"></a></h4>
+<h4 id="returns-62">Returns<a class="anchor" aria-label="anchor" href="#returns-62"></a></h4>
 <p>An <a href="AgentUsage.html">AgentUsage</a> object.</p>
 </div>
 
@@ -2041,18 +2081,23 @@ model asked for. Compaction summary requests aren't included; see
 
 <p></p><hr><a id="method-Agent-interrupt"></a><div class="section">
 <h3 id="agent-interrupt-"><code>Agent$interrupt()</code><a class="anchor" aria-label="anchor" href="#agent-interrupt-"></a></h3>
-<p>Stop the current run, and any subagent runs it started.</p>
+<p>Stop the current run, and any subagent runs it started, without an
+answer.</p>
 <p>The run stops as soon as ellmer allows, usually during the current model
 request or before the next tool call. An <a href="McpConnection.html">McpConnection</a> call in progress
 is stopped by closing its connection, which loses the server's session
-state.</p>
+state. The result's <code>response</code> is whatever text had streamed by then,
+and its <code>gathered</code> what the run had gathered (see <a href="AgentResult.html">AgentResult</a>). Tool
+calls that had returned keep their results in the conversation, and
+those that had not are answered as not finished. To stop the work but
+still get an answer, use <code>$request_wrap_up()</code>.</p>
 <p>A stream that has been made but not yet read has not started, so it is
 stopped when it starts, without a model request. So is every other
 stream of this agent that is waiting to start.</p><div class="section">
-<h4 id="usage-62">Usage<a class="anchor" aria-label="anchor" href="#usage-62"></a></h4>
+<h4 id="usage-63">Usage<a class="anchor" aria-label="anchor" href="#usage-63"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">interrupt</span><span class="op">(</span>reason <span class="op">=</span> <span class="st">"interrupted"</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-45">Arguments<a class="anchor" aria-label="anchor" href="#arguments-45"></a></h4>
+<h4 id="arguments-46">Arguments<a class="anchor" aria-label="anchor" href="#arguments-46"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>reason</code></dt>
 <dd><p>Stop reason recorded on the run's <code>"stop"</code> event and
 result.</p></dd>
@@ -2060,9 +2105,97 @@ result.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-62">Returns<a class="anchor" aria-label="anchor" href="#returns-62"></a></h4>
+<h4 id="returns-63">Returns<a class="anchor" aria-label="anchor" href="#returns-63"></a></h4>
 <p><code>TRUE</code>, invisibly, if anything was running or a stream made but
 not yet read was waiting to start; <code>FALSE</code> otherwise.</p>
+</div>
+
+</div>
+
+<p></p><hr><a id="method-Agent-request_wrap_up"></a><div class="section">
+<h3 id="agent-request-wrap-up-"><code>Agent$request_wrap_up()</code><a class="anchor" aria-label="anchor" href="#agent-request-wrap-up-"></a></h3>
+<p>Ask the current run to stop working and answer with what it has.</p>
+<p>Where <code>$interrupt()</code> stops the run at once and leaves it without an
+answer, this ends the run with one. Tool calls that are running are
+left to finish, for up to a minute (set
+<code>options(deputy.wrap_up_grace = )</code>, in seconds); a call that has not
+finished by then is given to the model as not finished, marked
+<code>extra$deputy_interrupted</code>, and its result is not used if it comes
+later. Only tools that return a promise can be left behind like this; a
+synchronous tool holds R until it returns. Calls the model asks for
+after this are not run, and the model is told why; their results are
+marked <code>extra$deputy_interrupted</code> too, so a host can show them as not
+run rather than failed. A call whose <code>PreToolUse</code> or <code>PermissionRequest</code>
+hook is still waiting, for example for a person, is refused at once
+and the hook's later answer is ignored; the hook can learn of this
+through <code>context$on_wrap_up</code> (see <a href="HookEvent.html">HookEvent</a>). Then, in place of its
+next request, the model gets one more request, without tools, telling
+it to answer now with what it has gathered and to say what it could not
+check or finish. That answer is the result's <code>response</code>. The run ends
+with <code>stop_reason</code> <code>"wrap_up_requested"</code> and a <a href="RunEnding.html">RunEndingLimit</a>
+<code>ending</code> whose <code>wrapped_up</code> is <code>TRUE</code>. A run asked before the model's
+first response, or a stream made but not yet read, makes that one
+request in place of its first: the model gets the task with no tools
+and is told it was asked to answer before gathering anything.</p>
+<p>Subagents that are working for the run wrap up the same way, at the
+same time, and the lead gets their partial answers, marked as wrapped
+up, before it gives its own. Their waits are measured from the same
+request: when the grace period ends, a lead whose calls are waiting
+for subagents stops each one that has not started its own answer
+request (it makes none), and the lead answers once they have stopped.
+A subagent whose answer request had started by then is given one more
+grace period to finish it, and is stopped if it has not. A subagent
+stopped before it answered, or part way through its answer, hands its
+lead what it had gathered instead of an answer: its notes, its tool
+results, unsummarised, and any answer it had begun (the
+<a href="AgentResult.html">AgentResult</a>'s <code>gathered</code>, which a delegation outcome gives as its
+<code>answer</code>). So the lead has its subagents back one grace period after
+the request, or two when one was answering; its own answer request is
+not timed. Subagents that have not
+started are not started. Background tasks (see <code><a href="background_tools.html">background_tools()</a></code>) that are running
+are asked to wrap up too, and the run waits up to the same minute for
+them; the lead's answer request carries every task the model had not
+collected, with its answer. Tasks still running after that, and tasks
+still waiting for their turn, are stopped.</p>
+<p>The answer request has no tools, so the model cannot read the tool
+results a <a href="ContextPolicy.html">ContextPolicy</a> keeps outside the conversation. For that
+request, the run's results the model has not read in full are given in
+full in their place, the latest first, up to four times the policy's
+<code>max_tool_result_bytes</code> (at least 64 KiB) and within its <code>max_tokens</code>;
+the model is told which ones were shortened. The conversation keeps
+the references afterwards. The instruction to answer is a
+<a href="ContentRunInstruction.html">ContentRunInstruction</a>, so a host can leave it out of the person's own
+messages.</p>
+<p>The host's request wins over request, tool-call and time limits,
+whatever the run's <code>on_exceed</code>: the answer request is made even when it
+takes the run past <code>max_requests</code>, and with <code>on_exceed = "error"</code> no
+error is signalled for those limits. A lead's subagents may each make
+their own answer request too, within what was set aside for them. Token
+and cost limits stay hard: a run that has reached one, or has too little
+left of one for the request, ends without an answer, and with
+<code>on_exceed = "error"</code> it signals the error as usual. The same goes for a
+delegation graph's shared budget, structured-output runs and runs
+waiting for an approval. If the model has already answered, the run
+ends as it would have. Call it from anywhere, such as a timer or a
+Shiny observer, while the run streams.</p><div class="section">
+<h4 id="usage-64">Usage<a class="anchor" aria-label="anchor" href="#usage-64"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">request_wrap_up</span><span class="op">(</span>reason <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-47">Arguments<a class="anchor" aria-label="anchor" href="#arguments-47"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>reason</code></dt>
+<dd><p>Optional text for the model, saying why it should stop,
+for example <code>"The time limit for this answer was reached."</code>. It is
+given with the instruction to answer and with each refused tool call,
+so the model can explain why its answer is incomplete.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="returns-64">Returns<a class="anchor" aria-label="anchor" href="#returns-64"></a></h4>
+<p><code>TRUE</code>, invisibly, if a run, or a stream waiting to start, was
+there to ask; <code>FALSE</code> if not, or if the run had already stopped or
+begun its answer. Asking again does nothing more: the first <code>reason</code>
+is kept.</p>
 </div>
 
 </div>
@@ -2070,10 +2203,10 @@ not yet read was waiting to start; <code>FALSE</code> otherwise.</p>
 <p></p><hr><a id="method-Agent-provider"></a><div class="section">
 <h3 id="agent-provider-"><code>Agent$provider()</code><a class="anchor" aria-label="anchor" href="#agent-provider-"></a></h3>
 <p>Get the provider and model names.</p><div class="section">
-<h4 id="usage-63">Usage<a class="anchor" aria-label="anchor" href="#usage-63"></a></h4>
+<h4 id="usage-65">Usage<a class="anchor" aria-label="anchor" href="#usage-65"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">provider</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-63">Returns<a class="anchor" aria-label="anchor" href="#returns-63"></a></h4>
+<h4 id="returns-65">Returns<a class="anchor" aria-label="anchor" href="#returns-65"></a></h4>
 <p>A list with <code>name</code> and <code>model</code>.</p>
 </div>
 
@@ -2083,10 +2216,10 @@ not yet read was waiting to start; <code>FALSE</code> otherwise.</p>
 <h3 id="agent-save-session-"><code>Agent$save_session()</code><a class="anchor" aria-label="anchor" href="#agent-save-session-"></a></h3>
 <p>Save the conversation to an <code>.rds</code> file that <code>$load_session()</code> can
 restore.</p><div class="section">
-<h4 id="usage-64">Usage<a class="anchor" aria-label="anchor" href="#usage-64"></a></h4>
+<h4 id="usage-66">Usage<a class="anchor" aria-label="anchor" href="#usage-66"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">save_session</span><span class="op">(</span><span class="va">path</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-46">Arguments<a class="anchor" aria-label="anchor" href="#arguments-46"></a></h4>
+<h4 id="arguments-48">Arguments<a class="anchor" aria-label="anchor" href="#arguments-48"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>path</code></dt>
 <dd><p>File path.</p></dd>
 
@@ -2102,7 +2235,7 @@ calls shown by <code><a href="subagent_chat_activity.html">subagent_chat_activit
 conversation, never among the turns the model reads. It doesn't hold
 tools, permissions, hooks or the Chat itself.</p>
 </div><p></p><div class="section">
-<h4 id="returns-64">Returns<a class="anchor" aria-label="anchor" href="#returns-64"></a></h4>
+<h4 id="returns-66">Returns<a class="anchor" aria-label="anchor" href="#returns-66"></a></h4>
 <p>The path, invisibly.</p>
 </div>
 
@@ -2111,10 +2244,10 @@ tools, permissions, hooks or the Chat itself.</p>
 <p></p><hr><a id="method-Agent-load_session"></a><div class="section">
 <h3 id="agent-load-session-"><code>Agent$load_session()</code><a class="anchor" aria-label="anchor" href="#agent-load-session-"></a></h3>
 <p>Load a conversation saved by <code>$save_session()</code>.</p><div class="section">
-<h4 id="usage-65">Usage<a class="anchor" aria-label="anchor" href="#usage-65"></a></h4>
+<h4 id="usage-67">Usage<a class="anchor" aria-label="anchor" href="#usage-67"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">load_session</span><span class="op">(</span><span class="va">path</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-47">Arguments<a class="anchor" aria-label="anchor" href="#arguments-47"></a></h4>
+<h4 id="arguments-49">Arguments<a class="anchor" aria-label="anchor" href="#arguments-49"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>path</code></dt>
 <dd><p>Path to the session file.</p></dd>
 
@@ -2131,7 +2264,7 @@ loaded. Loading errors while a run is active. Subagent tool calls shown
 by <code><a href="subagent_chat_activity.html">subagent_chat_activity()</a></code> come back with the conversation they were
 saved with; those shown for the previous conversation are dropped.</p>
 </div><p></p><div class="section">
-<h4 id="returns-65">Returns<a class="anchor" aria-label="anchor" href="#returns-65"></a></h4>
+<h4 id="returns-67">Returns<a class="anchor" aria-label="anchor" href="#returns-67"></a></h4>
 <p>The agent, invisibly.</p>
 </div>
 
@@ -2140,10 +2273,10 @@ saved with; those shown for the previous conversation are dropped.</p>
 <p></p><hr><a id="method-Agent-pending_approval"></a><div class="section">
 <h3 id="agent-pending-approval-"><code>Agent$pending_approval()</code><a class="anchor" aria-label="anchor" href="#agent-pending-approval-"></a></h3>
 <p>Get the tool approval this agent is waiting on.</p><div class="section">
-<h4 id="usage-66">Usage<a class="anchor" aria-label="anchor" href="#usage-66"></a></h4>
+<h4 id="usage-68">Usage<a class="anchor" aria-label="anchor" href="#usage-68"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">pending_approval</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-66">Returns<a class="anchor" aria-label="anchor" href="#returns-66"></a></h4>
+<h4 id="returns-68">Returns<a class="anchor" aria-label="anchor" href="#returns-68"></a></h4>
 <p>An <a href="ApprovalContinuation.html">ApprovalContinuation</a>, or <code>NULL</code> if nothing is waiting. Its
 <code>source$path</code> is the path to pass to <code>$resume_approval()</code>.</p>
 </div>
@@ -2159,7 +2292,7 @@ apply. After restarting R, first create an agent with the same
 definition (with <code>convert = FALSE</code>) and the permission callback. Tool
 calls that already ran are not run again, and each approval can be
 decided only once.</p><div class="section">
-<h4 id="usage-67">Usage<a class="anchor" aria-label="anchor" href="#usage-67"></a></h4>
+<h4 id="usage-69">Usage<a class="anchor" aria-label="anchor" href="#usage-69"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">resume_approval</span><span class="op">(</span></span>
 <span>  <span class="va">path</span>,</span>
 <span>  decision <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"approve"</span>, <span class="st">"deny"</span><span class="op">)</span>,</span>
@@ -2167,7 +2300,7 @@ decided only once.</p><div class="section">
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-48">Arguments<a class="anchor" aria-label="anchor" href="#arguments-48"></a></h4>
+<h4 id="arguments-50">Arguments<a class="anchor" aria-label="anchor" href="#arguments-50"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>path</code></dt>
 <dd><p>The approval's directory, from the <code>"approval"</code> event or
 <code>$pending_approval()</code>.</p></dd>
@@ -2188,7 +2321,7 @@ suspended run's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-67">Returns<a class="anchor" aria-label="anchor" href="#returns-67"></a></h4>
+<h4 id="returns-69">Returns<a class="anchor" aria-label="anchor" href="#returns-69"></a></h4>
 <p>An <a href="AgentResult.html">AgentResult</a>. Its usage includes the work done before the
 suspension.</p>
 </div>
@@ -2199,10 +2332,10 @@ suspension.</p>
 <h3 id="agent-checkpoint-"><code>Agent$checkpoint()</code><a class="anchor" aria-label="anchor" href="#agent-checkpoint-"></a></h3>
 <p>Create a file checkpoint that <code>$rewind_files()</code> can restore. Needs
 <code>enable_file_checkpointing = TRUE</code>.</p><div class="section">
-<h4 id="usage-68">Usage<a class="anchor" aria-label="anchor" href="#usage-68"></a></h4>
+<h4 id="usage-70">Usage<a class="anchor" aria-label="anchor" href="#usage-70"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">checkpoint</span><span class="op">(</span>name <span class="op">=</span> <span class="cn">NULL</span>, metadata <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-49">Arguments<a class="anchor" aria-label="anchor" href="#arguments-49"></a></h4>
+<h4 id="arguments-51">Arguments<a class="anchor" aria-label="anchor" href="#arguments-51"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>name</code></dt>
 <dd><p>Optional label.</p></dd>
 
@@ -2212,7 +2345,7 @@ suspension.</p>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-68">Returns<a class="anchor" aria-label="anchor" href="#returns-68"></a></h4>
+<h4 id="returns-70">Returns<a class="anchor" aria-label="anchor" href="#returns-70"></a></h4>
 <p>The checkpoint ID.</p>
 </div>
 
@@ -2221,10 +2354,10 @@ suspension.</p>
 <p></p><hr><a id="method-Agent-list_checkpoints"></a><div class="section">
 <h3 id="agent-list-checkpoints-"><code>Agent$list_checkpoints()</code><a class="anchor" aria-label="anchor" href="#agent-list-checkpoints-"></a></h3>
 <p>List file checkpoints.</p><div class="section">
-<h4 id="usage-69">Usage<a class="anchor" aria-label="anchor" href="#usage-69"></a></h4>
+<h4 id="usage-71">Usage<a class="anchor" aria-label="anchor" href="#usage-71"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">list_checkpoints</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-69">Returns<a class="anchor" aria-label="anchor" href="#returns-69"></a></h4>
+<h4 id="returns-71">Returns<a class="anchor" aria-label="anchor" href="#returns-71"></a></h4>
 <p>A data frame, oldest first.</p>
 </div>
 
@@ -2234,10 +2367,10 @@ suspension.</p>
 <h3 id="agent-rewind-files-"><code>Agent$rewind_files()</code><a class="anchor" aria-label="anchor" href="#agent-rewind-files-"></a></h3>
 <p>Restore files to how they were at a checkpoint. Later checkpoints are
 discarded. The conversation doesn't change. Errors during a run.</p><div class="section">
-<h4 id="usage-70">Usage<a class="anchor" aria-label="anchor" href="#usage-70"></a></h4>
+<h4 id="usage-72">Usage<a class="anchor" aria-label="anchor" href="#usage-72"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">rewind_files</span><span class="op">(</span><span class="va">checkpoint_id</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-50">Arguments<a class="anchor" aria-label="anchor" href="#arguments-50"></a></h4>
+<h4 id="arguments-52">Arguments<a class="anchor" aria-label="anchor" href="#arguments-52"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>checkpoint_id</code></dt>
 <dd><p>A checkpoint ID from <code>$checkpoint()</code>,
 <code>$list_checkpoints()</code> or a <code>"file_checkpoint"</code> event.</p></dd>
@@ -2245,7 +2378,7 @@ discarded. The conversation doesn't change. Errors during a run.</p><div class="
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-70">Returns<a class="anchor" aria-label="anchor" href="#returns-70"></a></h4>
+<h4 id="returns-72">Returns<a class="anchor" aria-label="anchor" href="#returns-72"></a></h4>
 <p>A list describing the checkpoint, including <code>restored_changes</code>,
 the number of file changes undone.</p>
 </div>
@@ -2258,7 +2391,7 @@ the number of file changes undone.</p>
 requests are smaller. The removed turns stay available from
 <code>$get_turns()</code>. Errors during a run; runs compact automatically as set
 by the <a href="ContextPolicy.html">ContextPolicy</a>.</p><div class="section">
-<h4 id="usage-71">Usage<a class="anchor" aria-label="anchor" href="#usage-71"></a></h4>
+<h4 id="usage-73">Usage<a class="anchor" aria-label="anchor" href="#usage-73"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">compact</span><span class="op">(</span></span>
 <span>  keep_last <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  summary <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -2267,7 +2400,7 @@ by the <a href="ContextPolicy.html">ContextPolicy</a>.</p><div class="section">
 <span>  estimated_tokens <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-51">Arguments<a class="anchor" aria-label="anchor" href="#arguments-51"></a></h4>
+<h4 id="arguments-53">Arguments<a class="anchor" aria-label="anchor" href="#arguments-53"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>keep_last</code></dt>
 <dd><p>Number of recent turns to keep. <code>NULL</code> keeps as many
 recent turns as fit in <code>max_tokens * compact_to</code> of the context policy,
@@ -2306,7 +2439,7 @@ Summary".</p></li>
 characters of each turn instead. The result's <code>method</code> shows which was
 used.</p>
 </div><p></p><div class="section">
-<h4 id="returns-71">Returns<a class="anchor" aria-label="anchor" href="#returns-71"></a></h4>
+<h4 id="returns-73">Returns<a class="anchor" aria-label="anchor" href="#returns-73"></a></h4>
 <p>A <a href="DeputyCompaction.html">DeputyCompaction</a> describing what happened.</p>
 </div>
 
@@ -2324,14 +2457,14 @@ earlier compaction summary is kept. Errors during a run.</p>
 <code>$last_turn()</code> and saved sessions keep the original results, so your
 app's conversation history is unchanged. <code>$get_context_turns()</code> shows
 the markers.</p><div class="section">
-<h4 id="usage-72">Usage<a class="anchor" aria-label="anchor" href="#usage-72"></a></h4>
+<h4 id="usage-74">Usage<a class="anchor" aria-label="anchor" href="#usage-74"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">microcompact</span><span class="op">(</span></span>
 <span>  keep_last <span class="op">=</span> <span class="fl">2L</span>,</span>
 <span>  keep_tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  marker <span class="op">=</span> <span class="st">"[Old tool result cleared to save context.]"</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-52">Arguments<a class="anchor" aria-label="anchor" href="#arguments-52"></a></h4>
+<h4 id="arguments-54">Arguments<a class="anchor" aria-label="anchor" href="#arguments-54"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>keep_last</code></dt>
 <dd><p>Number of recent turns whose tool results are left as
 they are. <code>Inf</code> keeps every turn.</p></dd>
@@ -2345,7 +2478,7 @@ they are. <code>Inf</code> keeps every turn.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-72">Returns<a class="anchor" aria-label="anchor" href="#returns-72"></a></h4>
+<h4 id="returns-74">Returns<a class="anchor" aria-label="anchor" href="#returns-74"></a></h4>
 <p>A list with <code>cleared</code>, the number of tool results replaced.</p>
 </div>
 
@@ -2354,7 +2487,7 @@ they are. <code>Inf</code> keeps every turn.</p></dd>
 <p></p><hr><a id="method-Agent-print"></a><div class="section">
 <h3 id="agent-print-"><code>Agent$print()</code><a class="anchor" aria-label="anchor" href="#agent-print-"></a></h3>
 <p>Print a summary of the agent.</p><div class="section">
-<h4 id="usage-73">Usage<a class="anchor" aria-label="anchor" href="#usage-73"></a></h4>
+<h4 id="usage-75">Usage<a class="anchor" aria-label="anchor" href="#usage-75"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">print</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
@@ -2365,10 +2498,10 @@ they are. <code>Inf</code> keeps every turn.</p></dd>
 <p>Load a <a href="Skill.html">Skill</a>: register its tools and append its prompt to the system
 prompt. Warns if packages the skill needs are missing or it expects a
 different provider.</p><div class="section">
-<h4 id="usage-74">Usage<a class="anchor" aria-label="anchor" href="#usage-74"></a></h4>
+<h4 id="usage-76">Usage<a class="anchor" aria-label="anchor" href="#usage-76"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">load_skill</span><span class="op">(</span><span class="va">skill</span>, allow_conflicts <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-53">Arguments<a class="anchor" aria-label="anchor" href="#arguments-53"></a></h4>
+<h4 id="arguments-55">Arguments<a class="anchor" aria-label="anchor" href="#arguments-55"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>skill</code></dt>
 <dd><p>A <a href="Skill.html">Skill</a> object or path to a skill directory.</p></dd>
 
@@ -2380,7 +2513,7 @@ name clash is an error.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-73">Returns<a class="anchor" aria-label="anchor" href="#returns-73"></a></h4>
+<h4 id="returns-75">Returns<a class="anchor" aria-label="anchor" href="#returns-75"></a></h4>
 <p>The agent, invisibly, for chaining.</p>
 </div>
 
@@ -2389,10 +2522,10 @@ name clash is an error.</p></dd>
 <p></p><hr><a id="method-Agent-skills"></a><div class="section">
 <h3 id="agent-skills-"><code>Agent$skills()</code><a class="anchor" aria-label="anchor" href="#agent-skills-"></a></h3>
 <p>Get the loaded skills, in the order they were last loaded.</p><div class="section">
-<h4 id="usage-75">Usage<a class="anchor" aria-label="anchor" href="#usage-75"></a></h4>
+<h4 id="usage-77">Usage<a class="anchor" aria-label="anchor" href="#usage-77"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">skills</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-74">Returns<a class="anchor" aria-label="anchor" href="#returns-74"></a></h4>
+<h4 id="returns-76">Returns<a class="anchor" aria-label="anchor" href="#returns-76"></a></h4>
 <p>Named list of <a href="Skill.html">Skill</a> objects.</p>
 </div>
 
@@ -2406,10 +2539,10 @@ configuration file.</p>
 fetched, this warns and loads nothing; <code>$mcp_status()</code> records each
 attempt. If a reload fails, tools whose connections were closed are
 removed and the rest stay.</p><div class="section">
-<h4 id="usage-76">Usage<a class="anchor" aria-label="anchor" href="#usage-76"></a></h4>
+<h4 id="usage-78">Usage<a class="anchor" aria-label="anchor" href="#usage-78"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">load_mcp</span><span class="op">(</span>config <span class="op">=</span> <span class="cn">NULL</span>, servers <span class="op">=</span> <span class="cn">NULL</span>, replace <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-54">Arguments<a class="anchor" aria-label="anchor" href="#arguments-54"></a></h4>
+<h4 id="arguments-56">Arguments<a class="anchor" aria-label="anchor" href="#arguments-56"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>config</code></dt>
 <dd><p>Path to the configuration file. <code>NULL</code> uses the mcptools
 default, <code>~/.config/mcptools/config.json</code>.</p></dd>
@@ -2426,7 +2559,7 @@ tools with the same names. If <code>FALSE</code>, a name clash is an error.</p><
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-75">Returns<a class="anchor" aria-label="anchor" href="#returns-75"></a></h4>
+<h4 id="returns-77">Returns<a class="anchor" aria-label="anchor" href="#returns-77"></a></h4>
 <p>The agent, invisibly, for chaining.</p>
 </div>
 
@@ -2435,10 +2568,10 @@ tools with the same names. If <code>FALSE</code>, a name clash is an error.</p><
 <p></p><hr><a id="method-Agent-mcp_tools"></a><div class="section">
 <h3 id="agent-mcp-tools-"><code>Agent$mcp_tools()</code><a class="anchor" aria-label="anchor" href="#agent-mcp-tools-"></a></h3>
 <p>Get the names of loaded MCP tools.</p><div class="section">
-<h4 id="usage-77">Usage<a class="anchor" aria-label="anchor" href="#usage-77"></a></h4>
+<h4 id="usage-79">Usage<a class="anchor" aria-label="anchor" href="#usage-79"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">mcp_tools</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-76">Returns<a class="anchor" aria-label="anchor" href="#returns-76"></a></h4>
+<h4 id="returns-78">Returns<a class="anchor" aria-label="anchor" href="#returns-78"></a></h4>
 <p>A character vector.</p>
 </div>
 
@@ -2447,10 +2580,10 @@ tools with the same names. If <code>FALSE</code>, a name clash is an error.</p><
 <p></p><hr><a id="method-Agent-mcp_status"></a><div class="section">
 <h3 id="agent-mcp-status-"><code>Agent$mcp_status()</code><a class="anchor" aria-label="anchor" href="#agent-mcp-status-"></a></h3>
 <p>Get a log of <code>$load_mcp()</code> calls.</p><div class="section">
-<h4 id="usage-78">Usage<a class="anchor" aria-label="anchor" href="#usage-78"></a></h4>
+<h4 id="usage-80">Usage<a class="anchor" aria-label="anchor" href="#usage-80"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">mcp_status</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-77">Returns<a class="anchor" aria-label="anchor" href="#returns-77"></a></h4>
+<h4 id="returns-79">Returns<a class="anchor" aria-label="anchor" href="#returns-79"></a></h4>
 <p>A data frame with one row per call: <code>status</code> (<code>"connected"</code>,
 <code>"empty"</code>, <code>"failed"</code> or <code>"unavailable"</code>), <code>config</code>, <code>servers</code>,
 <code>tools</code>, <code>loaded_at</code> and <code>error</code>.</p>
@@ -2463,7 +2596,7 @@ tools with the same names. If <code>FALSE</code>, a name clash is an error.</p><
 <p>Run a task asynchronously. Works like <code>$run_sync()</code> but returns a
 promise, so you can use it from async code, such as a Shiny app or a
 tool that runs another agent while its own chat is streaming.</p><div class="section">
-<h4 id="usage-79">Usage<a class="anchor" aria-label="anchor" href="#usage-79"></a></h4>
+<h4 id="usage-81">Usage<a class="anchor" aria-label="anchor" href="#usage-81"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">run_async</span><span class="op">(</span></span>
 <span>  <span class="va">task</span>,</span>
 <span>  usage_limits <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -2473,7 +2606,7 @@ tool that runs another agent while its own chat is streaming.</p><div class="sec
 <span>  max_corrections <span class="op">=</span> <span class="fl">0L</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-55">Arguments<a class="anchor" aria-label="anchor" href="#arguments-55"></a></h4>
+<h4 id="arguments-57">Arguments<a class="anchor" aria-label="anchor" href="#arguments-57"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>task</code></dt>
 <dd><p>The task for the agent.</p></dd>
 
@@ -2505,7 +2638,7 @@ Every attempt counts toward the run's limits.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-78">Returns<a class="anchor" aria-label="anchor" href="#returns-78"></a></h4>
+<h4 id="returns-80">Returns<a class="anchor" aria-label="anchor" href="#returns-80"></a></h4>
 <p>A promise that resolves to an <a href="AgentResult.html">AgentResult</a>. It is rejected if
 the provider request fails or a limit with <code>on_exceed = "error"</code> is
 reached.</p>
@@ -2516,10 +2649,10 @@ reached.</p>
 <p></p><hr><a id="method-Agent-clone"></a><div class="section">
 <h3 id="agent-clone-"><code>Agent$clone()</code><a class="anchor" aria-label="anchor" href="#agent-clone-"></a></h3>
 <p>The objects of this class are cloneable with this method.</p><div class="section">
-<h4 id="usage-80">Usage<a class="anchor" aria-label="anchor" href="#usage-80"></a></h4>
+<h4 id="usage-82">Usage<a class="anchor" aria-label="anchor" href="#usage-82"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">Agent</span><span class="op">$</span><span class="fu">clone</span><span class="op">(</span>deep <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-56">Arguments<a class="anchor" aria-label="anchor" href="#arguments-56"></a></h4>
+<h4 id="arguments-58">Arguments<a class="anchor" aria-label="anchor" href="#arguments-58"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>deep</code></dt>
 <dd><p>Whether to make a deep clone.</p></dd>
 

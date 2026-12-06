@@ -17,7 +17,7 @@ leave the cards out instead."><meta property="og:image" content="https://jameshw
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -108,6 +108,14 @@ work, so you can find the delegation the card belongs to.</p></li>
 <li><p><code>sequence</code>, <code>delegation_id</code>, <code>parent_delegation_id</code>, <code>run_id</code>: the
 call's position among the cards and the delegation it ran in.</p></li>
 </ul><p>Fields with no value are left out.</p>
+<p>A result card for a call that never returned to the card, because its
+subagent stopped, the reply ended, the conversation was saved or the
+activity stopped being shown, is an error result whose
+<code>extra$deputy_interrupted</code> is <code>TRUE</code>, so a host can show it as
+interrupted rather than failed. So is the card for a call the subagent's
+run refused without running it (as it wrapped up, say), or stopped
+waiting for. The mark is kept out of <code>extra$display</code>, whose fields
+shinychat checks.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

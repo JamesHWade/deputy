@@ -211,10 +211,14 @@ run, so a restored conversation starts with a fresh budget.
 | `max_output_tokens` | `"output_token_limit"` |
 | `max_total_tokens`  | `"total_token_limit"`  |
 | `max_cost_usd`      | `"cost_limit"`         |
+| `max_seconds`       | `"time_limit"`         |
 
-Request and tool-call limits are checked before each request or call.
-Token and cost limits can only be checked once a response reports its
-usage, so a run can overshoot them by one response.
+Request, tool-call and time limits are checked before each request or
+call. Token and cost limits can only be checked once a response reports
+its usage, so a run can overshoot them by one response. A time limit can
+be overshot by a request or tool call that is under way when it is
+reached; time a hook spends waiting, for example for a person, counts
+towards it.
 
 Cost comes from ellmer’s price table. For models newer than your
 installed ellmer’s bundled table (such as `gpt-6.2-sol` or
@@ -238,8 +242,81 @@ Deputy also stops a run with `"tool_loop"` when the model makes the same
 tool call three times in a row and gets the same result each time.
 
 Subagents get the lead agent’s remaining budget, further limited by
-their own definition. See
+their own definition, and at most the lead’s remaining time. See
 [Subagents](https://jameshwade.github.io/deputy/articles/multi-agent.md).
+
+### Answer with what it has
+
+A run stopped by a limit has no answer, only whatever text had streamed
+and, in the result’s `gathered`, its notes and tool results,
+unsummarised. With `UsageLimits(on_exceed = "wrap_up")`, a run that
+reaches its request, tool-call or time limit, or that stops on
+`"tool_loop"`, gets one more request, without tools, telling the model
+to answer now with what it has gathered and to say what it could not
+check. The stop reason is still the limit’s, and
+`result$ending$wrapped_up` is `TRUE`:
+
+``` r
+
+result <- agent$run_sync(
+  "Review every open issue.",
+  usage_limits = UsageLimits(max_seconds = 600, on_exceed = "wrap_up")
+)
+result$stop_reason        # "time_limit"
+result$ending$wrapped_up  # TRUE: result$response is the model's answer
+```
+
+To decide yourself when the work should end, call
+`agent$request_wrap_up()` while the run streams, for example from a
+timer or after asking the user. Tool calls that are running finish, the
+calls the model asks for next are refused, and the model then answers
+without tools. The reason you give is passed to the model so it can say
+why the answer is incomplete. Subagents working for the run wrap up the
+same way, and the lead answers from their partial answers. This works
+whatever `on_exceed` is, and the run ends with `"wrap_up_requested"`:
+
+``` r
+
+stream <- agent$stream_async(input$chat_user_input)
+timer <- later::later(
+  function() agent$request_wrap_up("The time limit for this answer was reached."),
+  delay = 600
+)
+shinychat::chat_append("chat", stream)
+promises::then(stream_result(stream), function(result) {
+  timer() # cancel the timer if the run finished first
+  if (identical(result$stop_reason, "wrap_up_requested")) {
+    # result$ending is a RunEndingLimit; result$ending$wrapped_up says
+    # whether the model gave its answer.
+  }
+})
+```
+
+A call that a `PreToolUse` or `PermissionRequest` hook is holding, for
+example while it asks a person, is refused as soon as the run wraps up;
+the run does not wait for the hook. A hook that puts a question to a
+person can take it down when that happens:
+
+``` r
+
+agent$add_hook(HookMatcher(
+  "PreToolUse",
+  promise_timeout = 960,
+  callback = function(tool_name, tool_input, context) {
+    question <- ask_person(tool_name) # your dialog; returns a promise
+    context$on_wrap_up(function() close_dialog(question))
+    question
+  }
+))
+```
+
+The host’s request wins over request, tool-call and time limits, even
+with `on_exceed = "error"`. Token and cost limits stay hard: a run that
+reaches one ends on it without the answer.
+
+`agent$interrupt()` is different: it stops the run and its subagents at
+once and leaves no answer. Use it for a Stop button; use
+`request_wrap_up()` when you still want the answer.
 
 ## Permissions are not a sandbox
 

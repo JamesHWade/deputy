@@ -17,6 +17,21 @@ reason, the result has a RunEndingCutOff ending, its stop_reason is
 &quot;complete&quot;, and result_is_success() is TRUE. A truncated wrap-up answer
 keeps its RunEndingLimit ending and also has cut_off = TRUE. Check
 cut_off whenever you need a whole answer.
+gathered is set when the run ended without an answer: it was stopped,
+hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+the run had gathered, unsummarised, as one text for whoever asked for the
+work: a line saying it was stopped before it wrote its answer, what it
+wrote as it worked (and any wrap-up answer cut off part way), then the
+results of its tool calls that finished, the latest first, each labelled
+with its tool and arguments, and the calls that returned nothing. Results a
+ContextPolicy kept outside the conversation are given as their text, not
+as references. It is at most four times the policy's
+max_tool_result_bytes characters (at least 64 KiB), the latest results
+first. A lead's delegation outcome gives it as the answer (see
+DelegationOutcome); a host whose own tool runs a subagent with
+$continue_agent_async() should hand it to its model when response is
+not an answer. NULL when the run answered, is waiting for an approval, or
+gathered nothing.
 usage covers this run only, but cost covers the whole conversation,
 including earlier runs and turns that compaction removed from the model
 context."><meta property="og:description" content="An AgentResult describes one finished run. Agent$run_sync(),
@@ -37,6 +52,21 @@ reason, the result has a RunEndingCutOff ending, its stop_reason is
 &quot;complete&quot;, and result_is_success() is TRUE. A truncated wrap-up answer
 keeps its RunEndingLimit ending and also has cut_off = TRUE. Check
 cut_off whenever you need a whole answer.
+gathered is set when the run ended without an answer: it was stopped,
+hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+the run had gathered, unsummarised, as one text for whoever asked for the
+work: a line saying it was stopped before it wrote its answer, what it
+wrote as it worked (and any wrap-up answer cut off part way), then the
+results of its tool calls that finished, the latest first, each labelled
+with its tool and arguments, and the calls that returned nothing. Results a
+ContextPolicy kept outside the conversation are given as their text, not
+as references. It is at most four times the policy's
+max_tool_result_bytes characters (at least 64 KiB), the latest results
+first. A lead's delegation outcome gives it as the answer (see
+DelegationOutcome); a host whose own tool runs a subagent with
+$continue_agent_async() should hand it to its model when response is
+not an answer. NULL when the run answered, is waiting for an approval, or
+gathered nothing.
 usage covers this run only, but cost covers the whole conversation,
 including earlier runs and turns that compaction removed from the model
 context."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
@@ -47,7 +77,7 @@ context."><meta property="og:image" content="https://jameshwade.github.io/deputy
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -124,6 +154,21 @@ reason, the result has a <a href="RunEnding.html">RunEndingCutOff</a> ending, it
 <code>"complete"</code>, and <code><a href="result_is_success.html">result_is_success()</a></code> is <code>TRUE</code>. A truncated wrap-up answer
 keeps its <a href="RunEnding.html">RunEndingLimit</a> ending and also has <code>cut_off = TRUE</code>. Check
 <code>cut_off</code> whenever you need a whole answer.</p>
+<p><code>gathered</code> is set when the run ended without an answer: it was stopped,
+hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+the run had gathered, unsummarised, as one text for whoever asked for the
+work: a line saying it was stopped before it wrote its answer, what it
+wrote as it worked (and any wrap-up answer cut off part way), then the
+results of its tool calls that finished, the latest first, each labelled
+with its tool and arguments, and the calls that returned nothing. Results a
+<a href="ContextPolicy.html">ContextPolicy</a> kept outside the conversation are given as their text, not
+as references. It is at most four times the policy's
+<code>max_tool_result_bytes</code> characters (at least 64 KiB), the latest results
+first. A lead's delegation outcome gives it as the <code>answer</code> (see
+<a href="DelegationOutcome.html">DelegationOutcome</a>); a host whose own tool runs a subagent with
+<code>$continue_agent_async()</code> should hand it to its model when <code>response</code> is
+not an answer. <code>NULL</code> when the run answered, is waiting for an approval, or
+gathered nothing.</p>
 <p><code>usage</code> covers this run only, but <code>cost</code> covers the whole conversation,
 including earlier runs and turns that compaction removed from the model
 context.</p>
@@ -150,7 +195,8 @@ context.</p>
 <span>  delegation_id <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  run_context <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  ending <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  finish_reason <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  finish_reason <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  gathered <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -213,6 +259,11 @@ derive it from <code>stop_reason</code> and <code>finish_reason</code>. The five
 <dd><p>The provider's finish reason for the final response,
 or <code>NULL</code>. With no <code>ending</code>, a <code>stop_reason</code> of <code>"complete"</code> and a cut-off
 <code>finish_reason</code> give a <a href="RunEnding.html">RunEndingCutOff</a> ending.</p></dd>
+
+
+<dt id="arg-gathered">gathered<a class="anchor" aria-label="anchor" href="#arg-gathered"></a></dt>
+<dd><p>What a run that ended without an answer had gathered, as
+one string, or <code>NULL</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

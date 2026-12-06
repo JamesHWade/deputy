@@ -23,7 +23,7 @@ Fields are read with $."><meta property="og:image" content="https://jameshwade.g
 
     <a class="navbar-brand me-2" href="../index.html">deputy</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9007</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9009</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -110,7 +110,9 @@ recorded by the runtime.</p></dd>
 
 <dt id="arg-answer">answer<a class="anchor" aria-label="anchor" href="#arg-answer"></a></dt>
 <dd><p>The subagent's final reply, cut to 8 KiB. A longer reply is
-saved in full in <code>references</code>.</p></dd>
+saved in full in <code>references</code>. A subagent stopped before it answered
+hands back what it had gathered instead (its result's <code>gathered</code>; see
+<a href="AgentResult.html">AgentResult</a>), and <code>runtime$handed_back</code> is <code>TRUE</code>.</p></dd>
 
 
 <dt id="arg-references">references<a class="anchor" aria-label="anchor" href="#arg-references"></a></dt>

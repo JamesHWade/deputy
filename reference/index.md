@@ -44,6 +44,8 @@ Keep long conversations within the model’s context window.
   : Create a compaction result
 - [`tool_result_reference()`](https://jameshwade.github.io/deputy/reference/tool_result_reference.md)
   : Find a tool result saved outside the model context
+- [`ContentRunInstruction()`](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md)
+  : Text Deputy adds to a conversation that nobody typed
 
 ## Built-in tools
 
