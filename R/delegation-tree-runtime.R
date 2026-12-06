@@ -124,6 +124,69 @@ interrupt_delegation <- function(owner, id, reason, by = "caller") {
   invisible(TRUE)
 }
 
+# Asks the runs below `agent` to wrap up, as interrupts reach them.
+wrap_up_descendants <- function(agent, reason) {
+  private <- agent$.__enclos_env__$private
+  tree <- private$.delegation_tree
+  owner <- agent
+  ids <- names(private$active_subagents)
+  if (!is.null(tree)) {
+    root <- delegation_tree_root(tree)
+    id <- if (identical(agent, root)) NULL else private$.delegation_id
+    if (!identical(agent, root) && is.null(id)) {
+      return(invisible(FALSE))
+    }
+    owner <- root
+    ids <- setdiff(graph_descendants(root, id), id)
+  }
+  asked <- FALSE
+  for (child_id in ids) {
+    asked <- isTRUE(wrap_up_delegation(owner, child_id, reason)) || asked
+  }
+  invisible(asked)
+}
+
+wrap_up_delegation <- function(owner, id, reason) {
+  private <- owner$.__enclos_env__$private
+  record <- private$subagent_runs[[id]]
+  child <- private$active_subagents[[id]]
+  if (
+    is.null(record) ||
+      is.null(child) ||
+      !is.na(record$completed_at) ||
+      !is.null(record$cancel_reason)
+  ) {
+    return(invisible(FALSE))
+  }
+  # Hosts call this from timers and observers, where an error would end the
+  # Shiny session. A child that cannot be asked works on to its own end.
+  tryCatch(
+    {
+      token <- if (!is.null(record$conversation_handle)) {
+        conversation_entry(owner, record$conversation_handle)$token
+      }
+      child$.__enclos_env__$private$request_wrap_up_run(
+        reason,
+        token,
+        by = "parent"
+      )
+    },
+    error = function(error) invisible(FALSE)
+  )
+}
+
+# The wrap-up a run is waiting on, so its delegations that have not started
+# are not started.
+delegation_wrap_up_pending <- function(...) {
+  for (private in list(...)) {
+    pending <- private$current_run_state$wrap_up_pending
+    if (isTRUE(private$run_active) && !is.null(pending)) {
+      return(pending)
+    }
+  }
+  NULL
+}
+
 # Each ancestor registry runs once. Its explicit allow cannot hide a denial or
 # stop from another ancestor, and forwarding never recurses through wrappers.
 graph_fire_hooks <- function(agent, event, tool_name = NULL, ...) {

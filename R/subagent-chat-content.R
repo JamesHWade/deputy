@@ -591,9 +591,17 @@ subagent_chat_safe_content <- function(content) {
     content@text <- subagent_chat_markdown(content@text)
   } else if (inherits(content, "ellmer::ContentToolResult")) {
     # A retained display renders as the tool's card would, with its raw HTML
-    # fields rebuilt inert first.
+    # fields rebuilt inert first. Keep the interrupted flag out of
+    # `extra$display`, whose fields shinychat checks.
     if (is.list(content@extra$display)) {
-      content@extra$display <- subagent_safe_display(content@extra$display)
+      interrupted <- isTRUE(content@extra$deputy_interrupted) ||
+        isTRUE(content@extra$display$interrupted)
+      display <- subagent_safe_display(content@extra$display)
+      display$interrupted <- NULL
+      content@extra$display <- display
+      if (interrupted && !is.null(content@error)) {
+        content@extra$deputy_interrupted <- TRUE
+      }
     }
     value <- content@value
     if (

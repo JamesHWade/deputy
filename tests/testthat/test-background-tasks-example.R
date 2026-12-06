@@ -86,7 +86,10 @@ test_that("the background tasks script runs and prints what a host sees", {
   )
   expect_identical(
     outcomes[[2L]],
-    "2 reviewer (cancelled, 1 request): no answer"
+    paste(
+      "2 reviewer (cancelled, 1 request): no answer;",
+      "it handed back what it had gathered"
+    )
   )
   expect_match(
     outcomes[[3L]],

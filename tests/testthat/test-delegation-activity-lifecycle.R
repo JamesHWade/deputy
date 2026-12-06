@@ -33,7 +33,9 @@ test_that("stopping the presenter settles the cards it left running", {
   expect_length(cards, 2L)
   expect_s3_class(cards[[2L]], "ellmer::ContentToolResult")
   expect_identical(cards[[2L]]@request@id, shown[[1L]]@id)
-  expect_match(cards[[2L]]@value, "activity stopped before this call returned")
+  expect_match(cards[[2L]]@error, "activity stopped before this call returned")
+  expect_true(cards[[2L]]@extra$deputy_interrupted)
+  expect_null(cards[[2L]]@extra$display$interrupted)
   # Stopping again adds nothing.
   activity_disable(root)
   expect_length(activity_take(root), 0L)
@@ -173,7 +175,9 @@ test_that("cards shown before access was lost get a result at the end", {
   expect_length(settled, 1L)
   expect_s3_class(settled[[1L]], "ellmer::ContentToolResult")
   expect_identical(settled[[1L]]@request@id, shown[[1L]]@id)
-  expect_match(settled[[1L]]@value, "could not be read", fixed = TRUE)
+  expect_match(settled[[1L]]@error, "could not be read", fixed = TRUE)
+  expect_true(settled[[1L]]@extra$deputy_interrupted)
+  expect_null(settled[[1L]]@extra$display$interrupted)
   expect_false(is.null(private$.activity$error))
 })
 
@@ -480,7 +484,10 @@ test_that("a saved session gives a card still waiting a result", {
   expect_length(contents, 3L)
   expect_s3_class(contents[[3L]], "ellmer::ContentToolResult")
   expect_identical(contents[[3L]]@request@id, card@id)
-  expect_match(contents[[3L]]@value, "saved before this call returned")
+  expect_match(contents[[3L]]@error, "saved before this call returned")
+  # A loaded session shows the card as cut off, not as having returned.
+  expect_true(contents[[3L]]@extra$deputy_interrupted)
+  expect_null(contents[[3L]]@extra$display$interrupted)
 })
 
 test_that("a save during a reply takes the results it hasn't shown yet", {

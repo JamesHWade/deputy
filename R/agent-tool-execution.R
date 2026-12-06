@@ -136,7 +136,10 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         process_result = private$process_tool_result,
         begin_execution = private$begin_tool_execution,
         execute = private$execute_tool,
-        invocation_id = private$tool_invocation_id
+        invocation_id = private$tool_invocation_id,
+        bound = function(value, execution_id) {
+          wrap_up_bound_call(self, value, execution_id)
+        }
       )
     },
 

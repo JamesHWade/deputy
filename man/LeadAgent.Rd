@@ -54,6 +54,7 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="cost"><a href='../../deputy/html/Agent.html#method-Agent-cost'><code>Agent$cost()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="delegation_graph_usage"><a href='../../deputy/html/Agent.html#method-Agent-delegation_graph_usage'><code>Agent$delegation_graph_usage()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="export_subagents"><a href='../../deputy/html/Agent.html#method-Agent-export_subagents'><code>Agent$export_subagents()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="extend_agent"><a href='../../deputy/html/Agent.html#method-Agent-extend_agent'><code>Agent$extend_agent()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_context_turns"><a href='../../deputy/html/Agent.html#method-Agent-get_context_turns'><code>Agent$get_context_turns()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_cost"><a href='../../deputy/html/Agent.html#method-Agent-get_cost'><code>Agent$get_cost()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_model"><a href='../../deputy/html/Agent.html#method-Agent-get_model'><code>Agent$get_model()</code></a></span></li>
@@ -90,6 +91,7 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="register_tools"><a href='../../deputy/html/Agent.html#method-Agent-register_tools'><code>Agent$register_tools()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="release_agent"><a href='../../deputy/html/Agent.html#method-Agent-release_agent'><code>Agent$release_agent()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="release_agent_graph"><a href='../../deputy/html/Agent.html#method-Agent-release_agent_graph'><code>Agent$release_agent_graph()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="request_wrap_up"><a href='../../deputy/html/Agent.html#method-Agent-request_wrap_up'><code>Agent$request_wrap_up()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="resolve_tool_result"><a href='../../deputy/html/Agent.html#method-Agent-resolve_tool_result'><code>Agent$resolve_tool_result()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="restore_tool_result"><a href='../../deputy/html/Agent.html#method-Agent-restore_tool_result'><code>Agent$restore_tool_result()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="resume_approval"><a href='../../deputy/html/Agent.html#method-Agent-resume_approval'><code>Agent$resume_approval()</code></a></span></li>

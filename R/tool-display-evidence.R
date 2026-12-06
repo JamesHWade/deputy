@@ -9,9 +9,10 @@
 # never carried. Replay rebuilds `extra` from a validated projection only.
 
 tool_display_format <- "deputy_tool_display"
-# Version 2 added `sql` and `bindings` provenance. A record without them is
-# still written as version 1, so a reader that knows only version 1 keeps it.
-tool_display_version <- 2L
+# Version 2 added `sql` and `bindings` provenance, and version 3 the
+# `interrupted` flag of a call that was cut off. A record without them is
+# written as the earliest version that holds it, so an older reader keeps it.
+tool_display_version <- 3L
 
 # Field limits in bytes. HTML can hold an inline plot, so it gets the most room;
 # labels and previews are one-line activity-row text.
@@ -27,7 +28,12 @@ tool_display_limits <- c(
 )
 tool_display_html_fields <- c("title", "icon", "html", "footer")
 tool_display_text_fields <- c("markdown", "text", "label", "value_preview")
-tool_display_flag_fields <- c("show_request", "open", "full_screen")
+tool_display_flag_fields <- c(
+  "show_request",
+  "open",
+  "full_screen",
+  "interrupted"
+)
 tool_display_fields <- c(
   tool_display_html_fields,
   tool_display_text_fields,
@@ -465,10 +471,28 @@ tool_display_projection <- function(content) {
   omitted <- list()
   unknown <- setdiff(
     extra_names,
-    c("display", tool_display_provenance_fields)
+    c("display", "deputy_interrupted", tool_display_provenance_fields)
   )
   if (length(unknown)) {
     omitted$extra <- tool_display_marker_names(unknown)
+  }
+  # A call cut off or never run (`extra$deputy_interrupted`) keeps that as the
+  # display's `interrupted` flag, so a view of it says so too.
+  if (isTRUE(extra[["deputy_interrupted"]])) {
+    source <- extra[["display"]]
+    if (is.null(source)) {
+      source <- list()
+    }
+    if (
+      is.list(source) &&
+        identical(oldClass(source), "shinychat_tool_result_display")
+    ) {
+      source <- unclass(source)
+    }
+    if (is.list(source) && !is.object(source)) {
+      source$interrupted <- TRUE
+      extra[["display"]] <- source
+    }
   }
 
   provenance <- list()
@@ -533,10 +557,12 @@ tool_display_projection <- function(content) {
   }
   list(
     format = tool_display_format,
-    version = if (all(names(provenance) %in% tool_display_provenance_v1)) {
+    version = if (!is.null(display$interrupted)) {
+      3L
+    } else if (all(names(provenance) %in% tool_display_provenance_v1)) {
       1L
     } else {
-      tool_display_version
+      2L
     },
     display = display,
     provenance = provenance,
@@ -607,7 +633,8 @@ tool_display_validate <- function(record) {
     if (
       is.null(fields) ||
         anyDuplicated(fields) ||
-        !all(fields %in% tool_display_fields)
+        !all(fields %in% tool_display_fields) ||
+        (version < 3 && "interrupted" %in% fields)
     ) {
       tool_display_invalid()
     }

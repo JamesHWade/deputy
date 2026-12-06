@@ -487,6 +487,13 @@ test_that("calls without results are closed when their delegation settles", {
   expect_length(open, 1L)
   expect_match(open[[1L]]@error, "Not completed: the subagent stopped")
   expect_match(open[[1L]]@error, "interrupted")
+  # Cut off, not failed: a host can tell without reading the words.
+  expect_true(open[[1L]]@extra$deputy_interrupted)
+  expect_null(open[[1L]]@extra$display$interrupted)
+  expect_identical(
+    open[[1L]]@extra$display$label,
+    open[[1L]]@extra$deputy_activity$label
+  )
   activity_poll(root, final = TRUE)
   expect_length(activity_take(root), 0L)
 })
@@ -944,7 +951,9 @@ test_that("calls shown before a view grows too large still get a result", {
   results <- Filter(function(x) inherits(x, "ellmer::ContentToolResult"), items)
   expect_length(results, 2L)
   expect_identical(results[[1L]]@request@id, shown[[1L]]@id)
-  expect_match(results[[1L]]@value, "grew past the size the viewer may see")
+  expect_match(results[[1L]]@error, "grew past the size the viewer may see")
+  expect_true(results[[1L]]@extra$deputy_interrupted)
+  expect_null(results[[1L]]@extra$display$interrupted)
   expect_match(results[[2L]]@request@id, "_oversized$")
   activity_poll(root, closing = TRUE)
   expect_length(activity_take(root), 0L)
@@ -1030,10 +1039,12 @@ test_that("a call keeps its card when redaction later hides an earlier one", {
   expect_setequal(names(results), c(first[[1L]]@id, second[[1L]]@id))
   expect_identical(results[[second[[1L]]@id]]@value, "60")
   expect_match(
-    results[[first[[1L]]@id]]@value,
+    results[[first[[1L]]@id]]@error,
     "no longer shows this call",
     fixed = TRUE
   )
+  expect_true(results[[first[[1L]]@id]]@extra$deputy_interrupted)
+  expect_null(results[[second[[1L]]@id]]@extra$deputy_interrupted)
   activity_poll(root, closing = TRUE)
   expect_length(activity_take(root), 0L)
 })
@@ -1218,4 +1229,58 @@ test_that("a call the redactor shows differently keeps its card", {
   activity_poll(root, final = TRUE)
   expect_length(activity_take(root), 0L)
   activity_disable(root)
+})
+
+test_that("a card cut off before its call returned says so in its display", {
+  request <- ellmer::ContentToolRequest(
+    id = "deputy_activity_1_1",
+    name = "call_measure",
+    arguments = list(),
+    extra = list(
+      deputy_activity = list(
+        format = "deputy_subagent_activity",
+        version = 1L,
+        activity_id = "deputy_activity_1_1",
+        label = "sales"
+      )
+    )
+  )
+  marker <- request@extra$deputy_activity
+  cut_off <- list(
+    stopped = activity_unfinished_content(
+      request,
+      marker,
+      list(status = "stopped", stop_reason = "interrupted"),
+      settled = TRUE,
+      closing = FALSE
+    ),
+    failed = activity_unfinished_content(
+      request,
+      marker,
+      list(status = "failed", stop_reason = "provider_error"),
+      settled = TRUE,
+      closing = FALSE
+    ),
+    reply_ended = activity_unfinished_content(
+      request,
+      marker,
+      list(status = "running"),
+      settled = FALSE,
+      closing = TRUE
+    ),
+    not_shown = activity_settled_result(
+      list(turn = 1L, content = request),
+      "Not shown: subagent activity stopped before this call returned."
+    )
+  )
+  for (name in names(cut_off)) {
+    result <- cut_off[[name]]
+    # Neither a success nor a failure: an error result marked interrupted.
+    expect_false(is.null(result@error), label = name)
+    expect_true(isTRUE(result@extra$deputy_interrupted), label = name)
+    # Not a display field, which shinychat would warn about.
+    expect_null(result@extra$display$interrupted, label = name)
+    expect_identical(result@extra$display$label, "sales", label = name)
+    expect_identical(subagent_activity_info(result)$label, "sales")
+  }
 })

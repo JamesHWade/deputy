@@ -127,6 +127,8 @@ trace_stop_reason <- function(reason) {
     "total_token_limit",
     "cost_limit",
     "cost_unavailable",
+    "time_limit",
+    "wrap_up_requested",
     "permission_denied",
     "tool_loop",
     "hook_requested_stop",

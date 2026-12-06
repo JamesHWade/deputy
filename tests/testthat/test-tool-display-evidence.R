@@ -904,3 +904,56 @@ test_that("a Commons display and tag survive retained inspection", {
     expect_null(result@extra$display$icon)
   }
 })
+
+test_that("an interrupted call keeps its mark through inspection records", {
+  result <- ellmer::ContentToolResult(
+    error = "Not finished: the run stopped waiting for this call.",
+    extra = list(display = list(label = "search", interrupted = TRUE))
+  )
+  projection <- tool_display_projection(result)
+  # A reader that only knows version 2 ignores the record rather than
+  # failing on a field it does not know.
+  expect_identical(projection$version, 3L)
+  expect_true(projection$display$interrupted)
+  expect_identical(tool_display_validate(projection), projection)
+  expect_identical(
+    tool_display_extra(projection)$display,
+    list(label = "search", interrupted = TRUE)
+  )
+  # A result without the mark keeps the earlier version.
+  plain <- tool_display_projection(ellmer::ContentToolResult(
+    value = "found",
+    extra = list(display = list(label = "search"))
+  ))
+  expect_identical(plain$version, 1L)
+  # The mark is a flag, and only version 3 records carry it.
+  older <- projection
+  older$version <- 2L
+  expect_error(tool_display_validate(older), "Invalid tool display record")
+  bad <- projection
+  bad$display$interrupted <- "yes"
+  expect_error(tool_display_validate(bad), "Invalid tool display record")
+})
+
+test_that("deputy's mark on a call that never ran is kept as the display's flag", {
+  result <- ellmer::ContentToolResult(
+    error = "Tool call rejected. Not run: the run is wrapping up.",
+    extra = list(deputy_interrupted = TRUE)
+  )
+  projection <- tool_display_projection(result)
+  expect_identical(projection$version, 3L)
+  expect_identical(projection$display, list(interrupted = TRUE))
+  # The mark is known, so it is not reported as left out.
+  expect_null(projection$omitted$extra)
+  expect_identical(tool_display_validate(projection), projection)
+
+  # The Shiny subagent chat adapter lifts display$interrupted back to
+  # extra$deputy_interrupted so shinychat never sees an unknown display field.
+  replayed <- ellmer::ContentToolResult(
+    error = "Tool call rejected. Not run: the run is wrapping up.",
+    extra = tool_display_extra(projection)
+  )
+  safe <- subagent_chat_safe_content(replayed)
+  expect_null(safe@extra$display$interrupted)
+  expect_true(isTRUE(safe@extra$deputy_interrupted))
+})

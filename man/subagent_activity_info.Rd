@@ -23,6 +23,15 @@ call's position among the cards and the delegation it ran in.
 }
 
 Fields with no value are left out.
+
+A result card for a call that never returned to the card, because its
+subagent stopped, the reply ended, the conversation was saved or the
+activity stopped being shown, is an error result whose
+\code{extra$deputy_interrupted} is \code{TRUE}, so a host can show it as
+interrupted rather than failed. So is the card for a call the subagent's
+run refused without running it (as it wrapped up, say), or stopped
+waiting for. The mark is kept out of \code{extra$display}, whose fields
+shinychat checks.
 }
 \description{
 \code{\link[=subagent_chat_activity]{subagent_chat_activity()}} shows each tool call a subagent makes as a pair of

@@ -405,6 +405,7 @@ inspection_replay <- function(record, sanitize = FALSE) {
       "WebSource"
     )
   )
+  allowed <- c(allowed, "deputy::ContentRunInstruction")
   inspection_portable(record)
   reject_hidden_record <- function(value) {
     if (!is.list(value)) {
