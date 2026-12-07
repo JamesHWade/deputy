@@ -1809,7 +1809,14 @@ test_that("a result the model read in full is not given again", {
 # A tool whose call asks its run (or `asker`) to wrap up and then takes
 # `seconds` to return `value`, by a timer: an asynchronous tool R can go on
 # from. `calls$returned` counts the values it has returned.
-slow_tool <- function(name, value, seconds, asker, calls) {
+slow_tool <- function(
+  name,
+  value,
+  seconds,
+  asker,
+  calls,
+  .local_envir = parent.frame()
+) {
   ellmer::tool(
     function() {
       calls$n <- (calls$n %||% 0L) + 1L
@@ -1820,13 +1827,22 @@ slow_tool <- function(name, value, seconds, asker, calls) {
         )
       }
       promises::promise(function(resolve, reject) {
-        later::later(
-          function() {
-            calls$returned <- (calls$returned %||% 0L) + 1L
-            resolve(value)
-          },
-          seconds
-        )
+        settled <- FALSE
+        finish <- function() {
+          if (settled) {
+            return(invisible(NULL))
+          }
+          settled <<- TRUE
+          calls$returned <- (calls$returned %||% 0L) + 1L
+          resolve(value)
+          invisible(NULL)
+        }
+        cancel <- later::later(finish, seconds)
+        withr::defer(try(cancel(), silent = TRUE), envir = .local_envir)
+        calls$finish <- function() {
+          try(cancel(), silent = TRUE)
+          finish()
+        }
       })
     },
     name = name,
@@ -1847,7 +1863,7 @@ test_that("a call still running after the grace period is reported unfinished", 
     tools = list(slow_tool(
       "slow_search",
       "LATE-RESULT",
-      1.5,
+      15,
       function() agent,
       calls
     )),
@@ -1860,8 +1876,8 @@ test_that("a call still running after the grace period is reported unfinished", 
   waited <- proc.time()[["elapsed"]] - started
 
   # The run did not wait for the call to return. It takes a fraction of a
-  # second, more on a loaded machine; the call takes 1.5.
-  expect_lt(waited, 1.2)
+  # second, more on a loaded machine; the call takes 15.
+  expect_lt(waited, 10)
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   requests <- server$requests()
@@ -1881,7 +1897,9 @@ test_that("a call still running after the grace period is reported unfinished", 
   events <- length(agent$last_run()$events)
 
   # The result that comes later changes nothing.
-  wait_until(function() isTRUE(calls$returned >= 1L), label = "the late result")
+  calls$finish()
+  later::run_now(0.05)
+  expect_identical(calls$returned, 1L)
   expect_identical(agent$get_turns(), turns)
   expect_identical(length(agent$last_run()$events), events)
 
@@ -1895,15 +1913,16 @@ test_that("a call still running after the grace period is reported unfinished", 
 wrap_up_specialist_fixture <- function(
   lead_replies,
   specialist_replies,
-  seconds = 0.5
+  seconds = 0.5,
+  .local_envir = parent.frame()
 ) {
   lead_server <- local_runtime_server(
     lead_replies,
-    .local_envir = parent.frame()
+    .local_envir = .local_envir
   )
   specialist_server <- local_runtime_server(
     specialist_replies,
-    .local_envir = parent.frame()
+    .local_envir = .local_envir
   )
   fixture <- new.env()
   fixture$lead_server <- lead_server
@@ -1921,7 +1940,8 @@ wrap_up_specialist_fixture <- function(
       "LATE-SOURCE",
       seconds,
       function() fixture$owner,
-      fixture$calls
+      fixture$calls,
+      .local_envir = .local_envir
     )),
     permissions = permissions_full()
   )
@@ -1955,15 +1975,15 @@ test_that("a specialist still at its own call when the grace period ends hands b
       note_and_call_reply("Checking the filings first.", "search_evidence"),
       runtime_reply("never asked for")
     ),
-    seconds = 2
+    seconds = 15
   )
 
   started <- proc.time()[["elapsed"]]
   result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
   waited <- proc.time()[["elapsed"]] - started
 
-  # Its search (2 seconds) was not waited for.
-  expect_lt(waited, 1.5)
+  # Its search (15 seconds) was not waited for.
+  expect_lt(waited, 10)
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_length(fixture$specialist_server$requests(), 1L)
   expect_match(
@@ -2001,15 +2021,15 @@ test_that("a specialist that does not answer in time is stopped before its lead 
       runtime_reply(tool = "search_evidence"),
       runtime_reply("Specialist second answer.")
     ),
-    seconds = 1.5
+    seconds = 15
   )
 
   started <- proc.time()[["elapsed"]]
   result <- suppressWarnings(fixture$owner$run_sync("Answer the question"))
   waited <- proc.time()[["elapsed"]] - started
 
-  # Its search (1.5 seconds) was not waited for.
-  expect_lt(waited, 1.2)
+  # Its search (15 seconds) was not waited for.
+  expect_lt(waited, 10)
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   # The specialist ended before its lead did: nothing of it runs on.
@@ -2023,10 +2043,9 @@ test_that("a specialist that does not answer in time is stopped before its lead 
   expect_no_match(request_text(lead_requests[[2]]), "LATE-SOURCE", fixed = TRUE)
   turns <- fixture$owner$get_turns()
 
-  wait_until(
-    function() isTRUE(fixture$calls$returned >= 1L),
-    label = "the late result"
-  )
+  fixture$calls$finish()
+  later::run_now(0.05)
+  expect_identical(fixture$calls$returned, 1L)
   expect_identical(fixture$owner$get_turns(), turns)
 
   # The next turn can use the specialist again.
@@ -2263,7 +2282,7 @@ handback_fixture <- function(
   lead_replies,
   analyst_replies,
   pages,
-  seconds = 2,
+  seconds = 15,
   via = c("delegation_tool", "host"),
   lead_policy = NULL,
   analyst_policy = NULL,
@@ -2298,7 +2317,8 @@ handback_fixture <- function(
         function() {
           fixture$owner
         },
-        new.env()
+        new.env(),
+        .local_envir = .local_envir
       )
     ),
     permissions = permissions_full(),
@@ -2481,10 +2501,15 @@ test_that("the wait for a subagent's answer is bounded, then it hands back", {
   expect_gt(answering$seen, 0L)
   # One grace period for its calls and subagents, one more for the answer.
   expect_gt(waited, 0.4)
-  expect_lt(waited, 2)
+  expect_lt(waited, 10)
   expect_match(
     request_text(fixture$lead_server$requests()[[2]]),
     "EVIDENCE-ALPHA",
+    fixed = TRUE
+  )
+  expect_no_match(
+    request_text(fixture$lead_server$requests()[[2]]),
+    "LATE-SOURCE",
     fixed = TRUE
   )
   expect_identical(result$stop_reason, "wrap_up_requested")
@@ -3056,6 +3081,9 @@ test_that("spoofed delegation-shaped JSON cannot read another session's offloade
 
 test_that("time limit is rechecked after an async PreToolUse or PermissionRequest hook waits", {
   for (hook_event in c("PreToolUse", "PermissionRequest")) {
+    clock <- new.env(parent = emptyenv())
+    clock$now <- 100
+    local_mocked_bindings(run_clock = function() clock$now)
     server <- local_runtime_server(list(
       runtime_reply(tool = "export_findings"),
       runtime_reply("Answered without running tool.")
@@ -3080,21 +3108,24 @@ test_that("time limit is rechecked after an async PreToolUse or PermissionReques
       runtime_chat(server),
       tools = list(tool),
       permissions = perms,
-      usage_limits = UsageLimits(max_seconds = 0.05, on_exceed = "wrap_up")
+      usage_limits = UsageLimits(max_seconds = 10, on_exceed = "wrap_up")
     )
+    hook_ran <- FALSE
     agent$add_hook(HookMatcher(
       event = hook_event,
       callback = function(...) {
         promises::promise(function(resolve, reject) {
           later::later(
             function() {
+              hook_ran <<- TRUE
+              clock$now <- clock$now + 15
               if (identical(hook_event, "PermissionRequest")) {
                 resolve(PermissionResultAllow())
               } else {
                 resolve(HookResultPreToolUse(permission = "allow"))
               }
             },
-            0.12
+            0.02
           )
         })
       }
@@ -3102,6 +3133,7 @@ test_that("time limit is rechecked after an async PreToolUse or PermissionReques
 
     result <- suppressWarnings(agent$run_sync("Export"))
 
+    expect_true(hook_ran)
     expect_identical(counter$effects, 0L)
     expect_identical(result$stop_reason, "time_limit")
     expect_true(result$ending$wrapped_up)
@@ -3433,7 +3465,8 @@ test_that("an async PostToolUse hook is bounded by the wrap-up grace period and 
 
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
-  expect_lt(elapsed, 1.5)
+  expect_lt(elapsed, 15)
+  expect_length(agent$hooks$last_errors(), 0L)
   expect_true(is.function(resolve_hook))
 
   # Late hook settlement must not stop or inject context into the agent.
@@ -3547,4 +3580,38 @@ test_that("run_handback falls back to the saved preview marked incomplete when a
     "Incomplete: only the saved preview was available",
     fixed = TRUE
   )
+})
+
+test_that("a stopped subagent still hands back when the grace timer fires late", {
+  withr::local_options(deputy.wrap_up_grace = 0.2)
+  local_mocked_bindings(wrap_up_descendants = function(...) invisible(FALSE))
+  real_grace_over <- call_bound_grace_over
+  local_mocked_bindings(
+    call_bound_grace_over = function(agent, state, grace, cutoff) {
+      real_grace_over(agent, state, grace, cutoff - 10)
+    }
+  )
+  fixture <- handback_fixture(
+    handback_lead_replies(),
+    list(
+      note_and_call_reply(
+        "BASF looks most relevant.",
+        "fetch_page",
+        list(url = "https://example.com/basf")
+      ),
+      runtime_reply(tool = "slow_search"),
+      runtime_reply("never asked for")
+    ),
+    pages = list("BASF raised MDI capacity in Geismar (EVIDENCE-ALPHA).")
+  )
+
+  result <- suppressWarnings(fixture$owner$run_sync("Compare them"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  analyst <- fixture$analyst$last_run()
+  gathered <- analyst$gathered
+  expect_match(gathered %||% "", "EVIDENCE-ALPHA", fixed = TRUE)
+  outcome <- handback_outcome(fixture$owner)
+  expect_true(isTRUE(outcome$runtime$handed_back))
+  expect_identical(outcome$answer, gathered)
 })

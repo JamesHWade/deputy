@@ -331,12 +331,28 @@ call_bound_grace_over <- function(agent, state, grace, cutoff) {
   call_bound_give_up(agent, state, grace)
 }
 
+# Yields zero-delay event-loop ticks so promises chained from settled
+# subagents (delegation cleanup -> tool result -> wrap_up_bound_call) settle
+# before giving up on any remaining calls or hooks.
+call_bound_drain <- function(agent, state, grace, remaining = 16L) {
+  bound <- call_bound(state)
+  if (!length(bound$calls) && !length(bound$hooks)) {
+    bound$phase <- "done"
+    return(invisible(NULL))
+  }
+  if (remaining <= 0L) {
+    return(call_bound_give_up(agent, state, grace))
+  }
+  call_bound_after(agent, state, 0, function() {
+    call_bound_drain(agent, state, grace, remaining - 1L)
+  })
+}
+
 # Stops this run's subagents that had not started their answer request by
 # `cutoff`, which stop waiting for their own calls, and gives up on the calls
 # still running once they have ended. Subagents already answering then are
 # given until one more grace period after `cutoff`, and stopped if they are
-# still running then; subagents stopped are waited for another `grace`
-# seconds at most, though they end at once.
+# still running then; subagents stopped are waited for until they unwind.
 call_bound_stop_subagents <- function(
   agent,
   state,
@@ -363,6 +379,9 @@ call_bound_stop_subagents <- function(
     }
   }
   running <- foreground_subagents(agent)
+  if (!length(running)) {
+    return(call_bound_drain(agent, state, grace))
+  }
   wait <- new.env(parent = emptyenv())
   wait$answering <- if (isTRUE(stop_all)) {
     character()
@@ -375,15 +394,19 @@ call_bound_stop_subagents <- function(
       logical(1)
     )]
   }
-  stop_subagents(setdiff(running, wait$answering))
-  wait$deadline <- cutoff + grace
+  stopped_now <- setdiff(running, wait$answering)
+  stop_subagents(stopped_now)
+  settlement_grace <- max(grace, 2)
+  wait$deadline <- if (length(wait$answering)) {
+    cutoff + grace
+  } else {
+    run_clock() + settlement_grace
+  }
   poll <- function() {
     running <- foreground_subagents(agent)
     # Calls waiting for a subagent settle a few event-loop turns after it.
     if (!length(running)) {
-      call_bound_after(agent, state, min(grace, 0.1), function() {
-        call_bound_give_up(agent, state, grace)
-      })
+      call_bound_drain(agent, state, grace)
     } else if (run_clock() >= wait$deadline) {
       late <- intersect(wait$answering, running)
       if (length(late)) {
@@ -391,7 +414,7 @@ call_bound_stop_subagents <- function(
         # back what they gathered once they have ended.
         wait$answering <- character()
         stop_subagents(late)
-        wait$deadline <- run_clock() + grace
+        wait$deadline <- run_clock() + settlement_grace
         call_bound_after(agent, state, min(grace, 0.05), poll)
       } else {
         call_bound_give_up(agent, state, grace)
@@ -400,7 +423,9 @@ call_bound_stop_subagents <- function(
       call_bound_after(agent, state, min(grace, 0.05), poll)
     }
   }
-  poll()
+  # Give stopped subagents at least one event-loop tick to settle before
+  # evaluating the deadline.
+  call_bound_after(agent, state, 0, poll)
 }
 
 # Whether `child`'s run had started the answer request its wrap-up leaves by

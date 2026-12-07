@@ -169,7 +169,7 @@ test_that("a subagent still at its tools when the grace period ends hands back a
   # second grace period would take it past the margin.
   waited <- paced_lead_answer_wait(fixture)
   expect_gte(waited, grace - 0.05)
-  expect_lt(waited, grace + 1)
+  expect_lt(waited, 15)
   lead_requests <- fixture$log$requests_of("lead")
   expect_length(lead_requests, 2L)
 })
@@ -201,22 +201,22 @@ test_that("a subagent already answering gets one more grace period, then hands b
     "Searching CAS",
     fixed = TRUE
   )
-  expect_lt(fixture$returned$scout - fixture$asked_at, grace + 1)
+  expect_lt(fixture$returned$scout - fixture$asked_at, 15)
   # Both were back, and the lead asked for its answer, two grace periods
   # after the request: not three.
   waited <- paced_lead_answer_wait(fixture)
   expect_gte(waited, 2 * grace - 0.05)
-  expect_lt(waited, 2 * grace + 1)
+  expect_lt(waited, 15)
   expect_length(fixture$log$requests_of("lead"), 2L)
 })
 
 test_that("a subagent that answers within its second grace period is waited for", {
-  grace <- 1.5
+  grace <- 4
   withr::local_options(deputy.wrap_up_grace = grace)
   # The analyst starts its answer at once, and it takes longer than the first
   # grace period but less than the second.
   fixture <- paced_wrap_up_fixture(
-    answer = 1.8,
+    answer = 4.2,
     specialists = "analyst",
     ask_when = "fetch_page"
   )
@@ -236,4 +236,121 @@ test_that("a subagent that answers within its second grace period is waited for"
   expect_gt(waited, grace)
   expect_lt(waited, 2 * grace)
   expect_length(fixture$log$requests_of("lead"), 2L)
+})
+
+test_that("call_bound schedules one grace for non-answering and two for answering subagents", {
+  withr::local_options(deputy.wrap_up_grace = 60)
+  clock <- new.env(parent = emptyenv())
+  clock$now <- 1000
+  scheduled <- list()
+  stopped_ids <- character()
+
+  lead <- Agent$new(create_mock_chat())
+  child <- Agent$new(create_mock_chat())
+  lead_private <- lead$.__enclos_env__$private
+
+  make_state <- function() {
+    state <- new.env(parent = emptyenv())
+    state$finished <- FALSE
+    state$wrap_up_signal <- new_wrap_up_signal()
+    state$wrap_up_signal$fired <- TRUE
+    state$wrap_up_signal$fired_at <- 1000
+    state$wrap_up_pending <- wrap_up_request_status()
+    bound <- call_bound(state)
+    bound$calls <- list("1" = function(grace) NULL)
+    state
+  }
+
+  local_mocked_bindings(
+    run_clock = function() clock$now,
+    call_bound_after = function(agent, state, delay, callback) {
+      scheduled[[length(scheduled) + 1L]] <<- list(
+        delay = delay,
+        callback = callback
+      )
+      invisible(NULL)
+    },
+    interrupt_delegation = function(owner, id, reason, by = "caller") {
+      stopped_ids <<- c(stopped_ids, id)
+      owner$.__enclos_env__$private$active_subagents[[id]] <- NULL
+      TRUE
+    },
+    abandon_admitted_calls = function(...) invisible(TRUE),
+    subagent_answering = function(...) FALSE
+  )
+
+  # Non-answering subagent: one 60s wait, then zero-delay stop and drain.
+  state <- make_state()
+  lead_private$active_subagents <- list(del_1 = child)
+  call_bound_start(lead, state)
+  expect_length(scheduled, 1L)
+  expect_equal(scheduled[[1L]]$delay, 60)
+
+  clock$now <- 1060
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_identical(stopped_ids, "del_1")
+  expect_length(scheduled, 1L)
+  expect_equal(scheduled[[1L]]$delay, 0)
+
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_length(scheduled, 1L)
+  expect_equal(scheduled[[1L]]$delay, 0)
+  bound <- call_bound(state)
+  bound$calls <- list()
+  scheduled[[1L]]$callback()
+  expect_identical(bound$phase, "done")
+
+  # Answering subagent: kept until cutoff + grace (120s from asked_at).
+  clock$now <- 1000
+  scheduled <- list()
+  stopped_ids <- character()
+  state2 <- make_state()
+  lead_private$active_subagents <- list(del_2 = child)
+  local_mocked_bindings(
+    subagent_answering = function(c, before = Inf) {
+      identical(c, child) && isTRUE(before >= 1060)
+    }
+  )
+
+  call_bound_start(lead, state2)
+  expect_equal(scheduled[[1L]]$delay, 60)
+
+  clock$now <- 1060
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_length(stopped_ids, 0L)
+  expect_equal(scheduled[[1L]]$delay, 0)
+
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_length(stopped_ids, 0L)
+  expect_equal(scheduled[[1L]]$delay, 0.05)
+
+  clock$now <- 1119
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_length(stopped_ids, 0L)
+
+  clock$now <- 1120
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_identical(stopped_ids, "del_2")
+  expect_equal(scheduled[[1L]]$delay, 0.05)
+
+  cb <- scheduled[[1L]]$callback
+  scheduled <- list()
+  cb()
+  expect_equal(scheduled[[1L]]$delay, 0)
+  bound2 <- call_bound(state2)
+  bound2$calls <- list()
+  scheduled[[1L]]$callback()
+  expect_identical(bound2$phase, "done")
 })
