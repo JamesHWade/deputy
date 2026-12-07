@@ -69,6 +69,20 @@ repeat {
         if (identical(arguments$operation, "slow")) {
           Sys.sleep(0.5)
         }
+        if (
+          identical(arguments$operation, "wait") &&
+            is.character(arguments$value) &&
+            length(arguments$value) == 1L &&
+            nzchar(arguments$value)
+        ) {
+          deadline <- proc.time()[["elapsed"]] + 10
+          while (
+            !file.exists(arguments$value) &&
+              proc.time()[["elapsed"]] < deadline
+          ) {
+            Sys.sleep(0.02)
+          }
+        }
         if (identical(arguments$operation, "crash")) {
           quit(save = "no", status = 7)
         }

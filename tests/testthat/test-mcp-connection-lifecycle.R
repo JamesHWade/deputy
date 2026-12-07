@@ -109,7 +109,9 @@ test_that("clones and mismatched contexts cannot cancel an owner's active MCP re
   expect_match(paste(mcp_test_await(first)), "empty")
 
   # A clone does not retain the original Agent's pending executions.
-  later_request <- connection$tools()$state(operation = "slow")
+  gate <- tempfile("mcp-gate-")
+  withr::defer(unlink(gate))
+  later_request <- connection$tools()$state(operation = "wait", value = gate)
   clone$add_hook(HookMatcher("UserPromptSubmit", callback = function(...) {
     clone$interrupt()
     NULL
@@ -118,6 +120,7 @@ test_that("clones and mismatched contexts cannot cancel an owner's active MCP re
   expect_identical(result$stop_reason, "interrupted")
   expect_identical(result$usage$tool_calls, 0L)
   expect_identical(connection$status()$state, "busy")
+  writeLines("go", gate)
   expect_match(paste(mcp_test_await(later_request)), "empty")
   expect_identical(connection$status()$state, "idle")
 
@@ -142,7 +145,9 @@ test_that("clones and mismatched contexts cannot cancel an owner's active MCP re
         NULL
       }
     ))
-    pending <- connection$tools()$state(operation = "slow")
+    gate <- tempfile("mcp-gate-")
+    withr::defer(unlink(gate))
+    pending <- connection$tools()$state(operation = "wait", value = gate)
     expect_identical(connection$status()$state, "busy")
     result <- if (scenario == "run") {
       actor$run_sync("Stop this run.", run_context = list(reader_id = "other"))
@@ -152,6 +157,7 @@ test_that("clones and mismatched contexts cannot cancel an owner's active MCP re
     expect_identical(result$stop_reason, "interrupted")
     expect_identical(result$usage$tool_calls, 0L)
     expect_identical(connection$status()$state, "busy")
+    writeLines("go", gate)
     expect_match(paste(mcp_test_await(pending)), "empty")
     expect_identical(connection$status()$state, "idle")
     expect_match(
