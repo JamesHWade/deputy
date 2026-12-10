@@ -95,12 +95,12 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - {os: windows-latest, r: 'release'}
-          - {os: macos-latest, r: 'release'}
+          - {os: windows-latest, r: 'release', cpus: 4}
+          - {os: macos-latest, r: 'release', cpus: 2}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
-      TESTTHAT_CPUS: 4
+      TESTTHAT_CPUS: ${{ matrix.config.cpus }}
       # coro::async() / async_generator() build a fresh state-machine closure
       # per call; disabling JIT avoids recompiling and discarding it each time.
       R_ENABLE_JIT: 0
@@ -114,7 +114,7 @@ jobs:
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
-          Ncpus: 4
+          Ncpus: ${{ matrix.config.cpus }}
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:

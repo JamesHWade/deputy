@@ -39,7 +39,8 @@ runtime_wrap_tool <- function(
   process_result,
   begin_execution = function(tool_name, tool_call_id = NULL) NULL,
   execute = function(tool, arguments, execution_id) do.call(tool, arguments),
-  invocation_id = composition_invocation_id
+  invocation_id = composition_invocation_id,
+  bound = function(value, execution_id) value
 ) {
   if (!inherits(tool, "ellmer::ToolDef")) {
     cli_abort("{.arg tool} must be an ellmer tool definition")
@@ -49,7 +50,8 @@ runtime_wrap_tool <- function(
       !is.function(process_result) ||
       !is.function(begin_execution) ||
       !is.function(execute) ||
-      !is.function(invocation_id)
+      !is.function(invocation_id) ||
+      !is.function(bound)
   ) {
     cli_abort("Runtime tool adapters must be functions")
   }
@@ -63,6 +65,7 @@ runtime_wrap_tool <- function(
     begin_execution = begin_execution,
     execute = execute,
     invocation_id = invocation_id,
+    bound = bound,
     tool_name = source_tool@name
   )
   invoke <- rlang::new_function(
@@ -78,7 +81,11 @@ runtime_wrap_tool <- function(
       )
       value <- execute(original, arguments, execution_id)
       if (promises::is.promising(value)) {
-        return(promises::then(value, function(resolved) {
+        # A call the run stopped waiting for has no result to process.
+        return(promises::then(bound(value, execution_id), function(resolved) {
+          if (is_unfinished_call(resolved)) {
+            return(resolved$result)
+          }
           process_result(tool_name, resolved, execution_id)
         }))
       }

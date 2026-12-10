@@ -26,6 +26,7 @@ test_that("public API is deliberate", {
     "UsageLimits",
     "ContextPolicy",
     "ContextFork",
+    "ContentRunInstruction",
     "fork_agent",
     "DeputyCompaction",
     "LeadAgent",

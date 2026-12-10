@@ -38,9 +38,99 @@ test_that("UsageLimits takes on_unknown_cost and rejects other values", {
 
 test_that("every UsageLimits property is a limit or a named option", {
   expect_setequal(
-    setdiff(names(S7::props(UsageLimits())), usage_limit_fields()),
+    setdiff(
+      names(S7::props(UsageLimits())),
+      c(usage_limit_fields(), usage_time_fields())
+    ),
     c("on_unknown_cost", "on_exceed")
   )
+})
+
+test_that("UsageLimits takes max_seconds as a number of seconds", {
+  expect_null(UsageLimits()$max_seconds)
+  expect_identical(UsageLimits(max_seconds = 600)$max_seconds, 600)
+  expect_identical(UsageLimits(max_seconds = 1.5)$max_seconds, 1.5)
+  expect_error(UsageLimits(max_seconds = -1), "non-negative")
+  expect_error(UsageLimits(max_seconds = "600"), "non-negative")
+  expect_error(UsageLimits(max_seconds = Inf), "non-negative")
+})
+
+test_that("max_seconds is kept by saved limits and printed only when set", {
+  limits <- UsageLimits(max_requests = 3, max_seconds = 600)
+
+  expect_identical(do.call(UsageLimits, S7::props(limits)), limits)
+  expect_identical(job_limits_value(job_limits_record(limits)), limits)
+  props <- S7::props(UsageLimits(max_requests = 3))
+  props$max_seconds <- NULL
+  expect_null(do.call(UsageLimits, props)$max_seconds)
+
+  expect_match(
+    capture_output(print(limits)),
+    "max_seconds: 600",
+    fixed = TRUE
+  )
+  expect_no_match(
+    capture_output(print(UsageLimits(max_requests = 3))),
+    "max_seconds",
+    fixed = TRUE
+  )
+})
+
+test_that("max_seconds is merged and intersected like the other limits", {
+  expect_identical(
+    merge_usage_limits(
+      UsageLimits(),
+      UsageLimits(max_seconds = 60)
+    )$max_seconds,
+    60
+  )
+  expect_identical(
+    merge_usage_limits(
+      UsageLimits(max_seconds = 30),
+      UsageLimits(max_seconds = 60)
+    )$max_seconds,
+    30
+  )
+  expect_identical(
+    intersect_usage_limits(
+      UsageLimits(max_seconds = 60),
+      UsageLimits(max_seconds = 30)
+    )$max_seconds,
+    30
+  )
+  expect_identical(
+    intersect_usage_limits(
+      UsageLimits(max_seconds = 60),
+      UsageLimits()
+    )$max_seconds,
+    60
+  )
+})
+
+test_that("a retained conversation's time limit applies to each run, not its lifetime", {
+  remaining <- conversation_remaining(
+    UsageLimits(max_requests = 10, max_seconds = 60),
+    AgentUsage(requests = 4)
+  )
+
+  expect_identical(remaining$max_requests, 6L)
+  expect_identical(remaining$max_seconds, 60)
+})
+
+test_that("a time limit reached ends with a limit ending that names it", {
+  ending <- run_ending_for(
+    "time_limit",
+    limit_status = list(
+      reason = "time_limit",
+      field = "max_seconds",
+      actual = 61,
+      limit = 60
+    )
+  )
+
+  expect_s7_class(ending, RunEndingLimit)
+  expect_identical(ending$field, "max_seconds")
+  expect_s7_class(run_ending_for("wrap_up_requested"), RunEndingLimit)
 })
 
 test_that("per-run limits inherit unspecified agent defaults", {

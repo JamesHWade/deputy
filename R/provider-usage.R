@@ -47,21 +47,40 @@ provider_usage_summary <- function(chat) {
   cacheable <- turns_read && is_ellmer_chat_method(chat, "get_tokens")
   if (cacheable) {
     cached <- attr(chat, "deputy_usage_summary", exact = TRUE)
-    if (!is.null(cached) && identical(cached$turns, turns)) {
+    if (is.environment(cached) && identical(cached$turns, turns)) {
       return(cached$summary)
     }
   }
   summary <- provider_usage_summary_for(chat, turns, cacheable)
   if (cacheable) {
-    # An environment attribute updates the Chat in place, as the request
-    # callback registry does. The cache holds the turn list it describes, so
-    # identical() compares retained objects (shared elements by pointer).
-    attr(chat, "deputy_usage_summary") <- list(
-      turns = turns,
-      summary = summary
-    )
+    cache <- usage_summary_cache(chat)
+    cache$turns <- turns
+    cache$summary <- summary
   }
   summary
+}
+
+# The Chat's usage cache: an environment in an attribute of the Chat, so an
+# update changes the Chat in place, as the request callback registry does.
+# It holds the turn list it describes, so identical() compares retained
+# objects (shared elements by pointer).
+#
+# The turns sit inside an environment, never in a list attribute of the Chat.
+# R's cycle check before an assignment (R_cycle_detected()) walks the
+# attributes of every environment it meets but not its contents, and keeps no
+# record of where it has been. A tool error raised in a promise chain under
+# Shiny keeps the chain's calls (`deep.stack.trace`), and those calls can hold
+# this Chat. With the turns in a list attribute, the walk went from the turns
+# to the error, to the Chat, to the turns again, until the C stack overflowed
+# and the process died ("segfault from C stack overflow"; dowci on Posit
+# Connect, Dow ADO #922141).
+usage_summary_cache <- function(chat) {
+  cache <- attr(chat, "deputy_usage_summary", exact = TRUE)
+  if (!is.environment(cache)) {
+    cache <- new.env(parent = emptyenv())
+    attr(chat, "deputy_usage_summary") <- cache
+  }
+  cache
 }
 
 provider_usage_summary_for <- function(chat, turns, ellmer_tokens) {

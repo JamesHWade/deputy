@@ -56,6 +56,65 @@ record_run_failure <- function(agent, phase, condition) {
   ))
 }
 
+# A caller that passes its own controller stops the run by cancelling it:
+# that is all shinychat's Stop button does. ellmer reads the flag between
+# stream chunks and before it starts tools, but not while it waits for tool
+# results, and a specialist runs under a controller of its own. So a Stop
+# pressed while a specialist worked reached nothing: the specialist ran to
+# its end and the caller's stream stayed open until it did.
+#
+# ellmer's controller has no cancel callback, so the flag is polled while the
+# run is active. A cancelled flag becomes an interrupt, which is what stops
+# the specialists and tools below this run. A stop the run asked for itself
+# (a limit, an interrupt) also cancels the controller; that one is left as it
+# is, so it is not credited to the caller.
+#
+# The poll holds the agent weakly: a stream dropped half read never finishes
+# its run, and must not keep its agent alive.
+watch_caller_controller <- function(agent, state, controller, interval = 0.25) {
+  force(controller)
+  force(interval)
+  run_id <- state$active_run_id
+  ref <- rlang::new_weakref(agent, state)
+  # The poll closes over this frame. Left bound here, the agent and its state
+  # would be held as strongly as if there were no weak reference.
+  rm(agent, state)
+  poll <- function() {
+    agent <- rlang::wref_key(ref)
+    state <- rlang::wref_value(ref)
+    if (is.null(agent) || is.null(state)) {
+      return(invisible())
+    }
+    private <- agent$.__enclos_env__$private
+    if (
+      isTRUE(state$finished) ||
+        !identical(private$current_run_id, run_id) ||
+        isTRUE(private$should_stop)
+    ) {
+      return(invisible())
+    }
+    if (!isTRUE(controller$cancelled)) {
+      later::later(poll, interval)
+      return(invisible())
+    }
+    reason <- caller_controller_reason(controller)
+    tryCatch(
+      private$interrupt_run(reason, by = "caller"),
+      # A retained conversation refuses an interrupt that carries no token.
+      # The run is still this agent's to stop.
+      error = function(e) private$request_stream_stop(reason, by = "caller")
+    )
+    invisible()
+  }
+  later::later(poll, interval)
+  invisible()
+}
+
+caller_controller_reason <- function(controller) {
+  reason <- tryCatch(controller$reason, error = function(e) NULL)
+  as.character(reason %||% "interrupted")[[1L]]
+}
+
 initialize_agent_run <- function(
   agent,
   state,
@@ -85,6 +144,8 @@ initialize_agent_run <- function(
   state$active_run_id <- active_run_id
   state$run_context <- run_context
   state$limits <- limits
+  state$run_messages <- messages
+  state$clock_started <- run_clock()
   state$runtime_chat <- runtime_chat
   state$runtime_token <- active_run_id
   attr(runtime_chat, "deputy_active_runtime") <- active_run_id
@@ -95,6 +156,13 @@ initialize_agent_run <- function(
   private$current_usage_limits <- limits
   private$current_usage_baseline <- agent_usage_snapshot(private$.chat)
   state$turns_before <- length(private$.chat$get_turns())
+  state$transcript_turns_before <- length(
+    if (!is.null(private$.conversation_state)) {
+      private$.conversation_state$transcript(private$.chat)
+    } else {
+      private$.chat$get_turns()
+    }
+  )
   background_reset(agent)
   private$current_external_usage <- if (is.null(private$.approval_resume)) {
     initial_usage
@@ -114,6 +182,10 @@ initialize_agent_run <- function(
       error = function(e) NULL
     )
   private$current_run_state <- state
+  if (!is.null(controller)) {
+    state$caller_controller <- controller
+    watch_caller_controller(agent, state, controller)
+  }
   private$release_unstarted_run(state)
   if (!is.null(state$interrupt_before_start)) {
     private$request_stream_stop(
@@ -250,10 +322,15 @@ fire_prompt_submit <- function(agent, state, messages) {
 # Ends the run before its first request when its limits are already reached.
 check_initial_run_limits <- function(agent, state) {
   private <- agent$.__enclos_env__$private
-  initial_limit_status <- private$limit_status(require_followup = TRUE)
+  initial_limit_status <- private$limit_status(
+    require_followup = TRUE,
+    time = TRUE
+  )
   if (!is.null(initial_limit_status)) {
     private$mark_usage_limit(initial_limit_status)
-    state$reason <- initial_limit_status$reason
+    if (isTRUE(private$should_stop)) {
+      state$reason <- private$stop_reason %||% initial_limit_status$reason
+    }
   }
   invisible(state)
 }
@@ -322,13 +399,21 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$limits <- NULL
       state$result <- NULL
       state$turns_before <- 0L
+      state$transcript_turns_before <- 0L
       state$ending <- NULL
       state$finish_reason <- NULL
       state$wrap_up_active <- FALSE
+      state$wrap_up_started_at <- NULL
       state$wrap_up_done <- FALSE
       state$wrap_up_answered <- FALSE
       state$wrap_up_requests <- 0L
       state$wrap_up_saved <- NULL
+      # The limit a wrap-up waits on: set when tools that are running should
+      # finish first, and acted on before the next model request.
+      state$wrap_up_pending <- NULL
+      state$wrap_up_signal <- new_wrap_up_signal()
+      state$run_messages <- list()
+      state$clock_started <- NULL
       state$run_error <- NULL
       state$cost_warned <- FALSE
       state$stop_hook_active <- FALSE
@@ -355,7 +440,15 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         NULL
       }
 
+      # A run stopped before it answered hands back what it gathered. It
+      # must not keep the run from ending.
+      gathered <- tryCatch(
+        run_handback(self, state, response),
+        error = function(error) NULL
+      )
+
       AgentResult(
+        gathered = gathered,
         ending = state$ending,
         finish_reason = state$finish_reason,
         response = response,
@@ -391,6 +484,20 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       # code always did: a Chat may deliver a pending tool result when its
       # last turn is read, and a hook's stop from that result counts.
       tryCatch(private$.chat$last_turn(), error = function(e) NULL)
+      # A caller can cancel its controller and have the stream end before the
+      # watcher's next look. The run still ended because the caller stopped
+      # it. A stop the run asked for itself set should_stop first and keeps
+      # its own reason.
+      caller_controller <- state$caller_controller
+      if (
+        !isTRUE(private$should_stop) &&
+          !is.null(caller_controller) &&
+          isTRUE(caller_controller$cancelled)
+      ) {
+        private$should_stop <- TRUE
+        private$stop_reason <- caller_controller_reason(caller_controller)
+        private$stop_requested_by <- "caller"
+      }
       if (isTRUE(private$should_stop) && identical(state$reason, "complete")) {
         state$reason <- private$stop_reason %||% "hook_requested_stop"
       }
@@ -560,6 +667,10 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         return(invisible(NULL))
       }
       state$finished <- TRUE
+      if (!is.null(state$call_bound) && is.function(state$call_bound$cancel)) {
+        try(state$call_bound$cancel(), silent = TRUE)
+        state$call_bound$cancel <- NULL
+      }
       graph_cancel_descendants(self, "parent_completed", by = "parent")
       # A run's body joins its background tasks before it gets here. A run
       # that never reached that point, such as a stream dropped unread, still
@@ -584,6 +695,11 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
 
       # A stream dropped during the answer request still gives the tools back.
       cleanup_error <- limit_wrap_up_end(self, state)
+      # A run stopped while its calls ran keeps the results that came.
+      tryCatch(
+        retain_settled_tool_results(self, state),
+        error = function(error) NULL
+      )
       tryCatch(
         {
           observed_last_turn <- tryCatch(

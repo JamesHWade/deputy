@@ -10,6 +10,128 @@
 * `Agent$compaction_summary()` returns the summary that compaction added to
   the system prompt, or `NULL` if there is none.
 
+* The usage summary Deputy caches on a Chat no longer crashes R. The cache
+  kept the Chat's turns in a list attribute of the Chat, and a tool error
+  raised in a promise chain under Shiny keeps calls that can hold the Chat.
+  R's cycle check before an assignment then walked from the turns to the
+  error, to the Chat and back to the turns until the C stack overflowed
+  ("segfault from C stack overflow"). The cache now lives in an environment.
+
+* `Agent$stream_async()` and `Agent$stream()` with `stream = "content"` now
+  give a stopped run's tool results that the stream had not given yet. A stop
+  that came after a call's result had left ellmer, but before the stream
+  passed it on, dropped it from the stream although the conversation kept
+  it, so a host that shows tool cards showed the call with no result. After
+  the stop the stream yields the result kept for each call whose request it
+  showed and gave no result for, once, including the "Not finished" result
+  of a call that never returned, as the same object the conversation keeps,
+  and asks the model nothing more. Text streams are unchanged.
+
+* A run stopped while its model request was streaming (by `$interrupt()`,
+  a caller's cancelled controller, or its lead at the end of a wrap-up) now
+  closes that request's stream as it stops. ellmer then ends the request at
+  once: its connection, its partial turn and its trace spans (the `chat`
+  span marked interrupted). They used to end only when R collected
+  the stream, which could be after the lead had answered, so a trace reader
+  that keeps a conversation's latest model span (such as
+  `commons::trajectory_read()`) showed a stopped specialist's request in
+  place of the lead's answer.
+
+* `Agent$request_wrap_up()` asks a running run to stop working and answer
+  with what it has. Tool calls already running finish, calls not yet started
+  and calls held by a `PreToolUse` or `PermissionRequest` hook are refused
+  with the reason, and the model gets one more request without tools.
+  Subagents and background tasks working for the run wrap up first, and the
+  run ends with `stop_reason = "wrap_up_requested"`. It wins over request,
+  tool-call and time limits whatever `on_exceed` says; token and cost limits
+  stay hard. `$interrupt()` still stops at once with no answer.
+
+* The answer request a limit or a wrap-up leaves (`on_exceed = "wrap_up"`)
+  answers each of the model's last calls once. When some of those calls had
+  results, they were sent twice: first as ellmer's "Chat ended before the
+  tool could be invoked", then with the real result or refusal. The model
+  could read calls that ran as never run, and the conversation kept the
+  duplicates for later runs.
+
+* `ContentRunInstruction()`, a subclass of `ellmer::ContentText` with a
+  `kind`, is what Deputy now sends for the user messages it writes itself:
+  the wrap-up instruction (`"wrap_up"`), the background tasks it carries
+  (`"background_tasks"`), a Stop hook's message (`"stop_hook"`) and
+  structured-output extraction and corrections. Providers send the same text
+  as before, and recorded and saved conversations keep the class, so a host
+  can tell these messages from a person's without matching their words.
+
+* A subagent's tool card for a call that never returned to it ("Not
+  completed: ...", "Not shown: ...") is now an error result with
+  `extra$deputy_interrupted = TRUE`, so a host can show it as interrupted
+  rather than failed; the "Not shown" cards used to be plain values that read
+  as successes. The mark is not a display field, which shinychat would warn
+  about. A host's own `extra$display$interrupted` flag now survives
+  subagent inspection (saved tool displays carrying it are version 3).
+  Calls a run refuses without running them (while it wraps up, at a time or
+  budget limit, or once it was stopped or had ended) get the same mark, as
+  they stream, in the turns the run keeps, and on their subagent cards, so
+  they no longer read as failed tools.
+
+* The answer request after `Agent$request_wrap_up()` or a limit with
+  `on_exceed = "wrap_up"` gives the model, in place, the full text of the
+  run's tool results a `ContextPolicy` kept outside the conversation and the
+  model had not read, including a subagent's answer cut short in its
+  outcome. It used to see only their previews, with no tool to read the
+  rest. The latest come first, up to four times `max_tool_result_bytes` (at
+  least 64 KiB) and within the policy's `max_tokens`, and the model is told
+  which were shortened. The conversation keeps the references afterwards.
+
+* A run that wraps up now waits at most a minute for the tool calls already
+  running, as it does for background tasks; `options(deputy.wrap_up_grace =
+  )` sets both, in seconds. A call still running after that is reported to
+  the model as not finished (marked `deputy_interrupted`), and its late result is
+  dropped. Every wait is measured from the wrap-up request, and subagents
+  wait at the same time as their lead: when the grace period ends, the lead
+  stops each subagent that has not started its answer request (it makes
+  none) and gives one already answering one more grace period, so its
+  subagents are back within one grace period, or two, before it makes its
+  own answer request. Only asynchronous tools can be left behind. A subagent
+  stopped before it answered, or part way through its answer, no longer
+  hands its lead nothing: `AgentResult` gains `gathered`,
+  what the run had gathered (its notes, then its finished tool results, the
+  latest first, labelled with tool and arguments, offloaded results as text),
+  within the wrap-up results bound, and a delegation outcome gives it as its
+  `answer` with `runtime$handed_back = TRUE`. A run stopped while its calls
+  ran now keeps the results that had come, answering the rest as not
+  finished, so a subagent's finished calls show as finished on its cards and
+  are not sent again as never run.
+
+* `UsageLimits()` gains `max_seconds`, a time limit for one run, checked
+  before each model request and tool call and ending the run with
+  `"time_limit"`. With `on_exceed = "wrap_up"` running tools finish and the
+  model answers without tools. A subagent gets what is left of its lead's
+  time; time waiting on hooks and people counts.
+
+* With `UsageLimits(on_exceed = "wrap_up")` a run stopped for repeating the
+  same tool call (`"tool_loop"`) now gets the answer request as well; it used
+  to end with no answer. Background tasks are asked to wrap up and waited for,
+  up to a minute, where they were cancelled.
+
+* `PreToolUse` and `PermissionRequest` hook contexts gain
+  `on_wrap_up(callback)`, so a hook that is asking a person can take its
+  question down when the run wraps up.
+
+* `Agent$extend_agent()` raises the limits of a retained agent's running task
+  within its owner's remaining room. A task can now start with a small
+  allowance and be given more on request, where every possible extension had
+  to be reserved when it started, which left nothing for a second agent
+  started beside it.
+
+* `Agent$stream()` and `Agent$stream_async()` stop the run, and the
+  specialists and tools below it, when the `controller` they were given is
+  cancelled. Until now a cancelled controller only ended the lead's own
+  model stream: ellmer does not read it while it waits for tool results, and a
+  specialist runs under a controller of its own, so a Stop pressed in
+  shinychat while a specialist worked let the specialist run to its end. The
+  cancellation is noticed within a quarter of a second and recorded as a stop
+  by the caller. Calls already in flight still finish.
+
 * `tools_commons(commons)` wraps the public `$search()` and `$measure()`
   methods of a model-free `commons::commons()` object (**commons** >= 0.2.0) as
   `commons_search` and `commons_measure` without exposing arbitrary SQL or R

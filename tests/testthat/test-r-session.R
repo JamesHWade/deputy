@@ -321,7 +321,7 @@ test_that("worker runtime warmup uses startup_timeout rather than call timeout",
   )
   local_mocked_bindings(
     r_session_warmup_worker = function(bridge_tools = FALSE) {
-      Sys.sleep(1.5)
+      Sys.sleep(3.5)
       evaluate::evaluate("", envir = emptyenv(), new_device = TRUE)
       if (isTRUE(bridge_tools)) {
         loadNamespace("jsonlite")
@@ -329,7 +329,7 @@ test_that("worker runtime warmup uses startup_timeout rather than call timeout",
       invisible(NULL)
     }
   )
-  session <- RSession$new(agent, timeout = 1, startup_timeout = 30)
+  session <- RSession$new(agent, timeout = 3, startup_timeout = 30)
   withr::defer(session$close())
   result <- r_session_await(session$run("1 + 1"))
   expect_identical(result@extra$deputy_r$outcome, "complete")

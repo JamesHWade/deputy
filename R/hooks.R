@@ -34,7 +34,9 @@ NULL
 #' tool calls of the same response may start or finish while a hook waits. If
 #' `$interrupt()` is called while a hook waits, or by the callback itself, the
 #' run stops when the hook answers, and a tool it was asked about does not
-#' run.
+#' run. If the run starts to wrap up (`$request_wrap_up()`) while a
+#' `PreToolUse` or `PermissionRequest` hook waits, the call is refused at once
+#' and the run does not wait for the hook; see `on_wrap_up` below.
 #'
 #' @section Events:
 #'
@@ -120,6 +122,17 @@ NULL
 #' * `tool_annotations`, `tool_arguments`, `tool_metadata` (PreToolUse,
 #'   PermissionRequest): the tool's annotations, declared arguments and
 #'   [tool_metadata()], when available.
+#' * `on_wrap_up` (PreToolUse, PermissionRequest, during a run): a function.
+#'   `context$on_wrap_up(callback)` calls `callback()`, with no arguments,
+#'   once, when the run starts to wrap up: `$request_wrap_up()` was called on
+#'   it or on a run it works for, or it reached a limit it wraps up on (see
+#'   [UsageLimits]). If the run is already wrapping up, `callback()` is called
+#'   at once. It returns a function that removes `callback`. When the run
+#'   starts to wrap up, a call whose hook has not answered yet is refused at
+#'   once, and the hook's later answer is ignored, so a hook that asks a
+#'   person should use this to take its question down, and should still
+#'   settle its promise. Not given to hooks with a `timeout`, which run in
+#'   another R process.
 #' * `usage`, `cost`, `ending` (Stop, SessionEnd): the run's [AgentUsage], the
 #'   conversation's cost, as returned by `agent$cost()`, and the run's
 #'   [RunEnding] as it stands.
@@ -535,6 +548,10 @@ HookRegistry <- R6::R6Class(
   private = list(
     call_hook = function(hook, args) {
       if (hook@timeout > 0) {
+        # A callback registered in another process could never be called.
+        if (is.list(args$context)) {
+          args$context$on_wrap_up <- NULL
+        }
         callr::r(
           child_function(function(callback, args) {
             do.call(callback, args)
@@ -616,6 +633,9 @@ HookRegistry <- R6::R6Class(
           return(promises::then(settled, function(value) {
             if (!is.null(value)) {
               return(value)
+            }
+            if (wrap_up_observer_fired(args$context$on_wrap_up)) {
+              return(NULL)
             }
             private$fire_from(hooks, rest, event, tool_name, args, fire_id)
           }))

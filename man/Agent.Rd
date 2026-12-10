@@ -112,6 +112,7 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-delegation_graph_usage}{\code{Agent$delegation_graph_usage()}}
     \item \href{#method-Agent-release_agent_graph}{\code{Agent$release_agent_graph()}}
     \item \href{#method-Agent-continue_agent_async}{\code{Agent$continue_agent_async()}}
+    \item \href{#method-Agent-extend_agent}{\code{Agent$extend_agent()}}
     \item \href{#method-Agent-background_tasks}{\code{Agent$background_tasks()}}
     \item \href{#method-Agent-continue_agent}{\code{Agent$continue_agent()}}
     \item \href{#method-Agent-cancel_agent}{\code{Agent$cancel_agent()}}
@@ -170,6 +171,7 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-cost}{\code{Agent$cost()}}
     \item \href{#method-Agent-usage}{\code{Agent$usage()}}
     \item \href{#method-Agent-interrupt}{\code{Agent$interrupt()}}
+    \item \href{#method-Agent-request_wrap_up}{\code{Agent$request_wrap_up()}}
     \item \href{#method-Agent-provider}{\code{Agent$provider()}}
     \item \href{#method-Agent-save_session}{\code{Agent$save_session()}}
     \item \href{#method-Agent-load_session}{\code{Agent$load_session()}}
@@ -467,6 +469,46 @@ fails the waiting ones.}
   \subsection{Returns}{
     A promise that resolves to an \link{AgentResult}. If the task is
 cancelled before it starts, the result has zero usage and no run ID.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-extend_agent"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-extend_agent}{}}}
+\subsection{\code{Agent$extend_agent()}}{
+  Give a retained agent's running task more to spend, for example when a
+person grants it another budget while it works.
+
+A task's limits are fixed when it starts, and what they allow is set
+aside from this agent's budget. This raises the limits of the task the
+agent is running now by \code{usage_limits} and sets that much more aside, so
+a task can start with a small allowance and be given more only when it
+needs it. Only the count limits the task already has are raised:
+\code{max_requests}, \code{max_tool_calls}, the token limits and \code{max_cost_usd}.
+Each is raised as far as there is room: what this agent's current run
+allows (or its own limits, when no run is going), less what it has used
+and what its other tasks have set aside; what remains of the handle's
+total budget; and the retained agent's own limits. Not available for
+members of a delegation graph.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$extend_agent(handle, usage_limits)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{handle}}{A handle from \verb{$retain_agent()}.}
+      \item{\code{usage_limits}}{\link{UsageLimits} giving how much to add to each limit,
+such as \code{UsageLimits(max_requests = 5)}. \code{NULL} fields are left as
+they are; time and the \code{on_} options are ignored.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A \link{UsageLimits} with what was added to each limit that was
+raised (\code{0} where there was no room), or \code{NULL} when nothing was
+added: there was no room, or the agent has no task running.
   }
 }
 
@@ -1111,7 +1153,9 @@ permissions, hooks and usage limits applied.
       \item{\code{stream}}{\code{"text"} yields text chunks; \code{"content"} yields ellmer
 content objects, including tool requests and results.}
       \item{\code{controller}}{Optional ellmer stream controller. As in ellmer, a
-cancelled controller is reset when the new run starts.}
+cancelled controller is reset when the new run starts. Cancelling it
+during the run interrupts the run, as \verb{$interrupt()} does, including
+the specialists and tools below it.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for
 this run.}
       \item{\code{type}}{Optional ellmer type for structured streaming, passed to
@@ -1157,7 +1201,9 @@ parallel; \code{"sequential"} runs them one at a time.}
       \item{\code{stream}}{\code{"text"} yields text chunks; \code{"content"} yields ellmer
 content objects, including tool requests and results.}
       \item{\code{controller}}{Optional ellmer stream controller. As in ellmer, a
-cancelled controller is reset when the new run starts.}
+cancelled controller is reset when the new run starts. Cancelling it
+during the run interrupts the run, as \verb{$interrupt()} does, including
+the specialists and tools below it.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for
 this run.}
       \item{\code{type}}{Optional ellmer type for structured streaming, passed to
@@ -2017,12 +2063,17 @@ model asked for. Compaction summary requests aren't included; see
 \if{html}{\out{<a id="method-Agent-interrupt"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-interrupt}{}}}
 \subsection{\code{Agent$interrupt()}}{
-  Stop the current run, and any subagent runs it started.
+  Stop the current run, and any subagent runs it started, without an
+answer.
 
 The run stops as soon as ellmer allows, usually during the current model
 request or before the next tool call. An \link{McpConnection} call in progress
 is stopped by closing its connection, which loses the server's session
-state.
+state. The result's \code{response} is whatever text had streamed by then,
+and its \code{gathered} what the run had gathered (see \link{AgentResult}). Tool
+calls that had returned keep their results in the conversation, and
+those that had not are answered as not finished. To stop the work but
+still get an answer, use \verb{$request_wrap_up()}.
 
 A stream that has been made but not yet read has not started, so it is
 stopped when it starts, without a model request. So is every other
@@ -2043,6 +2094,101 @@ result.}
   \subsection{Returns}{
     \code{TRUE}, invisibly, if anything was running or a stream made but
 not yet read was waiting to start; \code{FALSE} otherwise.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-request_wrap_up"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-request_wrap_up}{}}}
+\subsection{\code{Agent$request_wrap_up()}}{
+  Ask the current run to stop working and answer with what it has.
+
+Where \verb{$interrupt()} stops the run at once and leaves it without an
+answer, this ends the run with one. Tool calls that are running are
+left to finish, for up to a minute (set
+\code{options(deputy.wrap_up_grace = )}, in seconds); a call that has not
+finished by then is given to the model as not finished, marked
+\code{extra$deputy_interrupted}, and its result is not used if it comes
+later. Only tools that return a promise can be left behind like this; a
+synchronous tool holds R until it returns. Calls the model asks for
+after this are not run, and the model is told why; their results are
+marked \code{extra$deputy_interrupted} too, so a host can show them as not
+run rather than failed. A call whose \code{PreToolUse} or \code{PermissionRequest}
+hook is still waiting, for example for a person, is refused at once
+and the hook's later answer is ignored; the hook can learn of this
+through \code{context$on_wrap_up} (see \link{HookEvent}). Then, in place of its
+next request, the model gets one more request, without tools, telling
+it to answer now with what it has gathered and to say what it could not
+check or finish. That answer is the result's \code{response}. The run ends
+with \code{stop_reason} \code{"wrap_up_requested"} and a \link{RunEndingLimit}
+\code{ending} whose \code{wrapped_up} is \code{TRUE}. A run asked before the model's
+first response, or a stream made but not yet read, makes that one
+request in place of its first: the model gets the task with no tools
+and is told it was asked to answer before gathering anything.
+
+Subagents that are working for the run wrap up the same way, at the
+same time, and the lead gets their partial answers, marked as wrapped
+up, before it gives its own. Their waits are measured from the same
+request: when the grace period ends, a lead whose calls are waiting
+for subagents stops each one that has not started its own answer
+request (it makes none), and the lead answers once they have stopped.
+A subagent whose answer request had started by then is given one more
+grace period to finish it, and is stopped if it has not. A subagent
+stopped before it answered, or part way through its answer, hands its
+lead what it had gathered instead of an answer: its notes, its tool
+results, unsummarised, and any answer it had begun (the
+\link{AgentResult}'s \code{gathered}, which a delegation outcome gives as its
+\code{answer}). So the lead has its subagents back one grace period after
+the request, or two when one was answering; its own answer request is
+not timed. Subagents that have not
+started are not started. Background tasks (see \code{\link[=background_tools]{background_tools()}}) that are running
+are asked to wrap up too, and the run waits up to the same minute for
+them; the lead's answer request carries every task the model had not
+collected, with its answer. Tasks still running after that, and tasks
+still waiting for their turn, are stopped.
+
+The answer request has no tools, so the model cannot read the tool
+results a \link{ContextPolicy} keeps outside the conversation. For that
+request, the run's results the model has not read in full are given in
+full in their place, the latest first, up to four times the policy's
+\code{max_tool_result_bytes} (at least 64 KiB) and within its \code{max_tokens};
+the model is told which ones were shortened. The conversation keeps
+the references afterwards. The instruction to answer is a
+\link{ContentRunInstruction}, so a host can leave it out of the person's own
+messages.
+
+The host's request wins over request, tool-call and time limits,
+whatever the run's \code{on_exceed}: the answer request is made even when it
+takes the run past \code{max_requests}, and with \code{on_exceed = "error"} no
+error is signalled for those limits. A lead's subagents may each make
+their own answer request too, within what was set aside for them. Token
+and cost limits stay hard: a run that has reached one, or has too little
+left of one for the request, ends without an answer, and with
+\code{on_exceed = "error"} it signals the error as usual. The same goes for a
+delegation graph's shared budget, structured-output runs and runs
+waiting for an approval. If the model has already answered, the run
+ends as it would have. Call it from anywhere, such as a timer or a
+Shiny observer, while the run streams.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$request_wrap_up(reason = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{reason}}{Optional text for the model, saying why it should stop,
+for example \code{"The time limit for this answer was reached."}. It is
+given with the instruction to answer and with each refused tool call,
+so the model can explain why its answer is incomplete.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    \code{TRUE}, invisibly, if a run, or a stream waiting to start, was
+there to ask; \code{FALSE} if not, or if the run had already stopped or
+begun its answer. Asking again does nothing more: the first \code{reason}
+is kept.
   }
 }
 

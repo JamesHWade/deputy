@@ -174,6 +174,8 @@ lead_settle_delegation <- function(
     error$reason
   }
   record$result <- result$response %||% last_result$response
+  # What a child stopped before it answered gathered: its outcome's answer.
+  record$gathered <- response_result$gathered
   record$usage <- result$usage %||% child_private$last_run_usage
   record$agent_result <- result
   record$artifacts <- child_private$delegation_artifacts %||% list()
@@ -333,6 +335,12 @@ lead_run_delegation_async <- function(
   }
 
   run_child <- function() {
+    pending <- delegation_wrap_up_pending(usage_private, private)
+    if (
+      !is.null(pending) && is.null(private$subagent_runs[[id]]$cancel_reason)
+    ) {
+      private$subagent_runs[[id]]$cancel_reason <- pending$reason
+    }
     if (
       isTRUE(private$should_stop) ||
         !is.null(private$subagent_runs[[id]]$cancel_reason)
@@ -371,6 +379,12 @@ lead_run_delegation_async <- function(
 
   step <- tryCatch(
     {
+      pending <- delegation_wrap_up_pending(usage_private, private)
+      if (
+        !is.null(pending) && is.null(private$subagent_runs[[id]]$cancel_reason)
+      ) {
+        private$subagent_runs[[id]]$cancel_reason <- pending$reason
+      }
       if (
         !isTRUE(private$should_stop) &&
           is.null(private$subagent_runs[[id]]$cancel_reason)
