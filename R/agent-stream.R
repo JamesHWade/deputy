@@ -403,6 +403,7 @@ governed_stream_record_chunk <- function(
   if (!is.null(structured)) {
     stream_state$structured_output <- chunk
   }
+  stream_note_tool_content(stream_state, chunk)
   if (inherits(chunk, "ellmer::ContentToolRequest")) {
     extracted <- private$extract_tool_request_data(chunk)
     private$record_run_event(private$tool_start_event(extracted))
@@ -685,10 +686,21 @@ governed_run_stream <- coro::async_generator(function(
     # A pass stopped mid-round keeps the results that had already arrived, so
     # both the wrap-up answer request and Stop hooks see them instead of
     # ellmer replacing them with "Chat ended before the tool could be invoked".
-    tryCatch(
+    kept <- tryCatch(
       retain_settled_tool_results(agent, stream_state),
-      error = function(error) NULL
+      error = function(error) list()
     )
+    # A stop can come after a result has left ellmer but before the stream
+    # gave it on. A content stream then gives each kept result whose request
+    # it showed and gave no result for, once, so a host that shows the
+    # request has the result the conversation keeps. A stopped run asks the
+    # model nothing more after them; one wrapping up gives them before its
+    # answer.
+    if (identical(stream_mode, "content")) {
+      for (result in stream_owed_tool_results(stream_state, kept)) {
+        coro::yield(result)
+      }
+    }
     # A run about to answer without tools lets its background tasks wrap up
     # first, so their answers reach its own.
     if (limit_wrap_up_due(agent, stream_state, structured, extraction)) {

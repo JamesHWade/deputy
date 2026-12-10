@@ -337,3 +337,284 @@ test_that("a stopped run closes the model stream it stopped reading", {
   expect_identical(agent$last_run()$stop_reason, "interrupted")
   expect_true(seen$closed)
 })
+
+# A search tool whose calls wait until the test answers them: `calls$resolve`
+# holds one resolver per call, in the order the calls started. `answer`, when
+# given, answers a call at once instead.
+stopped_search_tool <- function(calls, answer = NULL) {
+  calls$started <- 0L
+  calls$resolve <- list()
+  ellmer::tool(
+    function() {
+      calls$started <- calls$started + 1L
+      if (is.function(answer)) {
+        value <- answer(calls$started)
+        if (!is.null(value)) {
+          return(value)
+        }
+      }
+      promises::promise(function(resolve, reject) {
+        calls$resolve[[length(calls$resolve) + 1L]] <- resolve
+      })
+    },
+    name = "search",
+    description = "A slow search"
+  )
+}
+
+# A content stream read to its end: every chunk, and how many had come when
+# `on_chunk()` (called with each chunk and the chunks so far) first stopped
+# the run, which it marks by returning TRUE.
+read_stopped_stream <- function(stream, on_chunk) {
+  seen <- new.env(parent = emptyenv())
+  seen$chunks <- list()
+  seen$stopped_at <- NA_integer_
+  resolve_async_value(coro::async(function() {
+    for (chunk in coro::await_each(stream)) {
+      seen$chunks <- c(seen$chunks, list(chunk))
+      if (is.na(seen$stopped_at) && isTRUE(on_chunk(chunk, seen$chunks))) {
+        seen$stopped_at <- length(seen$chunks)
+      }
+    }
+  })())
+  seen
+}
+
+# Pressing Stop while a search runs: the host cuts the search off with its
+# own result and the run is told to stop in the same tick, so the stop is in
+# place before the result has come through ellmer.
+cut_off_and_stop <- function(agent, calls) {
+  later::later(
+    function() {
+      for (resolve in calls$resolve) {
+        resolve(ellmer::ContentToolResult(
+          error = "stopped by the user before it answered",
+          extra = list(deputy_interrupted = TRUE)
+        ))
+      }
+      agent$interrupt()
+    },
+    0.05
+  )
+}
+
+kept_tool_results <- function(agent) {
+  Filter(
+    function(x) inherits(x, "ellmer::ContentToolResult"),
+    unlist(lapply(agent$get_turns(), function(turn) turn@contents))
+  )
+}
+
+chunks_of <- function(chunks, type) {
+  Filter(function(x) inherits(x, type), chunks)
+}
+
+result_ids <- function(results) {
+  vapply(results, function(x) x@request@id, character(1))
+}
+
+test_that("a search stopped in flight still reaches the stream that showed its request", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "search"),
+    runtime_reply("never asked")
+  ))
+  calls <- new.env(parent = emptyenv())
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(stopped_search_tool(calls)),
+    permissions = permissions_full()
+  )
+
+  seen <- read_stopped_stream(
+    agent$stream_async("look it up", stream = "content"),
+    function(chunk, chunks) {
+      if (inherits(chunk, "ellmer::ContentToolRequest")) {
+        cut_off_and_stop(agent, calls)
+      }
+      FALSE
+    }
+  )
+
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  expect_length(chunks_of(seen$chunks, "ellmer::ContentToolRequest"), 1L)
+  kept <- kept_tool_results(agent)
+  expect_length(kept, 1L)
+  # The stream carries the result the conversation keeps, once, and it is
+  # the last thing the stream yields: the run asks the model nothing more.
+  yielded <- chunks_of(seen$chunks, "ellmer::ContentToolResult")
+  expect_length(yielded, 1L)
+  expect_identical(yielded[[1L]], kept[[1L]])
+  expect_identical(seen$chunks[[length(seen$chunks)]], kept[[1L]])
+  expect_length(server$requests(), 1L)
+})
+
+test_that("parallel searches stopped together each reach the stream once", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "search", calls = 2L),
+    runtime_reply("never asked")
+  ))
+  calls <- new.env(parent = emptyenv())
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(stopped_search_tool(calls)),
+    permissions = permissions_full()
+  )
+
+  seen <- read_stopped_stream(
+    agent$stream_async("look them up", stream = "content"),
+    function(chunk, chunks) {
+      requests <- chunks_of(chunks, "ellmer::ContentToolRequest")
+      if (
+        inherits(chunk, "ellmer::ContentToolRequest") && length(requests) == 2L
+      ) {
+        cut_off_and_stop(agent, calls)
+      }
+      FALSE
+    }
+  )
+
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  expect_identical(calls$started, 2L)
+  kept <- kept_tool_results(agent)
+  expect_identical(result_ids(kept), c("call_fixture_1", "call_fixture_2"))
+  yielded <- chunks_of(seen$chunks, "ellmer::ContentToolResult")
+  expect_identical(yielded, kept)
+  expect_length(server$requests(), 1L)
+})
+
+test_that("a result the stream gave before the stop is not given again", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "search", calls = 2L),
+    runtime_reply("never asked")
+  ))
+  calls <- new.env(parent = emptyenv())
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(stopped_search_tool(calls, function(n) paste("found", n))),
+    permissions = permissions_full()
+  )
+
+  # Stop is pressed as the first result shows, before the second is read.
+  seen <- read_stopped_stream(
+    agent$stream_async("look them up", stream = "content"),
+    function(chunk, chunks) {
+      if (inherits(chunk, "ellmer::ContentToolResult")) {
+        agent$interrupt()
+        return(TRUE)
+      }
+      FALSE
+    }
+  )
+
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  kept <- kept_tool_results(agent)
+  expect_identical(result_ids(kept), c("call_fixture_1", "call_fixture_2"))
+  yielded <- chunks_of(seen$chunks, "ellmer::ContentToolResult")
+  expect_identical(result_ids(yielded), c("call_fixture_1", "call_fixture_2"))
+  expect_identical(yielded[[2L]], kept[[2L]])
+  # After the stop, only the result the stream still owed.
+  after <- seen$chunks[-seq_len(seen$stopped_at)]
+  expect_identical(after, list(kept[[2L]]))
+  expect_length(server$requests(), 1L)
+})
+
+test_that("a call stopped before it returned reaches the stream as not finished", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "search", calls = 2L),
+    runtime_reply("never asked")
+  ))
+  calls <- new.env(parent = emptyenv())
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(stopped_search_tool(
+      calls,
+      function(n) if (n == 1L) "found 1"
+    )),
+    permissions = permissions_full()
+  )
+
+  # One call at a time: Stop is pressed when the second call shows, so it
+  # never returns.
+  seen <- read_stopped_stream(
+    agent$stream_async(
+      "look them up",
+      stream = "content",
+      tool_mode = "sequential"
+    ),
+    function(chunk, chunks) {
+      requests <- chunks_of(chunks, "ellmer::ContentToolRequest")
+      if (
+        inherits(chunk, "ellmer::ContentToolRequest") && length(requests) == 2L
+      ) {
+        agent$interrupt()
+        return(TRUE)
+      }
+      FALSE
+    }
+  )
+
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  expect_identical(calls$started, 1L)
+  kept <- kept_tool_results(agent)
+  expect_identical(result_ids(kept), c("call_fixture_1", "call_fixture_2"))
+  expect_match(kept[[2L]]@error, "^Not finished")
+  expect_true(kept[[2L]]@extra$deputy_interrupted)
+  after <- seen$chunks[-seq_len(seen$stopped_at)]
+  expect_length(after, 1L)
+  expect_identical(after[[1L]], kept[[2L]])
+  expect_length(
+    chunks_of(seen$chunks, "ellmer::ContentToolResult"),
+    2L
+  )
+  expect_length(server$requests(), 1L)
+})
+
+test_that("a text stream stopped in a search yields no tool content", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "search"),
+    runtime_reply("never asked")
+  ))
+  calls <- new.env(parent = emptyenv())
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(stopped_search_tool(calls, function(n) {
+      cut_off_and_stop(agent, calls)
+      NULL
+    })),
+    permissions = permissions_full()
+  )
+
+  # ellmer warns of the cut-off search when a text stream ends.
+  seen <- suppressWarnings(read_stopped_stream(
+    agent$stream_async("look it up", stream = "text"),
+    function(chunk, chunks) FALSE
+  ))
+
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  expect_true(all(vapply(seen$chunks, is.character, logical(1))))
+  expect_length(kept_tool_results(agent), 1L)
+  expect_length(server$requests(), 1L)
+})
+
+test_that("a stream owes a kept result only for a request it showed, once", {
+  state <- new.env(parent = emptyenv())
+  first <- ellmer::ContentToolRequest(id = "call_1", name = "search")
+  second <- ellmer::ContentToolRequest(id = "call_2", name = "search")
+  kept <- list(
+    ellmer::ContentToolResult(value = "a", request = first),
+    ellmer::ContentToolResult(value = "b", request = second),
+    # A result without its request has no call to pair it with.
+    ellmer::ContentToolResult(value = "c")
+  )
+  stream_note_tool_content(state, first)
+  stream_note_tool_content(state, second)
+  stream_note_tool_content(state, kept[[1L]])
+  expect_no_error(stream_note_tool_content(state, kept[[3L]]))
+
+  expect_identical(stream_owed_tool_results(state, kept), kept[2L])
+  expect_identical(stream_owed_tool_results(state, kept), list())
+  # A later round that reuses an ID shows a new request.
+  stream_note_tool_content(state, first)
+  expect_identical(stream_owed_tool_results(state, kept), kept[1L])
+  expect_identical(stream_owed_tool_results(NULL, kept), list())
+})

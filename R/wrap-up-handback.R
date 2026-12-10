@@ -37,6 +37,9 @@ remember_settled_result <- function(state, result) {
 # back in their own turn, in the calls' order, with each call that had not
 # returned answered as not finished, so every call has one result. A round
 # with no result yet, or a run waiting for an approval, is left as it was.
+# Returns the results it kept, the same objects as in the turn, so a content
+# stream can give the ones it had not (stream_owed_tool_results()); an empty
+# list when it kept none.
 retain_settled_tool_results <- function(agent, state) {
   private <- agent$.__enclos_env__$private
   settled <- state$settled_results
@@ -45,19 +48,19 @@ retain_settled_tool_results <- function(agent, state) {
       !is.null(private$.approval_dir) ||
       !is.null(private$.pending_approval_path)
   ) {
-    return(invisible(FALSE))
+    return(invisible(list()))
   }
   chat <- private$.chat
   turns <- chat$get_turns()
   if (length(turns) <= (state$turns_before %||% 0L)) {
-    return(invisible(FALSE))
+    return(invisible(list()))
   }
   last <- turns[[length(turns)]]
   if (
     !inherits(last, "ellmer::AssistantTurn") ||
       inherits(last, "ellmer::AssistantPartialTurn")
   ) {
-    return(invisible(FALSE))
+    return(invisible(list()))
   }
   requests <- Filter(
     function(content) inherits(content, "ellmer::ContentToolRequest"),
@@ -65,22 +68,75 @@ retain_settled_tool_results <- function(agent, state) {
   )
   ids <- vapply(requests, function(request) request@id %||% "", character(1))
   if (!length(requests) || !any(ids %in% names(settled))) {
-    return(invisible(FALSE))
+    return(invisible(list()))
   }
   results <- lapply(seq_along(requests), function(index) {
     found <- if (nzchar(ids[[index]])) settled[[ids[[index]]]]
-    if (!is.null(found)) {
-      return(mark_not_run_result(state, found))
-    }
-    ellmer::ContentToolResult(
-      error = "Not finished: the run was stopped before this call returned.",
-      request = requests[[index]],
-      extra = list(deputy_interrupted = TRUE)
-    )
+    found <- found %||%
+      ellmer::ContentToolResult(
+        error = "Not finished: the run was stopped before this call returned.",
+        request = requests[[index]],
+        extra = list(deputy_interrupted = TRUE)
+      )
+    # Every result, found or not finished, is marked as the stream marks the
+    # results it yields, so the turn and the stream hand on the same object.
+    mark_not_run_result(state, found)
   })
   chat$set_turns(c(turns, list(ellmer::UserTurn(results))))
   state$settled_results <- NULL
-  invisible(TRUE)
+  invisible(results)
+}
+
+# The ID of the call a tool request or result belongs to, or NULL when it
+# has none to pair it by (a result without its request, say).
+tool_content_call_id <- function(content) {
+  id <- if (inherits(content, "ellmer::ContentToolRequest")) {
+    content@id
+  } else if (
+    inherits(content, "ellmer::ContentToolResult") &&
+      inherits(content@request, "ellmer::ContentToolRequest")
+  ) {
+    content@request@id
+  }
+  if (is_nonempty_string(id)) id
+}
+
+# A stream yielded `content`: keep the calls it has shown a request for and
+# no result yet. A later round that reuses a call's ID shows a new request.
+stream_note_tool_content <- function(state, content) {
+  id <- tool_content_call_id(content)
+  if (is.null(id) || !is.environment(state)) {
+    return(invisible(NULL))
+  }
+  open <- state$unanswered_calls %||% character()
+  state$unanswered_calls <- if (
+    inherits(content, "ellmer::ContentToolRequest")
+  ) {
+    union(open, id)
+  } else {
+    setdiff(open, id)
+  }
+  invisible(NULL)
+}
+
+# Of the results a stopped run kept (retain_settled_tool_results()), those a
+# content stream still owes: each for a request it showed and gave no result
+# for, once. The rest it either gave already or never showed the request of.
+stream_owed_tool_results <- function(state, kept) {
+  open <- if (is.environment(state)) state$unanswered_calls
+  owed <- Filter(
+    function(result) {
+      id <- tool_content_call_id(result)
+      inherits(result, "ellmer::ContentToolResult") &&
+        !is.null(id) &&
+        id %in% open
+    },
+    kept
+  )
+  for (result in owed) {
+    stream_note_tool_content(state, result)
+  }
+  owed
 }
 
 # Whether the run ended with an answer: it completed, its wrap-up answer
