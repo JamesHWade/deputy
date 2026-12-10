@@ -435,6 +435,22 @@ governed_stream_record_chunk <- function(
   invisible(NULL)
 }
 
+# A model stream the run has stopped reading. Closing it lets ellmer end its
+# request now: the connection, the partial turn and the request's trace spans.
+# Left open, they end whenever R collects the stream, which can be after the
+# run and after its lead's answer, and a trace reader that keeps the latest
+# model span of a conversation then takes the stopped request for its end.
+# Closing a stream that has ended does nothing.
+close_model_stream <- function(stream) {
+  if (
+    inherits(stream, "coro_generator_instance") &&
+      "close" %in% names(formals(stream))
+  ) {
+    tryCatch(stream(close = TRUE), error = function(error) NULL)
+  }
+  invisible(NULL)
+}
+
 # A Stop hook may send an answered run on. Nothing else is sent on: a run
 # that was stopped, hit a limit or failed ends as it stands.
 governed_stream_should_continue <- function(
@@ -654,6 +670,11 @@ governed_run_stream <- coro::async_generator(function(
       if (!isTRUE(is_generator)) {
         break
       }
+    }
+    # A pass that stopped before its model stream ended closes it, before
+    # the turns are restored below.
+    if (isTRUE(is_generator)) {
+      close_model_stream(stream)
     }
     if (isTRUE(stream_state$wrap_up_active)) {
       restore_error <- limit_wrap_up_end(agent, stream_state)

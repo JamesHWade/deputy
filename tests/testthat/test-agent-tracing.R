@@ -482,3 +482,67 @@ test_that("a truncated wrap-up is marked on a limit span", {
   expect_true(run$attributes[["deputy.cut_off"]])
   expect_identical(run$status, "error")
 })
+
+# A run streamed in the worker, stopped as its first text arrives, and the
+# spans that had ended once the run ended.
+record_stopped_answer_trace <- function(url, conversation_id) {
+  skip_if_not_installed("otel")
+  skip_if_not_installed("otelsdk")
+  session <- trace_worker_session(capture = FALSE)
+  session$run(
+    function(url, conversation_id) {
+      provider <- otel::get_default_tracer_provider()
+      before <- vapply(provider$get_spans(), `[[`, character(1), "span_id")
+      chat <- ellmer::chat_openai_compatible(
+        base_url = url,
+        credentials = function() "fixture",
+        model = "gpt-4o-mini",
+        echo = "none"
+      )
+      agent <- Agent$new(chat, permissions = permissions_full())
+      agent$conversation_id <- conversation_id
+      stream <- agent$stream_async("private user prompt", stream = "text")
+      done <- FALSE
+      coro::async(function() {
+        for (chunk in coro::await_each(stream)) {
+          agent$interrupt()
+        }
+        done <<- TRUE
+      })()
+      while (!done) {
+        later::run_now(0.05)
+      }
+      after <- provider$get_spans()
+      after_ids <- vapply(after, `[[`, character(1), "span_id")
+      list(
+        stop_reason = agent$last_run()$stop_reason,
+        traces = after[!after_ids %in% before]
+      )
+    },
+    args = list(url = url, conversation_id = conversation_id)
+  )
+}
+
+test_that("a run stopped while it streams ends its model request's span as it stops", {
+  # A trajectory reader keeps the latest model span per conversation id. A
+  # specialist stopped part way through its answer left its request's span
+  # open until R collected the stream, after its lead had answered, and the
+  # trace ended at the specialist's request instead of the lead's answer.
+  server <- local_runtime_server(list(runtime_reply("first words")))
+  record <- record_stopped_answer_trace(server$url, "c_host_123")
+  expect_identical(record$stop_reason, "interrupted")
+  run <- record$traces[["deputy.run"]]
+  expect_false(is.null(run))
+  chats <- Filter(function(x) startsWith(x$name, "chat "), record$traces)
+  expect_length(chats, 1L)
+  skip_if(length(chats) != 1L)
+  expect_identical(
+    chats[[1]]$attributes[["gen_ai.conversation.id"]],
+    "c_host_123"
+  )
+  expect_identical(chats[[1]]$attributes[["error.type"]], "interrupted")
+  span_end <- function(span) {
+    as.numeric(span$start_time) + as.numeric(span$duration)
+  }
+  expect_lte(span_end(chats[[1]]), span_end(run))
+})
