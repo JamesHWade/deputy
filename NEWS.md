@@ -1,5 +1,12 @@
 # deputy (development version)
 
+* The usage summary Deputy caches on a Chat no longer crashes R. The cache
+  kept the Chat's turns in a list attribute of the Chat, and a tool error
+  raised in a promise chain under Shiny keeps calls that can hold the Chat.
+  R's cycle check before an assignment then walked from the turns to the
+  error, to the Chat and back to the turns until the C stack overflowed
+  ("segfault from C stack overflow"). The cache now lives in an environment.
+
 * `Agent$stream_async()` and `Agent$stream()` with `stream = "content"` now
   give a stopped run's tool results that the stream had not given yet. A stop
   that came after a call's result had left ellmer, but before the stream

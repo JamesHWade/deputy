@@ -103,6 +103,126 @@ test_that("usage summaries are reused only while the turn list is unchanged", {
   expect_identical(earlier, uncached_usage_summary(chat))
 })
 
+# A conversation whose tool failed inside a promise chain under Shiny: Shiny
+# keeps the call stacks of the chain on the error (`deep.stack.trace`), and a
+# call there can hold the chat itself as an argument. The failed result sits
+# in the chat's turns.
+cyclic_usage_chat <- function() {
+  chat <- probe_chat()
+  error <- simpleError("HTTP 500 Internal Server Error.")
+  attr(error, "deep.stack.trace") <- list(list(
+    as.call(list(as.name("finish_run"), chat))
+  ))
+  request <- ellmer::ContentToolRequest(id = "call_1", name = "web_search")
+  failed <- ellmer::ContentToolResult(error = error, request = request)
+  chat$set_turns(list(
+    probe_user(),
+    probe_assistant(10, 5, 0.01),
+    ellmer::UserTurn(list(failed)),
+    probe_assistant(3, 2, 0.01)
+  ))
+  chat
+}
+
+# Whether R's check for a cycle before an assignment (R_cycle_detected() in
+# R's duplicate.c, run by `@<-`, `$<-` and `attr<-` on a referenced value)
+# would come back to a node it is already inside when it walks `x`. It walks
+# attributes, lists, pairlists and calls, and stops at an environment's
+# contents but not at its attributes. It keeps no record of where it has
+# been, so such a loop never ends: the C stack overflows and the process dies.
+assignment_walk_loops <- function(x) {
+  inside <- new.env(parent = emptyenv())
+  walk <- function(node) {
+    address <- rlang::obj_address(node)
+    if (!is.null(inside[[address]])) {
+      return(TRUE)
+    }
+    inside[[address]] <- TRUE
+    on.exit(rm(list = address, envir = inside))
+    for (value in attributes(node)) {
+      if (walk(value)) {
+        return(TRUE)
+      }
+    }
+    if (is.pairlist(node) || is.call(node)) {
+      for (value in as.list(node)) {
+        if (!is.symbol(value) && walk(value)) {
+          return(TRUE)
+        }
+      }
+    } else if (is.list(node)) {
+      for (i in seq_along(node)) {
+        if (walk(.subset2(node, i))) {
+          return(TRUE)
+        }
+      }
+    }
+    FALSE
+  }
+  walk(x)
+}
+
+test_that("the usage cache does not loop R's assignment cycle check", {
+  chat <- cyclic_usage_chat()
+  provider_usage_summary(chat)
+
+  expect_false(assignment_walk_loops(chat$get_turns()))
+  # Still a cache.
+  expected <- uncached_usage_summary(chat)
+  computed <- 0L
+  real <- provider_usage_summary_for
+  local_mocked_bindings(
+    provider_usage_summary_for = function(...) {
+      computed <<- computed + 1L
+      real(...)
+    }
+  )
+  expect_identical(provider_usage_summary(chat), expected)
+  expect_identical(computed, 0L)
+})
+
+test_that("a cached usage summary does not crash the next assignment", {
+  skip_on_cran()
+  root <- normalizePath(test_path("..", ".."), mustWork = FALSE)
+  dev <- !testthat::is_checking() &&
+    file.exists(file.path(root, "DESCRIPTION"))
+  outcome <- callr::r(
+    function(root, dev, helpers) {
+      if (dev) {
+        pkgload::load_all(root, quiet = TRUE, helpers = FALSE)
+      } else {
+        library(deputy)
+      }
+      env <- environment()
+      for (name in names(helpers)) {
+        fn <- helpers[[name]]
+        environment(fn) <- env
+        assign(name, fn, envir = env)
+      }
+      chat <- cyclic_usage_chat()
+      deputy:::provider_usage_summary(chat)
+      # What ellmer does as it builds the next request (turn_contents_expand())
+      # and deputy as it ends a run: a property set to a value holding the
+      # failed result.
+      turn <- probe_user()
+      turn@contents <- chat$get_turns()[[3L]]@contents
+      "survived"
+    },
+    args = list(
+      root = root,
+      dev = dev,
+      helpers = list(
+        cyclic_usage_chat = cyclic_usage_chat,
+        probe_chat = probe_chat,
+        probe_user = probe_user,
+        probe_assistant = probe_assistant
+      )
+    ),
+    error = "error"
+  )
+  expect_identical(outcome, "survived")
+})
+
 test_that("usage summaries are not cached for replaced token methods", {
   chat <- probe_chat()
   chat$set_turns(list(probe_user(), probe_assistant()))
