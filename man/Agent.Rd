@@ -145,6 +145,7 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-get_context_turns}{\code{Agent$get_context_turns()}}
     \item \href{#method-Agent-set_turns}{\code{Agent$set_turns()}}
     \item \href{#method-Agent-get_system_prompt}{\code{Agent$get_system_prompt()}}
+    \item \href{#method-Agent-compaction_summary}{\code{Agent$compaction_summary()}}
     \item \href{#method-Agent-set_system_prompt}{\code{Agent$set_system_prompt()}}
     \item \href{#method-Agent-get_tools}{\code{Agent$get_tools()}}
     \item \href{#method-Agent-set_tools}{\code{Agent$set_tools()}}
@@ -174,6 +175,8 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-provider}{\code{Agent$provider()}}
     \item \href{#method-Agent-save_session}{\code{Agent$save_session()}}
     \item \href{#method-Agent-load_session}{\code{Agent$load_session()}}
+    \item \href{#method-Agent-snapshot_session}{\code{Agent$snapshot_session()}}
+    \item \href{#method-Agent-restore_session}{\code{Agent$restore_session()}}
     \item \href{#method-Agent-pending_approval}{\code{Agent$pending_approval()}}
     \item \href{#method-Agent-resume_approval}{\code{Agent$resume_approval()}}
     \item \href{#method-Agent-checkpoint}{\code{Agent$checkpoint()}}
@@ -1483,6 +1486,24 @@ does. After compaction it includes the conversation summary.
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-compaction_summary"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-compaction_summary}{}}}
+\subsection{\code{Agent$compaction_summary()}}{
+  Get the summary that compaction added to the system
+prompt.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$compaction_summary()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The summary text, or \code{NULL} if the conversation has not been
+compacted, or its summary was dropped by
+\verb{$set_system_prompt(keep_summary = FALSE)} or \verb{$set_turns()}.
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Agent-set_system_prompt"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-set_system_prompt}{}}}
 \subsection{\code{Agent$set_system_prompt()}}{
@@ -2244,6 +2265,60 @@ session ID. Files saved by early development versions of Deputy can't be
 loaded. Loading errors while a run is active. Subagent tool calls shown
 by \code{\link[=subagent_chat_activity]{subagent_chat_activity()}} come back with the conversation they were
 saved with; those shown for the previous conversation are dropped.
+  }
+  \subsection{Returns}{
+    The agent, invisibly.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-snapshot_session"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-snapshot_session}{}}}
+\subsection{\code{Agent$snapshot_session()}}{
+  Take a copy of the conversation in memory, without writing a file.
+\verb{$restore_session()} puts it back, in this agent or another one.
+
+A host that answers several conversations with one agent can keep one
+snapshot per conversation and restore the right one before each run.
+\verb{$save_session()} writes the same value to an \code{.rds} file.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$snapshot_session()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A named list. It holds what \verb{$save_session()} writes: the
+conversation (including turns removed by compaction), the system
+prompt and any compaction summary, copies of large tool results, the
+run context, file checkpoint state (when enabled) and some metadata.
+Treat it as opaque: pass it to \verb{$restore_session()} as it is.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-restore_session"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-restore_session}{}}}
+\subsection{\code{Agent$restore_session()}}{
+  Restore a conversation taken with \verb{$snapshot_session()}, without
+reading a file. It is checked and restored as \verb{$load_session()} checks
+and restores a file, and it errors in the same cases, including while a
+run is active. Nothing changes if the snapshot is rejected.
+
+Tools, permissions, hooks and the working directory come from the agent
+you restore into, not from the snapshot. Unlike \verb{$load_session()}, this
+prints no message.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$restore_session(snapshot)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{snapshot}}{A value returned by \verb{$snapshot_session()}, or read from
+a file written by \verb{$save_session()}.}
+    }
+    \if{html}{\out{</div>}}
   }
   \subsection{Returns}{
     The agent, invisibly.

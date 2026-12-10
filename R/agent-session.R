@@ -2,6 +2,17 @@
 # R6 binds these methods to the same self/private environments as the facade.
 deputy_agent_session_methods <- function(self = NULL, private = NULL) {
   list(
+    check_session_restorable = function() {
+      check_conversation_lease(self, NULL)
+      if (isTRUE(private$run_active)) {
+        cli::cli_abort(
+          "Cannot load session state while this agent has an active run",
+          class = c("deputy_run_active", "deputy_error")
+        )
+      }
+      invisible(NULL)
+    },
+
     build_session_payload = function() {
       snapshot <- private$.conversation_state$snapshot(private$.chat)
       session <- c(

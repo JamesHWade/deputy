@@ -202,6 +202,7 @@ test_that("retained conversation mutation rejects through every public entry", {
     register_tool = function(agent) agent$register_tool(tool),
     register_tools = function(agent) agent$register_tools(list(tool)),
     load_session = function(agent) agent$load_session(path),
+    restore_session = function(agent) agent$restore_session(readRDS(path)),
     load_skill = function(agent) agent$load_skill(Skill("replacement")),
     load_mcp = function(agent) agent$load_mcp(config = "nonexistent.json")
   )
