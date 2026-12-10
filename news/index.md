@@ -2,6 +2,17 @@
 
 ## deputy (development version)
 
+- `Agent$snapshot_session()` returns the conversation as a value in
+  memory, and `Agent$restore_session()` puts it back. They hold and
+  check the same things as `$save_session()` and `$load_session()`,
+  without a file. A host that answers several conversations with one
+  agent can now keep one snapshot per conversation and restore it before
+  each run. `$save_session()` and `$load_session()` now use them and
+  work as before.
+
+- `Agent$compaction_summary()` returns the summary that compaction added
+  to the system prompt, or `NULL` if there is none.
+
 - The usage summary Deputy caches on a Chat no longer crashes R. The
   cache kept the Chat’s turns in a list attribute of the Chat, and a
   tool error raised in a promise chain under Shiny keeps calls that can

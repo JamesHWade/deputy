@@ -169,6 +169,8 @@ would exceed the checkpoint size limits is refused.
 
 - [`Agent$get_system_prompt()`](#method-Agent-get_system_prompt)
 
+- [`Agent$compaction_summary()`](#method-Agent-compaction_summary)
+
 - [`Agent$set_system_prompt()`](#method-Agent-set_system_prompt)
 
 - [`Agent$get_tools()`](#method-Agent-get_tools)
@@ -226,6 +228,10 @@ would exceed the checkpoint size limits is refused.
 - [`Agent$save_session()`](#method-Agent-save_session)
 
 - [`Agent$load_session()`](#method-Agent-load_session)
+
+- [`Agent$snapshot_session()`](#method-Agent-snapshot_session)
+
+- [`Agent$restore_session()`](#method-Agent-restore_session)
 
 - [`Agent$pending_approval()`](#method-Agent-pending_approval)
 
@@ -1792,6 +1798,22 @@ The system prompt or `NULL`.
 
 ------------------------------------------------------------------------
 
+### `Agent$compaction_summary()`
+
+Get the summary that compaction added to the system prompt.
+
+#### Usage
+
+    Agent$compaction_summary()
+
+#### Returns
+
+The summary text, or `NULL` if the conversation has not been compacted,
+or its summary was dropped by `$set_system_prompt(keep_summary = FALSE)`
+or `$set_turns()`.
+
+------------------------------------------------------------------------
+
 ### `Agent$set_system_prompt()`
 
 Replace the system prompt, as ellmer's `$set_system_prompt()` does.
@@ -2534,6 +2556,57 @@ by
 [`subagent_chat_activity()`](https://jameshwade.github.io/deputy/reference/subagent_chat_activity.md)
 come back with the conversation they were saved with; those shown for
 the previous conversation are dropped.
+
+#### Returns
+
+The agent, invisibly.
+
+------------------------------------------------------------------------
+
+### `Agent$snapshot_session()`
+
+Take a copy of the conversation in memory, without writing a file.
+`$restore_session()` puts it back, in this agent or another one.
+
+A host that answers several conversations with one agent can keep one
+snapshot per conversation and restore the right one before each run.
+`$save_session()` writes the same value to an `.rds` file.
+
+#### Usage
+
+    Agent$snapshot_session()
+
+#### Returns
+
+A named list. It holds what `$save_session()` writes: the conversation
+(including turns removed by compaction), the system prompt and any
+compaction summary, copies of large tool results, the run context, file
+checkpoint state (when enabled) and some metadata. Treat it as opaque:
+pass it to `$restore_session()` as it is.
+
+------------------------------------------------------------------------
+
+### `Agent$restore_session()`
+
+Restore a conversation taken with `$snapshot_session()`, without reading
+a file. It is checked and restored as `$load_session()` checks and
+restores a file, and it errors in the same cases, including while a run
+is active. Nothing changes if the snapshot is rejected.
+
+Tools, permissions, hooks and the working directory come from the agent
+you restore into, not from the snapshot. Unlike `$load_session()`, this
+prints no message.
+
+#### Usage
+
+    Agent$restore_session(snapshot)
+
+#### Arguments
+
+- `snapshot`:
+
+  A value returned by `$snapshot_session()`, or read from a file written
+  by `$save_session()`.
 
 #### Returns
 
