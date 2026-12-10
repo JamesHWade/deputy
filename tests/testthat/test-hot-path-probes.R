@@ -187,35 +187,41 @@ test_that("a cached usage summary does not crash the next assignment", {
   dev <- !testthat::is_checking() &&
     file.exists(file.path(root, "DESCRIPTION"))
   outcome <- callr::r(
-    function(root, dev, helpers) {
-      if (dev) {
-        pkgload::load_all(root, quiet = TRUE, helpers = FALSE)
-      } else {
-        library(deputy)
-      }
-      env <- environment()
-      for (name in names(helpers)) {
-        fn <- helpers[[name]]
-        environment(fn) <- env
-        assign(name, fn, envir = env)
-      }
-      chat <- cyclic_usage_chat()
-      deputy:::provider_usage_summary(chat)
-      # What ellmer does as it builds the next request (turn_contents_expand())
-      # and deputy as it ends a run: a property set to a value holding the
-      # failed result.
-      turn <- probe_user()
-      turn@contents <- chat$get_turns()[[3L]]@contents
-      "survived"
-    },
+    child_function(
+      function(root, dev, helpers) {
+        if (dev) {
+          pkgload::load_all(root, quiet = TRUE, helpers = FALSE)
+        } else {
+          library(deputy)
+        }
+        env <- environment()
+        for (name in names(helpers)) {
+          fn <- helpers[[name]]
+          environment(fn) <- env
+          assign(name, fn, envir = env)
+        }
+        chat <- cyclic_usage_chat()
+        deputy:::provider_usage_summary(chat)
+        # What ellmer does as it builds the next request (turn_contents_expand())
+        # and deputy as it ends a run: a property set to a value holding the
+        # failed result.
+        turn <- probe_user()
+        turn@contents <- chat$get_turns()[[3L]]@contents
+        "survived"
+      },
+      globalenv()
+    ),
     args = list(
       root = root,
       dev = dev,
-      helpers = list(
-        cyclic_usage_chat = cyclic_usage_chat,
-        probe_chat = probe_chat,
-        probe_user = probe_user,
-        probe_assistant = probe_assistant
+      helpers = lapply(
+        list(
+          cyclic_usage_chat = cyclic_usage_chat,
+          probe_chat = probe_chat,
+          probe_user = probe_user,
+          probe_assistant = probe_assistant
+        ),
+        child_function
       )
     ),
     error = "error"
