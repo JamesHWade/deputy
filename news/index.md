@@ -2,6 +2,17 @@
 
 ## deputy (development version)
 
+- A run stopped while its model request was streaming (by
+  `$interrupt()`, a caller’s cancelled controller, or its lead at the
+  end of a wrap-up) now closes that request’s stream as it stops. ellmer
+  then ends the request at once: its connection, its partial turn and
+  its trace spans (the `chat` span marked interrupted). They used to end
+  only when R collected the stream, which could be after the lead had
+  answered, so a trace reader that keeps a conversation’s latest model
+  span (such as
+  [`commons::trajectory_read()`](https://posit-dev.github.io/commons/r/reference/trajectory_read.html))
+  showed a stopped specialist’s request in place of the lead’s answer.
+
 - `Agent$request_wrap_up()` asks a running run to stop working and
   answer with what it has. Tool calls already running finish, calls not
   yet started and calls held by a `PreToolUse` or `PermissionRequest`
