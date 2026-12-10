@@ -1,5 +1,15 @@
 # deputy (development version)
 
+* `Agent$stream_async()` and `Agent$stream()` with `stream = "content"` now
+  give a stopped run's tool results that the stream had not given yet. A stop
+  that came after a call's result had left ellmer, but before the stream
+  passed it on, dropped it from the stream although the conversation kept
+  it, so a host that shows tool cards showed the call with no result. After
+  the stop the stream yields the result kept for each call whose request it
+  showed and gave no result for, once, including the "Not finished" result
+  of a call that never returned, as the same object the conversation keeps,
+  and asks the model nothing more. Text streams are unchanged.
+
 * A run stopped while its model request was streaming (by `$interrupt()`,
   a caller's cancelled controller, or its lead at the end of a wrap-up) now
   closes that request's stream as it stops. ellmer then ends the request at
