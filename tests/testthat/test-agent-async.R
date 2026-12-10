@@ -308,3 +308,32 @@ test_that("stream_async records usage on the shared callback state", {
   expect_equal(collect_async_stream(agent$stream_async("x")), list("done"))
   expect_s7_class(agent$.__enclos_env__$private$last_run_usage, AgentUsage)
 })
+
+test_that("a stopped run closes the model stream it stopped reading", {
+  # Left open, the stream's request (its connection, its partial turn and
+  # its trace spans) ends whenever R collects it, which can be long after
+  # the run.
+  agent <- NULL
+  seen <- new.env(parent = emptyenv())
+  seen$closed <- FALSE
+  seen$chunks <- character()
+  chat <- create_mock_chat()
+  chat$stream_async <- function(prompt, stream = "content", controller = NULL) {
+    coro::async_generator(function() {
+      on.exit(seen$closed <- TRUE)
+      coro::yield("first words")
+      coro::yield("never read")
+    })()
+  }
+  agent <- Agent$new(chat = chat)
+  stream <- agent$stream_async("go", stream = "text")
+  resolve_async_value(coro::async(function() {
+    for (chunk in coro::await_each(stream)) {
+      seen$chunks <- c(seen$chunks, chunk)
+      agent$interrupt()
+    }
+  })())
+  expect_identical(seen$chunks, "first words")
+  expect_identical(agent$last_run()$stop_reason, "interrupted")
+  expect_true(seen$closed)
+})
