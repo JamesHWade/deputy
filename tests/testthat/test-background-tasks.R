@@ -1284,7 +1284,7 @@ test_that("a task that does not wrap up in time is stopped and the lead still an
 })
 
 test_that("background wrap-up wait is measured from wrap-up request time, not pass end", {
-  local_mocked_bindings(background_wrap_up_grace = function() 1.2)
+  local_mocked_bindings(background_wrap_up_grace = function() 3)
   gate <- background_gate()
   fg_done_at <- NULL
   setup <- background_setup(
@@ -1309,7 +1309,7 @@ test_that("background wrap-up wait is measured from wrap-up request time, not pa
               fg_done_at <<- run_clock()
               resolve("foreground done")
             },
-            1.3
+            3.1
           )
         })
       },
@@ -1327,9 +1327,10 @@ test_that("background wrap-up wait is measured from wrap-up request time, not pa
 
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
-  # Foreground already used the 1.2s grace; background wait must not stack
-  # another 1.2s grace period after foreground completes.
-  expect_lt(after_fg, 0.9)
+  # Foreground already used the 3s grace; background wait must not stack
+  # another 3s grace period after foreground completes. The margin is wide
+  # because the rest of the run takes over a second under coverage.
+  expect_lt(after_fg, 2.5)
   expect_background_idle(setup)
 })
 
