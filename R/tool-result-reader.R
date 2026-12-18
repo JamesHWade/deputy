@@ -293,7 +293,10 @@ tool_result_reader_tool <- function(read_chunk) {
     ),
     arguments = list(
       reference = ellmer::type_string(
-        "The deputy://tool-result reference returned by a tool."
+        paste(
+          "The deputy://tool-result reference returned by a tool",
+          "or cited by a subagent's report."
+        )
       ),
       offset = ellmer::type_integer(
         "Zero-based character offset.",
@@ -331,6 +334,10 @@ parse_tool_result_reference <- function(reference) {
   captured[[2]]
 }
 
+# The result id and, when the reference carries its query, the digest of the
+# text it was shown with. Models copying a reference often drop the query; the
+# id alone is a content address, and the reader checks the stored text against
+# its manifest either way, so a bare reference names the same bytes.
 parse_tool_result_text_reference <- function(reference) {
   if (
     !is.character(reference) ||
@@ -341,10 +348,11 @@ parse_tool_result_text_reference <- function(reference) {
   }
   match <- regexec(
     paste0(
-      "deputy://tool-result/(result_[a-f0-9]{64})",
-      "\\?text_sha256=([a-f0-9]{64})"
+      "deputy://tool-result/(result_[a-f0-9]{64})(?![a-f0-9])",
+      "(?:\\?text_sha256=([a-f0-9]{64})(?![a-f0-9]))?"
     ),
-    reference
+    reference,
+    perl = TRUE
   )
   captured <- regmatches(reference, match)[[1]]
   if (length(captured) != 3L) {
@@ -352,7 +360,10 @@ parse_tool_result_text_reference <- function(reference) {
       "{.arg reference} is not a chunkable Deputy tool-result reference"
     )
   }
-  list(id = captured[[2]], text_sha256 = captured[[3]])
+  list(
+    id = captured[[2]],
+    text_sha256 = if (nzchar(captured[[3]])) captured[[3]]
+  )
 }
 
 # A verified reference envelope already has bounded preview/control overhead.

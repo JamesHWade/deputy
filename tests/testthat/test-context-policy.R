@@ -1474,3 +1474,43 @@ test_that("the reader says so when a reference matches no saved result", {
   # Nothing was written for a lookup that found nothing.
   expect_length(list.files(directory, recursive = TRUE), 0L)
 })
+
+test_that("the reader takes a reference without its query, checking the text", {
+  policy <- ContextPolicy(
+    max_tokens = NULL,
+    max_tool_result_bytes = 32,
+    offload_dir = withr::local_tempdir(pattern = "deputy-bare-reader-")
+  )
+  record <- offload_tool_result(
+    strrep("bare evidence ", 100),
+    "source",
+    policy,
+    "session-1",
+    "agent"
+  )
+  bare <- paste0("deputy://tool-result/", record$id)
+  chunk <- read_tool_result_chunk(bare, 0, 100, policy, "session-1")
+  # The reader answers with the full reference, query and all.
+  expect_match(chunk, paste0("reference: ", record$uri), fixed = TRUE)
+  expect_match(chunk, "bare evidence", fixed = TRUE)
+  # A query that names other text is still refused.
+  wrong <- paste0(bare, "?text_sha256=", strrep("0", 64))
+  expect_error(
+    read_tool_result_chunk(wrong, 0, 100, policy, "session-1"),
+    "does not match its chunkable text"
+  )
+  # Without the query, the stored text is still checked against the manifest.
+  text_path <- tool_result_text_path(
+    tool_result_offload_dir(policy, "session-1"),
+    record$id
+  )
+  cat("tampered", file = text_path, append = TRUE)
+  expect_error(
+    read_tool_result_chunk(bare, 0, 100, policy, "session-1"),
+    "failed integrity validation"
+  )
+  expect_error(
+    read_tool_result_chunk(bare, 0, 100, policy, "session-2"),
+    class = "deputy_tool_result_not_found"
+  )
+})
