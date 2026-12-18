@@ -210,7 +210,10 @@ read_tool_result_manifest <- function(reference, policy, session_id) {
     result_id = result_id,
     session_id = session_id
   )
-  if (!identical(manifest$text_sha256, details$text_sha256)) {
+  if (
+    !is.null(details$text_sha256) &&
+      !identical(manifest$text_sha256, details$text_sha256)
+  ) {
     cli_abort("Tool-result reference does not match its chunkable text")
   }
   text_path <- tool_result_text_path(directory, result_id)

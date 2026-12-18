@@ -441,14 +441,40 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
+    # The agent's own results first, then those its own subagents saved,
+    # which their reports cite: each child keeps its results under its own
+    # session.
     read_tool_result_chunk = function(reference, offset, max_chars) {
-      read_tool_result_chunk(
-        reference = reference,
-        offset = offset,
-        max_chars = max_chars,
-        policy = private$.context_policy,
-        session_id = private$.session_id
+      read <- function(storage) {
+        read_tool_result_chunk(
+          reference = reference,
+          offset = offset,
+          max_chars = max_chars,
+          policy = storage$policy,
+          session_id = storage$session_id
+        )
+      }
+      own <- tryCatch(
+        read(list(
+          policy = private$.context_policy,
+          session_id = private$.session_id
+        )),
+        deputy_tool_result_not_found = function(error) error
       )
+      if (!inherits(own, "deputy_tool_result_not_found")) {
+        return(own)
+      }
+      result_id <- parse_tool_result_text_reference(reference)$id
+      for (storage in subagent_tool_result_storages(self, result_id)) {
+        chunk <- tryCatch(
+          read(storage),
+          deputy_tool_result_not_found = function(error) NULL
+        )
+        if (!is.null(chunk)) {
+          return(chunk)
+        }
+      }
+      rlang::cnd_signal(own)
     }
   )
 }

@@ -209,6 +209,57 @@ lead_artifact_storage <- function(lead, record, reference) {
   )
 }
 
+# Where the results `agent`'s own subagents saved under `result_id` live, from
+# the runtime's delegation records (on `agent`, or on its graph root for a
+# graph member), never from a reference. Only delegations `agent` itself made
+# count, so it reads what a child it ran saved and no other session's results.
+subagent_tool_result_storages <- function(agent, result_id) {
+  owners <- list(agent)
+  tree <- agent$.__enclos_env__$private$.delegation_tree
+  root <- if (!is.null(tree)) delegation_tree_root(tree)
+  if (!is.null(root) && !identical(root, agent)) {
+    owners <- c(owners, list(root))
+  }
+  storages <- list()
+  for (owner in owners) {
+    for (record in lead_delegation_records(owner)) {
+      if (!identical(record$parent_agent_id, agent$agent_id)) {
+        next
+      }
+      for (ref in record$artifacts %||% list()) {
+        stored_id <- tryCatch(
+          parse_tool_result_reference(ref$reference),
+          error = function(error) NULL
+        )
+        if (identical(stored_id, result_id)) {
+          storages[[length(storages) + 1L]] <- lead_artifact_storage(
+            owner,
+            record,
+            ref
+          )
+        }
+      }
+    }
+  }
+  unique(storages)
+}
+
+# The agent that made delegation `record`: the lead itself or, in a graph,
+# the member whose delegation is still running beneath the root.
+lead_delegation_caller <- function(lead, record) {
+  if (identical(record$parent_agent_id, lead$agent_id)) {
+    return(lead)
+  }
+  parent_id <- record$parent_delegation_id
+  if (!is_nonempty_string(parent_id)) {
+    return(NULL)
+  }
+  caller <- agent_private(lead)$active_subagents[[parent_id]]
+  if (!is.null(caller) && identical(caller$agent_id, record$parent_agent_id)) {
+    caller
+  }
+}
+
 lead_prepare_outcome <- function(lead, id) {
   private <- agent_private(lead)
   record <- private$subagent_runs[[id]]
@@ -220,6 +271,14 @@ lead_prepare_outcome <- function(lead, id) {
     ref$scope <- private$delegation_scope
     ref
   })
+  # The child's report may cite results it saved: its caller's model gets the
+  # reader for them even if the caller saved none of its own.
+  if (length(record$artifacts)) {
+    caller <- lead_delegation_caller(lead, record)
+    if (!is.null(caller)) {
+      agent_private(caller)$ensure_tool_result_reader()
+    }
+  }
   # A policy that saves no tool results saves no long answers either: the
   # outcome keeps the bounded answer without a reference to the rest.
   keep <- record$answer_truncated &&

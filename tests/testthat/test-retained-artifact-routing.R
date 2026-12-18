@@ -172,3 +172,100 @@ test_that("fresh delegations retain the existing owner-routed behavior", {
   expect_identical(view$outcome$answer, "a task")
   expect_identical(view$outcome$references, list())
 })
+
+# The reference a child's offload of `value` produces, computed in a scratch
+# store: result ids are content addresses, so they don't depend on the store.
+subagent_reference_for <- function(value) {
+  policy <- ContextPolicy(offload_dir = withr::local_tempdir())
+  offload_tool_result(value, "fetch_fixture", policy, "scratch", "a", TRUE)$uri
+}
+
+
+test_that("a caller's model reads the results its subagent's report cites", {
+  # As in a host that gives its specialists its own policy: one offload root,
+  # a session each, so the child's results live under the child's session.
+  policy <- ContextPolicy(
+    max_tool_result_bytes = 100L,
+    offload_dir = withr::local_tempdir()
+  )
+  tool_text <- strrep("child tool evidence ", 600L)
+  reference <- subagent_reference_for(tool_text)
+  # Models drop the query string when they copy a reference into a report.
+  bare <- sub("\\?text_sha256=[a-f0-9]{64}$", "", reference)
+  expect_match(bare, "^deputy://tool-result/result_[a-f0-9]{64}$")
+  child_server <- local_runtime_server(list(
+    runtime_reply(tool = "fetch_fixture"),
+    runtime_reply(paste0("Claims are in ", bare, "."))
+  ))
+  child <- Agent$new(
+    runtime_chat(child_server),
+    permissions = permissions_full(),
+    tools = list(ellmer::tool(
+      function() tool_text,
+      name = "fetch_fixture",
+      description = "Read fixture evidence.",
+      arguments = list()
+    )),
+    context_policy = policy
+  )
+  owner_server <- local_runtime_server(list(
+    runtime_reply(
+      tool = "deputy_read_tool_result",
+      arguments = list(reference = bare, offset = 0L, max_chars = 2000L)
+    ),
+    runtime_reply("Read it.")
+  ))
+  owner <- Agent$new(
+    runtime_chat(owner_server),
+    permissions = permissions_full(),
+    context_policy = policy
+  )
+  handle <- owner$retain_agent(child, UsageLimits(max_requests = 4L))
+  delegated <- owner$continue_agent(
+    handle,
+    "Find the claims.",
+    UsageLimits(max_requests = 2L)
+  )
+  expect_identical(delegated$stop_reason, "complete")
+  expect_match(delegated$response, bare, fixed = TRUE)
+  record <- owner$.__enclos_env__$private$subagent_runs[[
+    delegated$delegation_id
+  ]]
+  expect_identical(record$artifacts[[1L]]$reference, reference)
+
+  # The owner offloaded nothing itself, yet its model has the reader.
+  reader <- owner$get_tools()[["deputy_read_tool_result"]]
+  expect_false(is.null(reader))
+  chunk <- reader(bare, offset = 0L, max_chars = 2000L)
+  expect_match(chunk, paste0("reference: ", reference), fixed = TRUE)
+  expect_match(chunk, "next_offset: 2000", fixed = TRUE)
+  expect_match(chunk, "child tool evidence", fixed = TRUE)
+  # Paging continues from next_offset, with the full reference as well.
+  last <- reader(reference, offset = 2000L * 5L, max_chars = 16384L)
+  expect_match(last, "complete: TRUE", fixed = TRUE)
+
+  # Through the owner's own run, as its model calls the tool.
+  owner$run_sync("Read what the scout cited.")
+  results <- Filter(
+    function(content) inherits(content, "ellmer::ContentToolResult"),
+    unlist(lapply(owner$get_turns(), function(turn) turn@contents))
+  )
+  expect_length(results, 1L)
+  expect_null(results[[1L]]@error)
+  expect_match(results[[1L]]@value, "child tool evidence", fixed = TRUE)
+
+  # An agent that shares the store but never delegated to the child can't.
+  unrelated <- owned_test_agent(
+    permissions = permissions_full(),
+    context_policy = policy
+  )
+  expect_error(
+    unrelated$.__enclos_env__$private$read_tool_result_chunk(
+      reference,
+      0L,
+      100L
+    ),
+    class = "deputy_tool_result_not_found"
+  )
+  owner$release_agent(handle)
+})
