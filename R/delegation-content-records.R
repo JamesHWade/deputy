@@ -326,6 +326,14 @@ inspection_record_turn <- function(turn) {
 # Mark genuinely typed tool values before serializing; application objects can
 # legitimately have the same field names as an ellmer record.
 inspection_record_content <- function(content) {
+  # Another package's text (commons' projected text, for one) has no record
+  # contract here: keep the ellmer text it extends, so replay rebuilds it.
+  if (
+    inherits(content, "ellmer::ContentText") &&
+      !class(content)[[1L]] %in% inspection_content_classes()
+  ) {
+    content <- ellmer::ContentText(content@text)
+  }
   # Tool arguments are JSON data, never nested native content. Validate them
   # before recording can turn an S7 object into an ordinary data record.
   if (inherits(content, "ellmer::ContentToolRequest")) {
@@ -379,7 +387,9 @@ inspection_record_content <- function(content) {
   record
 }
 
-inspection_replay <- function(record, sanitize = FALSE) {
+# The content classes a retained history is replayed into; a record naming
+# any other class is refused.
+inspection_content_classes <- function() {
   allowed <- paste0(
     "ellmer::",
     c(
@@ -405,7 +415,11 @@ inspection_replay <- function(record, sanitize = FALSE) {
       "WebSource"
     )
   )
-  allowed <- c(allowed, "deputy::ContentRunInstruction")
+  c(allowed, "deputy::ContentRunInstruction")
+}
+
+inspection_replay <- function(record, sanitize = FALSE) {
+  allowed <- inspection_content_classes()
   inspection_portable(record)
   reject_hidden_record <- function(value) {
     if (!is.list(value)) {
