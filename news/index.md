@@ -2,6 +2,11 @@
 
 ## deputy (development version)
 
+- A retained delegation history keeps another package’s text content,
+  such as commons 0.2.1’s projected text, as the ellmer text it extends.
+  Its replay refused the class, so inspecting a subagent run that used
+  commons failed with “Unsupported inspection content class”.
+
 - `Agent$snapshot_session()` returns the conversation as a value in
   memory, and `Agent$restore_session()` puts it back. They hold and
   check the same things as `$save_session()` and `$load_session()`,
