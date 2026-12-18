@@ -2,6 +2,18 @@
 
 ## deputy (development version)
 
+- `deputy_read_tool_result` now reads the results a subagent’s report
+  cites. A subagent keeps its offloaded results under its own session,
+  so its caller’s reader could not find them, and the caller had to ask
+  the subagent again to copy them out. The caller’s reader now also
+  looks in the stores of the subagents that caller ran itself, routed by
+  Deputy’s delegation records and never by the reference, so it reads no
+  other session’s results. A caller that saved no results of its own
+  gets the reader once a subagent hands back results. The reader also
+  takes a reference without its `?text_sha256=` query, which models
+  often drop when they copy one; it still checks the stored text against
+  its manifest, and answers with the full reference.
+
 - A retained delegation history keeps another package’s text content,
   such as commons 0.2.1’s projected text, as the ellmer text it extends.
   Its replay refused the class, so inspecting a subagent run that used
