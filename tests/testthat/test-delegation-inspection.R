@@ -506,6 +506,28 @@ test_that("released structured and uploaded content replay through public record
   expect_identical(restored@contents[[1L]]@extra, list())
 })
 
+test_that("another package's text content is kept as the ellmer text it extends", {
+  # commons 0.2.1's ContentProjectedText is one: replay builds only the
+  # classes it knows, so a retained history keeps such content as its text.
+  ProjectedText <- S7::new_class(
+    "ProjectedText",
+    parent = ellmer::ContentText,
+    package = "fixture",
+    properties = list(display = S7::class_character)
+  )
+  turn <- ellmer::AssistantTurn(list(
+    ProjectedText(text = "Revenue is 42.", display = "<b>42</b>"),
+    ContentRunInstruction(text = "Keep going.", kind = "continue")
+  ))
+  record <- inspection_record_turn(turn)
+  expect_identical(record$props$contents[[1L]]$class, "ellmer::ContentText")
+  restored <- inspection_replay(record)
+  expect_identical(class(restored@contents[[1L]])[[1L]], "ellmer::ContentText")
+  expect_identical(restored@contents[[1L]]@text, "Revenue is 42.")
+  expect_s3_class(restored@contents[[2L]], "deputy::ContentRunInstruction")
+  expect_identical(restored@contents[[2L]]@kind, "continue")
+})
+
 test_that("artifact reads use host storage after reference disclosure", {
   lead <- inspection_lead(
     context_policy = ContextPolicy(offload_dir = withr::local_tempdir())
