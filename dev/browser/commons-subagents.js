@@ -33,7 +33,7 @@ const groupLabels = async (page) => {
 const rowTitles = (page) => page.$$eval('#chat button.shiny-chat-tool-group__row', bs => bs.map(b => b.textContent.replace(/\s+/g, ' ').trim()));
 const expandAll = async (page) => {
   for (let round = 0; round < 20; round++) {
-    const closed = page.locator('#chat button.shiny-chat-tool-call-row__summary[aria-expanded="false"]');
+    const closed = page.locator('#chat button.shiny-chat-tool-call-row__summary[aria-expanded="false"]:visible');
     if ((await closed.count()) === 0) break;
     await closed.first().click(); await page.waitForTimeout(300);
   }

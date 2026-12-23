@@ -32,6 +32,7 @@ ui <- page_fluid(
         shinychat::chat_ui(
           "lead",
           class = "deputy-readonly-chat",
+          history = FALSE,
           height = "420px",
           width = "100%",
           show_history = FALSE,

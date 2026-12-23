@@ -781,6 +781,12 @@ subagent_history_panel_child <- function(conversation, lead, live, id) {
 #' If you already have your own `on_save`, call this one from inside it and
 #' return what it returns; do the same with `on_restore`.
 #'
+#' Both are plain functions, so an app that stores conversations some other
+#' way can use them too. When you save a conversation, call `on_save(list())`
+#' and store the list it returns with the lead's turns. When you reopen it, set
+#' `lead$conversation_id`, then call `on_restore()` with that list. Use this if
+#' your version of shinychat no longer supports `chat_enable_history()`.
+#'
 #' Records are kept under the ID of the conversation open in the chat, which
 #' `chat_server()` otherwise looks after. Before each reply, set
 #' `lead$conversation_id` to the ID of the conversation the reply belongs to,

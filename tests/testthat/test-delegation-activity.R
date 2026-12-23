@@ -358,7 +358,7 @@ test_that("concurrent specialists stream attributed activity with unique IDs", {
   expect_identical(result[[1L]]@extra$commons_tag, "A")
   expect_identical(
     result[[1L]]@extra$display$title,
-    subagent_display_contain("Ran a trusted calculation", "title")
+    "Ran a trusted calculation"
   )
   expect_match(
     result[[1L]]@extra$display$html,
@@ -811,7 +811,7 @@ test_that("activity renders as native shinychat tool cards", {
   expect_identical(request$tool_name, "call_measure")
   expect_identical(
     result$title,
-    subagent_display_contain("Ran a trusted calculation", "title")
+    "Ran a trusted calculation"
   )
   expect_identical(result$label, "sales")
   expect_identical(result$status, "success")
