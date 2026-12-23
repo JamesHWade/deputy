@@ -92,6 +92,7 @@ goes through its permissions, hooks and limits.</p>
 <span>  args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  env <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  dependencies <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"deny"</span>, <span class="st">"allow"</span><span class="op">)</span>,</span>
+<span>  tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  project_config <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  timeout <span class="op">=</span> <span class="fl">60</span>,</span>
 <span>  startup_timeout <span class="op">=</span> <span class="fl">60</span></span>
@@ -109,9 +110,10 @@ workspace is rooted, and MCP Console checks for project configuration.</p></dd>
 
 
 <dt id="arg-command">command<a class="anchor" aria-label="anchor" href="#arg-command"></a></dt>
-<dd><p>Path to an <code>mcp-console</code> executable, version 0.4.0. Defaults
-to the <code>DEPUTY_MCP_CONSOLE_BIN</code> environment variable. Deputy doesn't
-install the executable or search for it.</p></dd>
+<dd><p>Path to an <code>mcp-console</code> executable, version 0.4.0 (<code>tools</code>
+needs a development build; see Details). Defaults to the
+<code>DEPUTY_MCP_CONSOLE_BIN</code> environment variable. Deputy doesn't install the
+executable or search for it.</p></dd>
 
 
 <dt id="arg-args">args<a class="anchor" aria-label="anchor" href="#arg-args"></a></dt>
@@ -145,6 +147,12 @@ Pass <code>"allow"</code> to use the full R, Python and SQL workbench with manag
 dependency preparation. See Details.</p></dd>
 
 
+<dt id="arg-tools">tools<a class="anchor" aria-label="anchor" href="#arg-tools"></a></dt>
+<dd><p>Names of tools registered on <code>agent</code> that code in Console can
+call. They run in your R session, outside the sandbox. Needs a build of MCP
+Console that supports it. See "Calling the agent's tools" below.</p></dd>
+
+
 <dt id="arg-project-config">project_config<a class="anchor" aria-label="anchor" href="#arg-project-config"></a></dt>
 <dd><p>Set to <code>TRUE</code> to start even though the workspace
 contains <code>.agents/console/config.yaml</code>. That file can widen the sandbox,
@@ -173,12 +181,13 @@ ends.</p>
 <h3 id="supported-versions">Supported versions<a class="anchor" aria-label="anchor" href="#supported-versions"></a></h3>
 
 
-<p>Requires MCP Console 0.4.0 and mcptools 1.0.2 or 1.0.3. The connection
-checks the version with <code>command --version</code> before starting the server.
-After starting, it checks the arguments of <code>send</code> and the sandbox
-description MCP Console adds to it, and closes the connection unless the
-server uses its native sandbox with restricted networking (<code>read_only</code> or
-<code>workspace</code> profile with private temporary storage).</p>
+<p>Requires MCP Console 0.4.0 (or, for <code>tools</code>, the development build named
+below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+<code>command --version</code> before starting the server. After starting, it checks
+the arguments of <code>send</code> and the sandbox description MCP Console adds to it,
+and closes the connection unless the server uses its native sandbox with
+restricted networking (<code>read_only</code> or <code>workspace</code> profile with private
+temporary storage).</p>
 </div>
 
 <div class="section">
@@ -218,6 +227,36 @@ longer than the reply window, the connection closes with a
 <code>deputy_mcp_desynchronized</code> error and the session is lost. That is why only
 you can restart a session, with <code><a href="mcp_console_control.html">mcp_console_control()</a></code>; the model's <code>send</code>
 refuses it.</p>
+</div>
+
+<div class="section">
+<h3 id="calling-the-agent-s-tools">Calling the agent's tools<a class="anchor" aria-label="anchor" href="#calling-the-agent-s-tools"></a></h3>
+
+
+<p>With <code>tools</code>, code in the sandbox can fetch data through tools you choose,
+without getting their credentials or network access. R code calls
+<code>py$tools$fetch_orders(region = "north")</code> and Python code calls
+<code>tools.fetch_orders(region="north")</code>. Each call goes through the agent's
+permissions, hooks and limits like any other tool call, and a refused or
+failed call is an error the code can catch. A tool that is listed here can do
+in your R session whatever it was written to do, so list only the ones
+sandboxed code needs.</p>
+<p>Register the tools on the agent before creating the connection. They must use
+<code>convert = FALSE</code> and check their own arguments, and they can't pause for a
+durable approval. Tools that run code or delegate to subagents are refused.</p>
+<p>Arguments must be passed by name. Results are sent as JSON, up to 1 MiB: a
+data frame arrives as named columns, dates and factors as text, and missing
+or infinite numbers as <code>NULL</code> (<code>None</code> in Python).</p>
+<p>Calls run only while the agent is running <code>send</code>. If a cell is still working
+when <code>send</code> returns, its next tool call waits for the model to poll.</p>
+<p>R reaches the tools through reticulate, so it needs Python. With
+<code>dependencies = "deny"</code>, name an existing one, for example
+<code>env = c(RETICULATE_PYTHON = "/path/to/python")</code>, and have reticulate
+installed in the R library.</p>
+<p>This feature isn't in a released MCP Console yet. Deputy accepts one
+development build for it, commit <code>30ca544d</code>:
+<code>uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d</code>. It
+works on macOS and Linux only.</p>
 </div>
 
 <div class="section">

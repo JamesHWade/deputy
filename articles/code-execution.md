@@ -292,6 +292,66 @@ state (pass `session = "name"` to target a named session). If the
 restarted worker isn’t ready within 2.5 seconds, Deputy closes the
 connection and you need to start a new one.
 
+### Call your tools from sandboxed code
+
+Sandboxed code can’t reach the network or your credentials. When it
+needs data from a database or an API, let it call a tool that runs in
+your R session:
+
+``` r
+
+fetch_orders <- ellmer::tool(
+  function(region) {
+    region <- match.arg(region, c("north", "south"))
+    DBI::dbGetQuery(
+      con,
+      "SELECT * FROM orders WHERE region = ?",
+      params = list(region)
+    )
+  },
+  name = "fetch_orders",
+  description = "Fetch all orders for one region.",
+  arguments = list(region = ellmer::type_string("`north` or `south`.")),
+  convert = FALSE,
+  annotations = ellmer::tool_annotations(read_only_hint = TRUE)
+)
+agent$register_tool(fetch_orders)
+console <- mcp_console_connection(
+  agent,
+  dependencies = "allow",
+  tools = "fetch_orders"
+)
+agent$register_tools(console$tools())
+```
+
+R code in Console calls `py$tools$fetch_orders(region = "north")`, and
+Python code calls `tools.fetch_orders(region="north")`. The rows go
+straight into a variable, so the model can summarize thousands of them
+without reading them. Each call goes through the agent’s permissions,
+hooks and usage limits, and code can catch a refused or failed call as
+an error.
+
+- List only the tools that sandboxed code needs. A tool runs outside the
+  sandbox and can do whatever you wrote it to do.
+- Use `convert = FALSE` and check the arguments in the tool. Tools that
+  run code, delegate to subagents or pause for a durable approval can’t
+  be used.
+- One result can be up to 1 MiB as JSON. Data frames arrive as named
+  columns, dates and factors as text, and missing numbers as `NULL` or
+  `None`.
+- A call waits while the agent isn’t running `send`. If a cell is still
+  working when `send` returns, its next tool call runs when the model
+  polls.
+- R reaches the tools through reticulate, so it needs Python. With
+  `dependencies = "deny"`, pass an existing one as
+  `env = c(RETICULATE_PYTHON = "/path/to/python")`.
+
+No MCP Console release has this feature yet. Until one does, `tools`
+needs one development build, on macOS or Linux:
+`uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d`
+(this compiles it, so you need Rust). Version 0.4.0 works for everything
+else.
+
 MCP Console records every call, note, output and plot under
 `.agents/console/sessions/` when `.agents/console` already exists in the
 agent’s working directory, or otherwise under

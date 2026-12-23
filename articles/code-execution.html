@@ -398,6 +398,63 @@ and keeps the session’s state;
 Python and SQL state (pass <code>session = "name"</code> to target a
 named session). If the restarted worker isn’t ready within 2.5 seconds,
 Deputy closes the connection and you need to start a new one.</p>
+<div class="section level3">
+<h3 id="call-your-tools-from-sandboxed-code">Call your tools from sandboxed code<a class="anchor" aria-label="anchor" href="#call-your-tools-from-sandboxed-code"></a>
+</h3>
+<p>Sandboxed code can’t reach the network or your credentials. When it
+needs data from a database or an API, let it call a tool that runs in
+your R session:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">fetch_orders</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">tool</a></span><span class="op">(</span></span>
+<span>  <span class="kw">function</span><span class="op">(</span><span class="va">region</span><span class="op">)</span> <span class="op">{</span></span>
+<span>    <span class="va">region</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/match.arg.html" class="external-link">match.arg</a></span><span class="op">(</span><span class="va">region</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"north"</span>, <span class="st">"south"</span><span class="op">)</span><span class="op">)</span></span>
+<span>    <span class="fu">DBI</span><span class="fu">::</span><span class="fu"><a href="https://dbi.r-dbi.org/reference/dbGetQuery.html" class="external-link">dbGetQuery</a></span><span class="op">(</span></span>
+<span>      <span class="va">con</span>,</span>
+<span>      <span class="st">"SELECT * FROM orders WHERE region = ?"</span>,</span>
+<span>      params <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">region</span><span class="op">)</span></span>
+<span>    <span class="op">)</span></span>
+<span>  <span class="op">}</span>,</span>
+<span>  name <span class="op">=</span> <span class="st">"fetch_orders"</span>,</span>
+<span>  description <span class="op">=</span> <span class="st">"Fetch all orders for one region."</span>,</span>
+<span>  arguments <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>region <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_string</a></span><span class="op">(</span><span class="st">"`north` or `south`."</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  convert <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  annotations <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool_annotations.html" class="external-link">tool_annotations</a></span><span class="op">(</span>read_only_hint <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tool</span><span class="op">(</span><span class="va">fetch_orders</span><span class="op">)</span></span>
+<span><span class="va">console</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mcp_console_connection.html">mcp_console_connection</a></span><span class="op">(</span></span>
+<span>  <span class="va">agent</span>,</span>
+<span>  dependencies <span class="op">=</span> <span class="st">"allow"</span>,</span>
+<span>  tools <span class="op">=</span> <span class="st">"fetch_orders"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tools</span><span class="op">(</span><span class="va">console</span><span class="op">$</span><span class="fu">tools</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>R code in Console calls
+<code>py$tools$fetch_orders(region = "north")</code>, and Python code
+calls <code>tools.fetch_orders(region="north")</code>. The rows go
+straight into a variable, so the model can summarize thousands of them
+without reading them. Each call goes through the agent’s permissions,
+hooks and usage limits, and code can catch a refused or failed call as
+an error.</p>
+<ul>
+<li>List only the tools that sandboxed code needs. A tool runs outside
+the sandbox and can do whatever you wrote it to do.</li>
+<li>Use <code>convert = FALSE</code> and check the arguments in the
+tool. Tools that run code, delegate to subagents or pause for a durable
+approval can’t be used.</li>
+<li>One result can be up to 1 MiB as JSON. Data frames arrive as named
+columns, dates and factors as text, and missing numbers as
+<code>NULL</code> or <code>None</code>.</li>
+<li>A call waits while the agent isn’t running <code>send</code>. If a
+cell is still working when <code>send</code> returns, its next tool call
+runs when the model polls.</li>
+<li>R reaches the tools through reticulate, so it needs Python. With
+<code>dependencies = "deny"</code>, pass an existing one as
+<code>env = c(RETICULATE_PYTHON = "/path/to/python")</code>.</li>
+</ul>
+<p>No MCP Console release has this feature yet. Until one does,
+<code>tools</code> needs one development build, on macOS or Linux:
+<code>uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d</code>
+(this compiles it, so you need Rust). Version 0.4.0 works for everything
+else.</p>
 <p>MCP Console records every call, note, output and plot under
 <code>.agents/console/sessions/</code> when <code>.agents/console</code>
 already exists in the agent’s working directory, or otherwise under
@@ -405,6 +462,7 @@ already exists in the agent’s working directory, or otherwise under
 (<code>~/.agents/console/sessions/</code> by default). Recordings aren’t
 redacted and aren’t deleted automatically;
 <code>console$status()$execution$recordings</code> gives the path.</p>
+</div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>
