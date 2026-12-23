@@ -73,18 +73,19 @@ test_that("native shinychat history retains later replies across repeated compac
   )
   session <- shiny::MockShinySession$new()
   withr::defer(session$close())
-  module <- shinychat::chat_server(
-    "chat",
-    agent,
-    history = shinychat::history_options(
-      store = shinychat::FileConversationStore$new(file.path(
-        directory,
-        "history"
-      )),
-      scope = "workspace-a",
-      title = NULL
-    ),
-    session = session
+  store <- HistoryTestStore$new(file.path(directory, "history"))
+  module <- shiny::withReactiveDomain(
+    session,
+    shinychat::chat_server(
+      "chat",
+      agent,
+      history = shinychat::history_options(
+        store = store,
+        scope = "workspace-a",
+        title = NULL
+      ),
+      session = session
+    )
   )
   notice_example <- new.env(parent = baseenv())
   sys.source(
@@ -107,28 +108,32 @@ test_that("native shinychat history retains later replies across repeated compac
   busy_notices <- character()
   agent$add_hook(HookMatcher(
     event = "PreCompact",
+    # Compaction waits for this promise. A reply can start inside a flush, so
+    # the notice is read once that flush is over, and from its own promise:
+    # `getOutput()` waits until nothing is scheduled, reply included.
     callback = function(...) {
-      session$flushReact()
-      busy_notices <<- c(busy_notices, session$getOutput("compaction")$html)
-      NULL
+      promises::promise(function(resolve, reject) {
+        later::later(function() {
+          session$flushReact()
+          promises::then(
+            session$.__enclos_env__$private$outs$compaction$promise,
+            function(output) {
+              busy_notices <<- c(busy_notices, output$val$html)
+              resolve(NULL)
+            },
+            reject
+          )
+        })
+      })
     }
   ))
-  session$setInputs(chat_history_browser_token = "browser-a")
+  # What a browser with no open conversation sends first.
+  session$setInputs(
+    chat_history_browser_token = "browser-a",
+    chat_history_current_id = ""
+  )
   expect_null(session$getOutput("compaction"))
-  append <- function(prompt) {
-    shiny::withReactiveDomain(session, {
-      resolve_async_value(
-        shinychat::chat_append(
-          "chat",
-          agent$stream_async(prompt, stream = "content"),
-          session = session
-        ),
-        max_polls = 1000L
-      )
-    })
-    session$flushReact()
-    expect_identical(shiny::isolate(module$history$save()), TRUE)
-  }
+  append <- function(prompt) history_submit(session, module, store, prompt)
   append("Initial question")
   original_id <- shiny::isolate(module$history$conversation_id())
   expect_length(agent$get_turns(), 46L)
@@ -174,36 +179,38 @@ test_that("native shinychat history retains later replies across repeated compac
   append("Unrelated question")
   other_id <- shiny::isolate(module$history$conversation_id())
   expect_identical(identical(other_id, original_id), FALSE)
-  session$setInputs(chat_history_select = list(id = original_id))
+  history_select(session, original_id)
   expect_null(session$getOutput("compaction"))
   expect_length(agent$get_turns(), 54L)
   expect_identical(lapply(agent$get_turns(), ellmer::contents_record), expected)
   expect_identical(effects, 2L)
-  session$setInputs(chat_history_select = list(id = other_id))
+  history_select(session, other_id)
   expect_length(agent$get_turns(), 2L)
   expect_match(format(agent$last_turn()), "Separate conversation", fixed = TRUE)
-  session$setInputs(chat_history_select = list(id = original_id))
-  session$setInputs(
-    chat_message_edit = list(index = 46L, content = "Alternate later question")
-  )
+  history_select(session, original_id)
+  # The second question. After 0.5.1 shinychat counts only messages it has
+  # shown, so not the turns the agent already had when the chat opened.
+  schema <- as.integer(store$saved[[original_id]]$schema_version)
+  index <- if (identical(schema, 1L)) 46L else 2L
+  history_edit(session, module, store, index, "Alternate later question")
   expect_null(session$getOutput("compaction"))
-  expect_length(agent$get_turns(), 46L)
-  append("Alternate later question")
   alternate <- lapply(agent$get_turns(), ellmer::contents_record)
   expect_length(alternate, 48L)
-  session$setInputs(
-    chat_message_navigate = list(index = 46L, direction = "prev")
-  )
+  history_navigate(session, index, "prev")
   expect_identical(lapply(agent$get_turns(), ellmer::contents_record), expected)
-  session$setInputs(
-    chat_message_navigate = list(index = 46L, direction = "next")
-  )
+  history_navigate(session, index, "next")
   expect_identical(
     lapply(agent$get_turns(), ellmer::contents_record),
     alternate
   )
   expect_identical(effects, 2L)
 
+  # shinychat may tell the user that the other workspace's conversation can't
+  # be found, which a mock session can't show.
+  local_mocked_bindings(
+    showNotification = function(...) invisible(NULL),
+    .package = "shiny"
+  )
   for (scope in c("workspace-a", "workspace-b")) {
     fresh <- Agent$new(runtime_chat(server))
     fresh_session <- shiny::MockShinySession$new()
@@ -221,9 +228,19 @@ test_that("native shinychat history retains later replies across repeated compac
       ),
       session = fresh_session
     )
-    fresh_session$setInputs(
-      chat_history_browser_token = paste0("browser-", scope),
-      chat_history_current_id = original_id
+    withCallingHandlers(
+      fresh_session$setInputs(
+        chat_history_browser_token = paste0("browser-", scope),
+        chat_history_current_id = original_id
+      ),
+      warning = function(warning) {
+        if (
+          scope == "workspace-b" &&
+            grepl("Could not restore", conditionMessage(warning))
+        ) {
+          invokeRestart("muffleWarning")
+        }
+      }
     )
     expect_identical(
       lapply(fresh$get_turns(), ellmer::contents_record),

@@ -1,5 +1,13 @@
 # deputy (development version)
 
+* `subagent_chat_history()` now needs `chat`, the value returned by
+  `shinychat::chat_server()`, and saves subagent records only in the history
+  that chat keeps. Its `conversation_id` argument and the `on_save` and
+  `on_restore` functions it returned without `chat` are gone: shinychat after
+  0.5.1 no longer lets an app with its own chat loop attach history. To save
+  subagent records from such an app, run its chat with `chat_server()`.
+  `subagent_chat_activity()` still works without `chat` (#303).
+
 * Sandboxed R and Python code in MCP Console can call tools you choose:
   `mcp_console_connection(agent, tools = "fetch_orders")`. The tool runs in
   your R session, with the agent's permissions, hooks and limits, and its result
@@ -27,9 +35,6 @@
   keeps the message box locked in an app without `chat_server()`. If you wrote
   such an app from the "Trusted mini-agents" article, add `history = FALSE`
   too.
-
-* `?subagent_chat_history` explains how to keep subagent records with your
-  own storage, without `shinychat::chat_enable_history()`.
 
 * `deputy_read_tool_result` now reads the results a subagent's report cites.
   A subagent keeps its offloaded results under its own session, so its
@@ -357,15 +362,10 @@
 
 * `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts and the compaction summary follow `Agent$set_system_prompt()` behavior (#256).
 
-* `subagent_chat_activity()` and `subagent_chat_history()` work in apps that
-  run the lead's replies themselves instead of through
-  `shinychat::chat_server()`. Leave out `chat`: subagent tool calls then appear
-  in the lead's `$stream_async()` stream that the app appends to its chat, and
-  `subagent_chat_history()` returns `on_save` and `on_restore` callbacks to
-  pass to `shinychat::chat_enable_history()`. Such an app sets
-  `lead$conversation_id` before each reply, as `chat_server()` does. Records
-  are kept under that ID unless you pass `conversation_id`, a function
-  returning the open conversation's ID (#252).
+* `subagent_chat_activity()` works in apps that run the lead's replies
+  themselves instead of through `shinychat::chat_server()`. Leave out `chat`:
+  subagent tool calls then appear in the lead's `$stream_async()` stream that
+  the app appends to its chat (#252).
 
 * `Agent$set_turns(list())` sets `conversation_id` back to `NULL`, since an
   emptied conversation is a new one. shinychat's "new chat" does this, so an

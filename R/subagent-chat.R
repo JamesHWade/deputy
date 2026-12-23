@@ -821,8 +821,7 @@ subagent_chat_server <- function(
 #' [shinychat::chat_server()], leave out `chat`. Stream
 #' `lead$stream_async(..., stream = "content")` into the chat with
 #' [shinychat::chat_append()]: the cards arrive in that stream, and they are in
-#' `lead$get_turns()` for saving the conversation, for example with
-#' [shinychat::chat_enable_history()].
+#' `lead$get_turns()` for your app to save with the conversation.
 #'
 #' @param chat The value returned by [shinychat::chat_server()] for the lead's
 #'   chat, or `NULL` (the default) when your app streams the lead's replies

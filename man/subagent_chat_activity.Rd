@@ -60,8 +60,7 @@ If your app runs the lead's replies itself instead of through
 \code{\link[shinychat:chat_server]{shinychat::chat_server()}}, leave out \code{chat}. Stream
 \code{lead$stream_async(..., stream = "content")} into the chat with
 \code{\link[shinychat:chat_append]{shinychat::chat_append()}}: the cards arrive in that stream, and they are in
-\code{lead$get_turns()} for saving the conversation, for example with
-\code{\link[shinychat:chat_enable_history]{shinychat::chat_enable_history()}}.
+\code{lead$get_turns()} for your app to save with the conversation.
 }
 \seealso{
 \code{\link[=subagent_chat_ui]{subagent_chat_ui()}} for a panel with each subagent's full
