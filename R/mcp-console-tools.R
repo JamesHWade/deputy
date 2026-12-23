@@ -260,7 +260,6 @@ ConsoleToolBridge <- R6::R6Class(
     path = NULL,
 
     initialize = function(agent, tool_names) {
-      private$agent <- agent
       private$definitions <- mcp_console_tool_definitions(agent, tool_names)
       private$directory <- mcp_console_socket_dir()
       self$path <- file.path(private$directory, "s")
@@ -280,9 +279,10 @@ ConsoleToolBridge <- R6::R6Class(
     is_active = function() !is.null(private$active),
 
     # Run one `send`. `send` starts the MCP request and returns its promise.
-    # `execution_id` is the governed tool call; it is NULL when the host calls
+    # `execution_id` is the governed tool call and `agent` the Agent running it,
+    # whose tools, policy and records apply; both are NULL when the host calls
     # `send` itself.
-    call = function(arguments, execution_id, send) {
+    call = function(arguments, execution_id, send, agent = NULL) {
       private$check_open()
       if (!is.null(private$active)) {
         abort_deputy(
@@ -292,7 +292,7 @@ ConsoleToolBridge <- R6::R6Class(
       }
       active <- new.env(parent = emptyenv())
       active$dispatch <- if (is_nonempty_string(execution_id)) {
-        private$dispatcher(execution_id)
+        private$dispatcher(agent, execution_id)
       }
       active$has_code <- mcp_console_has_code(arguments)
       active$admitting <- FALSE
@@ -352,7 +352,6 @@ ConsoleToolBridge <- R6::R6Class(
     }
   ),
   private = list(
-    agent = NULL,
     definitions = NULL,
     directory = NULL,
     connection_id = NULL,
@@ -370,14 +369,13 @@ ConsoleToolBridge <- R6::R6Class(
       }
     },
 
-    dispatcher = function(execution_id) {
-      state <- agent_private(private$agent)
+    dispatcher = function(agent, execution_id) {
       connection_id <- private$connection_id
       r_session_tool_dispatcher(
-        private$agent,
+        agent,
         names(private$definitions),
         parent_tool_call_id = execution_id,
-        run_id = state$current_run_id,
+        run_id = agent_private(agent)$current_run_id,
         parent = list(
           tool = "send",
           label = "MCP Console cell",

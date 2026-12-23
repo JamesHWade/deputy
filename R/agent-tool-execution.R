@@ -240,7 +240,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       value <- if (is.function(invoke)) {
         invoke(arguments$code, execution_id)
       } else if (is.function(mcp_invoke)) {
-        mcp_invoke(arguments, execution_id)
+        mcp_invoke(arguments, execution_id, self)
       } else {
         do.call(tool, arguments)
       }

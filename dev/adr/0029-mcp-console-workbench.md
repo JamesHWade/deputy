@@ -158,7 +158,8 @@ languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
   permissions, hooks, limits, checkpoints, registered-tool identity, events and
   parent correlation are those of ADR-0028. Admission is also shared:
   `convert = FALSE`, no code execution or delegation tools, no durable
-  approvals. `send` itself is refused.
+  approvals. `send` itself is refused. A clone that shares the connection runs
+  its cells under its own tools, policy, hooks and records.
 - **Calls need an active `send`.** Console runs cells between polls, but a
   nested call needs a governed parent. Calls that arrive between two `send`s
   wait for the next one, and `send` settles only after the calls it started

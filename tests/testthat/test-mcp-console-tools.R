@@ -471,6 +471,35 @@ test_that("named sessions get the tools, and a conflict is reported", {
   )
 })
 
+test_that("a clone's cells use the clone's tools, hooks and records", {
+  cell <- list(
+    r = "tryCatch(py$tools$fetch_orders(region = 'north')$region[[1]], error = conditionMessage)"
+  )
+  case <- console_tool_agent(
+    list(cell, cell, cell),
+    list(fetch_orders = console_tool(console_orders))
+  )
+  clone <- case$agent$clone()
+  clone$chat("Fetch.")
+  expect_match(console_reply(clone), "north", fixed = TRUE)
+  expect_length(console_events(clone, "fetch_orders"), 1L)
+  expect_null(case$agent$last_run())
+
+  # A restriction added to the clone applies to its cells only.
+  clone$add_hook(HookMatcher(
+    "PreToolUse",
+    pattern = "^fetch_orders$",
+    callback = function(...) {
+      HookResultPreToolUse(permission = "deny", reason = "Not from the clone.")
+    }
+  ))
+  clone$chat("Fetch again.")
+  expect_match(console_reply(clone), "Not from the clone.", fixed = TRUE)
+  case$agent$chat("Fetch.")
+  expect_match(console_reply(case$agent), "north", fixed = TRUE)
+  expect_length(console_events(case$agent, "fetch_orders"), 1L)
+})
+
 test_that("a cell still runs when the control socket has closed", {
   tools <- list(fetch_orders = console_tool(console_orders))
   agent <- Agent$new(chat = create_mock_chat(), tools = tools)

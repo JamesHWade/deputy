@@ -282,15 +282,16 @@ McpConnection <- R6::R6Class(
         send <- function(arguments) {
           private$request("tool", list(name = name, arguments = arguments))
         }
-        # `execution_id` is the governed call; NULL when the host calls the
-        # tool itself.
-        invoke <- function(arguments, execution_id = NULL) {
+        # `execution_id` is the governed call and `caller` the Agent running it,
+        # which can be a clone of the one that made this connection. Both are
+        # NULL when the host calls the tool itself.
+        invoke <- function(arguments, execution_id = NULL, caller = NULL) {
           private$check_allowed(name, "tools")
           if (!is.null(adapter)) {
             arguments <- adapter$arguments(arguments)
           }
           if (!is.null(adapter$bridge)) {
-            return(adapter$bridge$call(arguments, execution_id, send))
+            return(adapter$bridge$call(arguments, execution_id, send, caller))
           }
           send(arguments)
         }
@@ -319,9 +320,13 @@ McpConnection <- R6::R6Class(
         tool <- private$decorate(tool, name)
         if (!is.null(adapter$bridge)) {
           # The runtime wrapper passes arguments the model left out as missing.
-          attr(tool, "deputy_mcp_invoke") <- function(arguments, execution_id) {
+          attr(tool, "deputy_mcp_invoke") <- function(
+            arguments,
+            execution_id,
+            caller
+          ) {
             supplied <- !vapply(arguments, rlang::is_missing, logical(1))
-            invoke(arguments[supplied], execution_id)
+            invoke(arguments[supplied], execution_id, caller)
           }
         }
         tool
