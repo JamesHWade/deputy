@@ -163,13 +163,9 @@ provider's ID comes back.
 
 ## Hosts with their own turn loop
 
-Amended for #252. Some hosts don't use `chat_server()`: they call
-`lead$stream_async(stream = "content")` themselves, append the stream with
-`chat_append()`, and keep conversations with
-`chat_enable_history(id, client, on_save = , on_restore = )`. They have no
-`chat_server()` value to pass, and `chat_enable_history()` returns only a
-cancel function; its controller sits in shinychat 0.5.0's private session
-storage, which Deputy does not read.
+Amended for #252 and #303. Some hosts don't use `chat_server()`: they call
+`lead$stream_async(stream = "content")` themselves and append the stream with
+`chat_append()`. They have no `chat_server()` value to pass.
 
 `chat` is therefore optional: `subagent_chat_activity(chat = NULL, lead,
 requester, interval)` (still the first argument, so positional calls keep
@@ -177,7 +173,6 @@ working). Given a `chat`, the checks above apply unchanged. Without one, the
 lead is the subject and Deputy checks only that it is an Agent. Nothing else
 is needed, because the presenter already works on the consumer side: while
 it is enabled, cards merge into every `stream_async(stream = "content")` of
-the lead and into `get_turns()`, which is what `chat_enable_history()` records
-after each streamed reply. Streaming that generator into the chat, and letting
-the history save `lead$get_turns()`, is the host's part. The one-presenter
-rule, `stop()` and stopping when the session ends are unchanged.
+the lead and into `get_turns()`. Streaming that generator into the chat, and
+storing `lead$get_turns()` if it keeps conversations, is the host's part. The
+one-presenter rule, `stop()` and stopping when the session ends are unchanged.

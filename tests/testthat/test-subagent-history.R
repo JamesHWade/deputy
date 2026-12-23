@@ -197,7 +197,9 @@ test_that("subagent records are saved with the conversation and restored read-on
       lead$inspect_subagents("viewer")[[1L]]$outcome$runtime$delegation_id
   }
   expect_identical(counter$calls, 1L)
-  saved <- store$saved[[conversation]]$values$deputy_subagents
+  saved <- history_saved_values(
+    store$saved[[conversation]]
+  )$deputy_subagents
   expect_identical(saved$format, "deputy_conversation_subagents")
   expect_identical(saved$version, 2L)
   expect_identical(saved$conversation_id, conversation)
@@ -409,7 +411,7 @@ test_that("conversations isolate saved subagents, bounds, and event bursts", {
   expect_false(identical(ids[["one"]], ids[["two"]]))
   for (name in names(ids)) {
     record <- history_parse(
-      store$saved[[ids[[name]]]]$values$deputy_subagents$data
+      history_saved_values(store$saved[[ids[[name]]]])$deputy_subagents$data
     )
     expect_length(record$history$children, 1L)
     expect_identical(
@@ -417,6 +419,55 @@ test_that("conversations isolate saved subagents, bounds, and event bursts", {
       ids[[name]]
     )
   }
+})
+
+test_that("each version of an edited reply keeps its subagents", {
+  counter <- new.env()
+  counter$calls <- 0L
+  store <- HistoryTestStore$new(withr::local_tempdir())
+  root <- local_runtime_server(rep(
+    list(
+      runtime_reply(tool = "ask_sales", arguments = list(task = "Revenue?")),
+      runtime_reply("Lead: revenue is 60.")
+    ),
+    3L
+  ))
+  sales <- local_runtime_server(rep(
+    list(
+      runtime_reply(tool = "call_measure"),
+      runtime_reply("Total revenue is 60.")
+    ),
+    3L
+  ))
+  lead <- history_lead(root, sales, counter)
+  history_session(lead, store, function(session, chat, saver) {
+    restored <- function() {
+      vapply(
+        saver$restored(transcript = FALSE),
+        function(view) view$outcome$runtime$delegation_id,
+        ""
+      )
+    }
+    history_submit(session, chat, store, "Revenue in May?")
+    history_submit(session, chat, store, "Revenue in June?")
+    # The second question.
+    history_edit(session, chat, store, 2L, "Revenue in July?")
+    ids <- vapply(
+      lead$inspect_subagents("viewer"),
+      function(view) view$outcome$runtime$delegation_id,
+      ""
+    )
+    expect_length(ids, 3L)
+    expect_identical(saver$status()$saved, 3L)
+    expect_null(saver$status()$error)
+
+    history_navigate(session, 2L, "prev")
+    expect_true(all(ids[1:2] %in% restored()))
+    history_navigate(session, 2L, "next")
+    expect_setequal(restored(), ids)
+    expect_null(saver$status()$error)
+  })
+  expect_identical(counter$calls, 3L)
 })
 
 test_that("the subagent panel shows saved subagents read-only", {

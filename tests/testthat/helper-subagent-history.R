@@ -111,21 +111,110 @@ history_wait <- function(session, done, timeout = 60) {
     timeout = timeout,
     label = "the chat",
     interval = 0.02,
-    step = function() session$flushReact()
+    step = function() {
+      shiny::withReactiveDomain(session, session$flushReact())
+    }
   )
+}
+
+# Send `text` as the browser does, through shinychat's own input handler.
+# After 0.5.1 a chat with history takes a message only from there.
+chat_submit <- function(session, text, id = "chat") {
+  handled <- utils::getFromNamespace("applyInputHandlers", "shiny")(
+    rlang::set_names(
+      list(list(
+        text = text,
+        client_message_id = paste0("message-", new_deputy_id("test"))
+      )),
+      paste0(id, "_user_input:shinychat.userInput")
+    ),
+    session
+  )
+  handled <- Filter(Negate(is.null), handled)
+  if (!length(handled)) {
+    cli::cli_abort("shinychat did not accept the message.")
+  }
+  shiny::withReactiveDomain(session, do.call(session$setInputs, handled))
+}
+
+# Up to 0.5.1 a saved conversation counts its replies and keeps one set of
+# values (schema version 1). After it, each exchange has its own status and
+# values (version 2). These read either.
+history_saved_replies <- function(record) {
+  if (identical(as.integer(record$schema_version), 1L)) {
+    return(record$response_count)
+  }
+  sum(vapply(
+    record$nodes,
+    function(node) identical(node$status, "ok"),
+    logical(1)
+  ))
+}
+
+history_saved_values <- function(record) {
+  if (identical(as.integer(record$schema_version), 1L)) {
+    return(record$values)
+  }
+  record$nodes[[record$active_leaf]]$state[["shinychat:values"]]$data
 }
 
 history_submit <- function(session, chat, store, text) {
   before <- shiny::isolate(chat$history$conversation_id())
-  count <- if (is.null(before)) 0L else store$saved[[before]]$response_count
-  session$setInputs(chat_user_input = text)
+  count <- if (is.null(before)) {
+    0L
+  } else {
+    history_saved_replies(store$saved[[before]])
+  }
+  chat_submit(session, text)
   history_wait(session, function() {
     id <- shiny::isolate(chat$history$conversation_id())
     !is.null(id) &&
-      (store$saved[[id]]$response_count %||% 0L) > count &&
+      history_saved_replies(store$saved[[id]]) > count &&
       identical(shiny::isolate(chat$status()), "idle")
   })
   shiny::isolate(chat$history$conversation_id())
+}
+
+# Open a saved conversation. After 0.5.1 shinychat calls `on_restore` once the
+# flush is over, so what a callback changes shows after the next one.
+history_select <- function(session, id) {
+  session$setInputs(chat_history_select = list(id = id))
+  session$flushReact()
+}
+
+# Edit the message at `index`, which starts another version of the reply. Up to
+# 0.5.1 shinychat goes back to before the message and the browser sends the new
+# text; after it, one request does both.
+history_edit <- function(session, chat, store, index, text) {
+  record <- store$saved[[shiny::isolate(chat$history$conversation_id())]]
+  count <- history_saved_replies(record)
+  session$setInputs(
+    chat_message_edit = list(
+      index = index,
+      content = text,
+      requestId = new_deputy_id("test")
+    )
+  )
+  if (identical(as.integer(record$schema_version), 1L)) {
+    return(history_submit(session, chat, store, text))
+  }
+  history_wait(session, function() {
+    history_saved_replies(store$saved[[record$id]]) > count &&
+      identical(shiny::isolate(chat$status()), "idle")
+  })
+  record$id
+}
+
+# Show the previous or next version of the message at `index`.
+history_navigate <- function(session, index, direction) {
+  session$setInputs(
+    chat_message_navigate = list(
+      index = index,
+      direction = direction,
+      requestId = new_deputy_id("test")
+    )
+  )
+  session$flushReact()
 }
 
 # Run `body(session, chat, saver)` in a Shiny session whose chat runs `lead`

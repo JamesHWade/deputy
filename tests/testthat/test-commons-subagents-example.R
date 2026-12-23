@@ -375,6 +375,22 @@ test_that("a reopened conversation shows the same receipt links, cards, and reco
     )
   }
 
+  # Saved history can keep a tool error as its message alone.
+  recorded_turns <- function(root) {
+    lapply(root$get_turns(), function(turn) {
+      turn@contents <- lapply(turn@contents, function(content) {
+        if (
+          S7::S7_inherits(content, ellmer::ContentToolResult) &&
+            inherits(content@error, "condition")
+        ) {
+          content@error <- conditionMessage(content@error)
+        }
+        content
+      })
+      ellmer::contents_record(turn)
+    })
+  }
+
   # The app's own list of trusted results, updated as the app updates it.
   trusted <- example$commons_example_results()
   first <- example$commons_example_workflow(
@@ -391,9 +407,7 @@ test_that("a reopened conversation shows the same receipt links, cards, and reco
   warnings <- character()
   withCallingHandlers(
     session_with(first, trusted, function(session, chat, saved, receipts) {
-      session$setInputs(
-        chat_user_input = "Report revenue by region and on-time delivery."
-      )
+      chat_submit(session, "Report revenue by region and on-time delivery.")
       deadline <- Sys.time() + 60
       while (
         is.null(shiny::isolate(chat$history$conversation_id())) ||
@@ -408,7 +422,7 @@ test_that("a reopened conversation shows the same receipt links, cards, and reco
       }
       conversation <<- shiny::isolate(chat$history$conversation_id())
       live <<- recorded_cards(first$root)
-      live_turns <<- lapply(first$root$get_turns(), ellmer::contents_record)
+      live_turns <<- recorded_turns(first$root)
       live_receipts <<- trusted$for_conversation(conversation)
     }),
     warning = function(warning) {
@@ -453,10 +467,7 @@ test_that("a reopened conversation shows the same receipt links, cards, and reco
       session$setInputs(chat_history_select = list(id = conversation))
       session$flushReact()
       # Every turn comes back, the failed delegation's tool error included.
-      expect_identical(
-        lapply(second$root$get_turns(), ellmer::contents_record),
-        live_turns
-      )
+      expect_identical(recorded_turns(second$root), live_turns)
       expect_identical(recorded_cards(second$root), live)
       # Restored receipt links match the original deliveries identically.
       restored_links <- shiny::isolate(receipts$restored())

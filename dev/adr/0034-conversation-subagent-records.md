@@ -1,9 +1,9 @@
 # ADR-0034: Subagent records saved with the host conversation
 
 Status: accepted for implementation in #238. Builds on ADR-0017, ADR-0020,
-ADR-0022, ADR-0032 and ADR-0033. Amended 2026-10-11 (#252): hosts that run
-their own turn loop take the callbacks and supply the conversation ID (see the
-last section).
+ADR-0022, ADR-0032 and ADR-0033. Amended 2026-12-23 (#303): records are saved
+only in the history `chat_server()` keeps, which withdraws the #252 support for
+hosts that run their own turn loop (see the last sections).
 
 ## Context
 
@@ -162,59 +162,43 @@ back from storage Deputy doesn't control.
 - Each save rewrites the conversation's whole record. Hosts with many large
   displays should lower `max_bytes` or rely on the named omissions.
 
-## Hosts with their own turn loop
+## Only `chat_server()` history
 
-Amended for #252. A host that streams the lead's replies itself and keeps
-conversations with `chat_enable_history(id, client, on_save = , on_restore =
-)` has no `chat_server()` value. `chat_enable_history()` returns only a cancel
-function; its controller, which holds the callbacks and the open
-conversation's ID, sits in shinychat 0.5.0's private session storage, which
-Deputy does not read. So Deputy takes the callbacks' place in the host's
-hands and the ID from the host:
+Amended for #303. From #252, `subagent_chat_history()` also worked without
+`chat`: it returned `on_save` and `on_restore` for the host to pass to
+`chat_enable_history()`, and took the open conversation's ID from the host.
+shinychat after 0.5.1 makes `chat_enable_history()` an error and says an app
+with its own chat loop "has no history to wire up".
 
-- `subagent_chat_history(chat = NULL, lead, requester, max_bytes,
-  conversation_id = NULL)`. Given a `chat`, nothing changes. Without one,
-  Deputy registers nothing; the returned list also holds `on_save(values)`,
-  which returns `values` with the record added (shinychat's `on_save`
-  contract), and `on_restore(values)`, for the host to pass to
-  `chat_enable_history()` or call from its own callbacks. `restored()`,
-  `status()` and `conversation_id()` are there in both forms, so
-  `subagent_chat_server(conversation = )` is unchanged.
-- The open conversation's ID comes from `conversation_id`, a host function,
-  or from `lead$conversation_id` when it is omitted. It is checked as
-  `Agent$conversation_id` is (one non-empty string of at most 256 bytes, or
-  `NULL`); a save under an invalid one saves nothing, and `status()`,
-  `restored()` and `conversation_id()` signal the error. Passing both `chat`
-  and `conversation_id` is an error: with `chat`, the ID is shinychat's.
-- `chat_server()` sets `client$conversation_id` before each reply; a host loop
-  must set `lead$conversation_id` itself, or its delegations carry no (or the
-  wrong) `host_conversation_id` and are not saved with the conversation.
-  shinychat calls `on_restore` after restoring a conversation's turns, so the
-  reopened conversation's ID must be the open one by then; a host typically
-  saves its ID in `values` and sets it from there before calling Deputy's
-  `on_restore`.
+We considered keeping the callbacks for hosts that store conversations
+themselves, and asking shinychat to keep a way to attach history. Both leave
+Deputy defining how a conversation is identified, saved and reopened, which is
+shinychat's job, and no known app used the callbacks. So `chat` is required,
+and `conversation_id` and the returned callbacks are gone. A host with its own
+loop can still show subagent tool calls (ADR-0033); to save records it moves to
+`chat_server()`.
 
-The record format, codec, scope (`delegation_scope` plus
-`chat_conversation_id`), disclosure checks and the read-only restore are
-unchanged; only where the callbacks and the ID come from differs. Restore
-still runs no tool, resumes no subagent and creates no records.
+shinychat's "new chat" (and deleting the open conversation) empties the
+client's turns without calling `on_restore`, so an Agent whose conversation is
+emptied still sets `conversation_id` back to `NULL`. `chat_server()` sets it
+again before the next reply.
 
-shinychat's "new chat" (and deleting the open conversation) saves the
-conversation being left, then empties the client's turns without calling
-`on_restore`. That `$set_turns(list())` is the only signal Deputy gets, so an
-Agent whose conversation is emptied sets `conversation_id` back to `NULL`. With
-the `lead$conversation_id` fallback, `restored()` then shows nothing and
-`on_save` saves nothing until the host sets the new conversation's ID, and a
-subagent started in the meantime carries no `host_conversation_id` instead of
-the conversation just left. `chat_server()` sets the ID before every reply, so
-it is unaffected. A host passing its own `conversation_id` function must
-return `NULL` (or the new ID) after a new chat itself.
+## Exchange history after shinychat 0.5.1
 
-shinychat's `handle_edit()` also empties the client when the first message of
-a conversation is edited (the new branch starts at the root), and from the
-client that is indistinguishable from a new chat. A host that mints an ID
-whenever the lead is empty (as the documented example does, and as it would
-without Deputy clearing the ID) gives that edit a new ID; the record's saved
-subagents are then replaced by the new branch's. Telling the two apart needs
-the controller's conversation ID, which shinychat 0.5.0 keeps private; that is
-the upstream ask that would remove the host's own ID altogether.
+shinychat after 0.5.1 saves a conversation as a tree of exchanges, where
+editing or retrying a message starts a sibling. Deputy registers the same
+`chat$history` callbacks for either format, and the record format is unchanged:
+
+- `on_save` runs when an exchange starts and when it settles. Its result is
+  stored with that exchange when it differs from the parent's, so each version
+  of an edited reply restores the records it was saved with.
+- `on_restore` also runs before an edited message is sent again, with the
+  records from before the original exchange. The next save adds the lead's live
+  records, so no branch loses a subagent that ran in the session.
+- An exchange that ran a subagent stores a full copy of the records so far,
+  where 0.5.1 kept one copy per conversation. A long conversation with many
+  delegations therefore takes more space, and shinychat deletes the oldest
+  conversations once the history passes `history_options(max_store_mb = )`,
+  100 MB by default. `on_restore` sees only one exchange's values, so Deputy
+  can't store the differences instead. Hosts can raise that limit or lower
+  `max_bytes`; compressing the record would need a new record version.
