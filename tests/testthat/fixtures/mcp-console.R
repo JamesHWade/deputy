@@ -187,9 +187,13 @@ tool_value <- function(id) {
   }
   result$value
 }
-tool_wait <- function(id) {
+tool_wait <- function(id, connection) {
   while (is.null(control$results[[id]])) {
     control_pump()
+    # Without this, a cell whose connection closed would keep the server alive.
+    if (!processx::conn_is_incomplete(connection)) {
+      stop("ToolError (unavailable): the control socket closed")
+    }
     Sys.sleep(0.002)
   }
   tool_value(id)
@@ -204,12 +208,10 @@ registerS3method("$", "fixture_tools", function(x, name) {
   function(...) {
     given <- list(...)
     named <- nzchar(names(given) %||% rep("", length(given)))
-    tool_wait(tool_send(
-      name,
-      control$session,
-      unname(given[!named]),
-      given[named]
-    ))
+    tool_wait(
+      tool_send(name, control$session, unname(given[!named]), given[named]),
+      control$catalog[[paste0(control$session, "/", name)]]
+    )
   }
 })
 helpers$later_tool <- function(name, ...) {
