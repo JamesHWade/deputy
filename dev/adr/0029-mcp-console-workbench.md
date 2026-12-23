@@ -78,15 +78,14 @@ fail-closed requirements, and it is not on CRAN (ADR-0004).
 - **Output.** Text and plots arrive as ellmer text and inline image content
   through mcptools' converter; Deputy's rich-result bounds apply to them.
 
-## Composition is blocked upstream
+## Composition was blocked upstream until December 2026
 
 #187 asked whether MCP Console offers a supported channel for code in the
-sandboxed worker to request a host-governed tool call and receive data. It
-does not. The worker and relay protocols are private and unversioned,
+sandboxed worker to request a host-governed tool call and receive data. Up to
+0.4.0 it does not. The worker and relay protocols are private and unversioned,
 `send(stdin = ...)` is untyped and has no request identity, and the only
-socket allowance is a macOS network setting, not a contract. Worker-originated
-composition (ADR-0028) therefore stays on the trusted callr worker until an
-upstream contract exists; #187 records the proposed producer contract.
+socket allowance is a macOS network setting, not a contract. Upstream added
+one after 0.4.0; see "Tools for Console cells" below.
 
 ## Consequences
 
@@ -137,8 +136,51 @@ superseded pre-CRAN `mcp_repl_connection()`, `mcp_repl_control()`, and
   workspace, otherwise `$MCP_CONSOLE_HOME/sessions/` or
   `~/.agents/console/sessions/`.
 
+## Tools for Console cells (#187)
+
+posit-dev/mcp-console#265 lets the program that starts the server offer tools
+over `serve --control-socket PATH`. Python cells call `tools.name(...)`, and R
+cells call `py$tools$name(...)` through reticulate, so one contract serves both
+languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
+
+- **Exact builds only.** The feature is experimental, unversioned and in no
+  release. `mcp_console_tool_versions` lists the qualified builds, currently
+  `0.4.0+dev.g30ca544da5b2`. ADR-0004 asks for a released dependency, so this
+  is an opt-in exception: connections without `tools` still target 0.4.0, and
+  the build is replaced by the first release that qualifies.
+- **The socket is the host's.** Deputy creates a directory with mode 0700 and
+  passes the path itself; hosts can't supply `--control-socket`. Sandboxed code
+  can see the path but gets `EPERM` when it connects. A live test checks this;
+  it has run on macOS only so far.
+  Other processes of the same account can connect, as they can to any of the
+  account's sockets. Close removes the socket and its directory.
+- **Same dispatcher.** `r_session_tool_dispatcher()` serves both callers, so
+  permissions, hooks, limits, checkpoints, registered-tool identity, events and
+  parent correlation are those of ADR-0028. Admission is also shared:
+  `convert = FALSE`, no code execution or delegation tools, no durable
+  approvals. `send` itself is refused.
+- **Calls need an active `send`.** Console runs cells between polls, but a
+  nested call needs a governed parent. Calls that arrive between two `send`s
+  wait for the next one, and `send` settles only after the calls it started
+  have finished, so each is recorded inside its parent. A cell the host runs
+  directly gets `unavailable`: it does not borrow the agent's authority.
+- **Tools are offered before every cell.** Console withdraws them without
+  notice when a worker is replaced. `tool_exists` means they are still there.
+  If they can't be offered, the cell still runs and its result says why.
+- **Cancellation.** `tool_cancel`, interruption, a closed socket and a closed
+  connection settle each outstanding call once, and a late result is dropped.
+  An effect that already happened is not undone.
+- **Data.** Results are plain JSON of at most 1 MiB with 17 significant digits,
+  so doubles survive exactly. Values that aren't plain data are errors in the
+  cell. Upstream's journal records tool names and call IDs, not arguments or
+  results; the cell source and its output are recorded as before.
+
+Durable approval inside a cell and recovery of an interrupted cell stay out of
+scope (#188).
+
 ## References
 
+- posit-dev/mcp-console `docs/INTEGRATOR_CONTROL.md` at `30ca544d`
 - MCP Console v0.4.0: `README.md`, `docs/API.md`, `docs/CLI.md`,
   `docs/CONFIGURATION.md`, `docs/PACKAGE_CONFIGURATION.md`,
   `docs/RECORDING_REFERENCE.md`, `docs/SANDBOX_CONFIGURATION.md`,

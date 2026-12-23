@@ -111,7 +111,7 @@ deputy/
 │   ├── r-session-artifacts.R # Owner-scoped durable R display artifacts
 │   ├── r-session-checkpoint.R # Portable R data checkpoints and restore
 │   ├── r-session-rich-renderer.R # Interactive table and plot HTML rendering
-│   ├── tool-invocation.R  # Governed nested tool admission and invocation
+│   ├── tool-invocation.R  # Governed nested tool calls from R sessions and Console cells
 │   ├── r-session-result.R # Native ellmer content and portable display evidence
 │   ├── tool-rich-results.R # Independent native text and image context bounds
 │   ├── tool-runtime.R      # Runtime tool wrapping, ownership checks and path resolution
@@ -127,6 +127,7 @@ deputy/
 │   ├── mcp-connection.R    # Host-owned MCP connection and immutable admission lists
 │   ├── mcp-worker.R        # Qualified mcptools worker boundary and owner validation
 │   ├── mcp-console.R       # Sandboxed MCP Console workbench connection
+│   ├── mcp-console-tools.R # Agent tools for Console cells over its control socket
 │   ├── tool-registration.R # Batch validation and annotation defaults
 │   ├── tool-metadata.R     # Origin and annotation coverage inspection
 │   ├── mcp-metadata.R      # Qualified mcptools descriptor bridge
@@ -923,6 +924,16 @@ arguments (including `tool.description`) and unreviewed project config refused
 with `--no-project-config`, `send` governed as shell-class execution,
 dependency preparation (in Console's separate resolver sandbox) opt-in, and
 restart as a host control with optional `session` targeting (ADR-0029).
+`mcp_console_connection(tools = )` lets Console cells call selected registered
+tools over Console's experimental control socket (`R/mcp-console-tools.R`).
+Only the exact builds in `mcp_console_tool_versions` are accepted, because no
+release has the feature and its wire format is unversioned; add the release
+once it is qualified. `ConsoleToolBridge` answers calls through the same
+dispatcher as `RSession`, only while the agent runs `send`, and offers the
+tools again before every cell, because Console withdraws them silently when it
+replaces a worker. The live tests in `test-mcp-console-tools.R` run when
+`DEPUTY_MCP_CONSOLE_BIN` names such a build; `DEPUTY_TEST_PYTHON` picks the
+Python for the R-only one.
 Inherited child Chats retain provider configuration but clear parent tools;
 the AgentDefinition supplies the child's executable registry.
 

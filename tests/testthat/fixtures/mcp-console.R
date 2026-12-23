@@ -7,9 +7,15 @@
 #   DEPUTY_CONSOLE_FIXTURE_BOUNDARY  default, workspace, unsandboxed, proxy, or inherit_codex
 #   DEPUTY_CONSOLE_FIXTURE_BARE      "1" omits `requirements` (disabled requirements)
 #   DEPUTY_CONSOLE_FIXTURE_RESTART   seconds a restart takes
+#   DEPUTY_CONSOLE_FIXTURE_CONFLICT  "1" reports a Python variable named `tools`
+# With `--control-socket PATH` it also emulates the tool commands of
+# `docs/INTEGRATOR_CONTROL.md`: cells call `py$tools$name(...)`, and
+# `later_tool("name", ...)` leaves the cell running while its call waits.
 `%||%` <- function(x, y) if (is.null(x)) y else x
-input <- file("stdin", open = "r")
 args <- commandArgs(trailingOnly = TRUE)
+if (!"--control-socket" %in% args) {
+  input <- file("stdin", open = "r")
+}
 log <- args[[1L]]
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 record <- function(...) {
@@ -86,7 +92,149 @@ png <- paste0(
   "hwGA60e6kgAAAABJRU5ErkJggg=="
 )
 
-globals <- new.env(parent = globalenv())
+# -- Control socket ----------------------------------------------------------
+control_path <- if ("--control-socket" %in% args) {
+  args[[match("--control-socket", args) + 1L]]
+}
+control <- new.env()
+control$connections <- list()
+control$catalog <- list()
+control$calls <- 0L
+control$results <- list()
+if (!is.null(control_path)) {
+  control$listener <- processx::conn_create_unix_socket(control_path)
+}
+control_write <- function(connection, message) {
+  left <- charToRaw(paste0(
+    jsonlite::toJSON(message, auto_unbox = TRUE, null = "null", digits = NA),
+    "\n"
+  ))
+  while (length(left)) {
+    left <- processx::conn_write(connection, left)
+  }
+}
+control_command <- function(connection, request) {
+  key <- paste0(request$session, "/", request$name)
+  failure <- function(code, message) {
+    list(id = request$id, error = list(code = code, message = message))
+  }
+  known <- c("default", control$sessions)
+  reply <- if (identical(request$op, "create")) {
+    control$sessions <- c(control$sessions, request$session)
+    list(id = request$id, result = list(session = request$session))
+  } else if (!request$session %in% known) {
+    failure("unknown_session", "unknown session")
+  } else if (identical(Sys.getenv("DEPUTY_CONSOLE_FIXTURE_CONFLICT"), "1")) {
+    failure("name_conflict", "Python already defines tools")
+  } else if (!is.null(control$catalog[[key]])) {
+    failure("tool_exists", "already exists")
+  } else {
+    control$catalog[[key]] <- connection
+    list(id = request$id, result = list(added = request$name))
+  }
+  control_write(connection, reply)
+}
+control_pump <- function() {
+  if (is.null(control_path)) {
+    return(invisible())
+  }
+  if (identical(processx::poll(list(control$listener), 0L)[[1L]], "connect")) {
+    # Accepting turns the listener into the connection; listen again.
+    accepted <- control$listener
+    processx::conn_accept_unix_socket(accepted)
+    control$connections <- c(control$connections, list(accepted))
+    unlink(control_path)
+    control$listener <- processx::conn_create_unix_socket(control_path)
+  }
+  for (connection in control$connections) {
+    for (line in processx::conn_read_lines(connection)) {
+      message <- jsonlite::parse_json(line)
+      if (identical(message$event, "tool_result")) {
+        record("tool_result ", substr(line, 1L, 400L))
+        control$results[[message$call_id]] <- message
+      } else {
+        record("control ", line)
+        control_command(connection, message)
+      }
+    }
+  }
+  invisible()
+}
+tool_send <- function(name, session, args = list(), kwargs = list()) {
+  connection <- control$catalog[[paste0(session, "/", name)]]
+  if (is.null(connection)) {
+    stop("AttributeError: no tool named ", name)
+  }
+  control$calls <- control$calls + 1L
+  id <- paste0("c", control$calls)
+  control_write(
+    connection,
+    list(
+      event = "tool_call",
+      call_id = id,
+      evaluation_id = control$evaluation,
+      name = name,
+      args = args,
+      kwargs = if (length(kwargs)) kwargs else object
+    )
+  )
+  id
+}
+tool_value <- function(id) {
+  result <- control$results[[id]]
+  if (!is.null(result$error)) {
+    stop("ToolError (", result$error$code, "): ", result$error$message)
+  }
+  result$value
+}
+tool_wait <- function(id) {
+  while (is.null(control$results[[id]])) {
+    control_pump()
+    Sys.sleep(0.002)
+  }
+  tool_value(id)
+}
+control$evaluation <- 0L
+control$session <- "default"
+
+helpers <- new.env(parent = globalenv())
+globals <- new.env(parent = helpers)
+helpers$py <- list(tools = structure(list(), class = "fixture_tools"))
+registerS3method("$", "fixture_tools", function(x, name) {
+  function(...) {
+    given <- list(...)
+    named <- nzchar(names(given) %||% rep("", length(given)))
+    tool_wait(tool_send(
+      name,
+      control$session,
+      unname(given[!named]),
+      given[named]
+    ))
+  }
+})
+helpers$later_tool <- function(name, ...) {
+  control$later <- tool_send(name, control$session, kwargs = list(...))
+  invisible()
+}
+# The call reaches Deputy only after this `send` has been answered.
+helpers$deferred_tool <- function(name, ...) {
+  kwargs <- list(...)
+  control$deferred <- function() {
+    control$later <- tool_send(name, control$session, kwargs = kwargs)
+    job$tool <<- control$later
+  }
+  control$later <- "deferred"
+  invisible()
+}
+helpers$cancel_tool <- function(name, ...) {
+  id <- tool_send(name, control$session, kwargs = list(...))
+  Sys.sleep(0.3)
+  control_write(
+    control$catalog[[paste0(control$session, "/", name)]],
+    list(event = "tool_cancel", call_id = id)
+  )
+  "cancelled"
+}
 started <- FALSE
 job <- NULL
 text <- function(value, error = FALSE) {
@@ -97,6 +245,23 @@ text <- function(value, error = FALSE) {
   result
 }
 observe <- function(timeout) {
+  if (!is.null(job$tool)) {
+    until <- Sys.time() + timeout
+    while (is.null(control$results[[job$tool]]) && Sys.time() < until) {
+      control_pump()
+      Sys.sleep(0.002)
+    }
+    if (is.null(control$results[[job$tool]])) {
+      return(text("[running; poll with an empty send]"))
+    }
+    value <- tryCatch(tool_value(job$tool), error = conditionMessage)
+    job <<- NULL
+    return(text(paste(
+      "late:",
+      jsonlite::toJSON(value, auto_unbox = TRUE, null = "null"),
+      "\n[done]"
+    )))
+  }
   remaining <- as.numeric(difftime(job$end, Sys.time(), units = "secs"))
   Sys.sleep(max(0, min(remaining, timeout)))
   if (Sys.time() >= job$end) {
@@ -126,7 +291,12 @@ evaluate <- function(code) {
   }
   output <- tryCatch(
     {
+      control$later <- NULL
       value <- withVisible(eval(parse(text = code), globals))
+      if (!is.null(control$later)) {
+        job <<- list(tool = control$later)
+        return(NULL)
+      }
       if (value$visible) utils::capture.output(print(value$value)) else ""
     },
     error = function(error) paste("Error:", conditionMessage(error))
@@ -140,15 +310,16 @@ call_send <- function(arguments) {
     return(text("only one of `r`, `python`, or `sql` may be supplied", TRUE))
   }
   timeout <- (arguments$timeout_ms %||% 60000) / 1000
-  control <- arguments$control
-  if (identical(control, "interrupt")) {
+  action <- arguments$control
+  if (identical(action, "interrupt")) {
     if (!started) {
       return(text("[worker is not running]", TRUE))
     }
     job <<- NULL
     return(text("^C\n[idle]"))
   }
-  if (identical(control, "restart")) {
+  if (identical(action, "restart")) {
+    control$catalog <- list()
     Sys.sleep(restart_seconds)
     rm(list = ls(globals, all.names = TRUE), envir = globals)
     job <<- NULL
@@ -169,6 +340,8 @@ call_send <- function(arguments) {
     ))
   }
   if (!is.null(cells$r)) {
+    control$evaluation <- control$evaluation + 1L
+    control$session <- arguments$session %||% "default"
     result <- evaluate(cells$r)
     return(result %||% observe(timeout))
   }
@@ -176,15 +349,10 @@ call_send <- function(arguments) {
   text(paste(names(cells), cells[[1L]]))
 }
 
-repeat {
-  line <- readLines(input, 1L, warn = FALSE)
-  if (!length(line)) {
-    record("stdin closed")
-    break
-  }
+serve <- function(line) {
   request <- jsonlite::fromJSON(line, simplifyVector = FALSE)
   if (is.null(request$id)) {
-    next
+    return(invisible())
   }
   arguments <- request$params$arguments
   if (identical(request$method, "tools/call")) {
@@ -207,4 +375,33 @@ repeat {
     object
   )
   send(list(jsonrpc = "2.0", id = request$id, result = result))
+  if (is.function(control$deferred)) {
+    deferred <- control$deferred
+    control$deferred <- NULL
+    Sys.sleep(0.2)
+    deferred()
+  }
+}
+
+if (is.null(control_path)) {
+  repeat {
+    line <- readLines(input, 1L, warn = FALSE)
+    if (!length(line)) {
+      record("stdin closed")
+      break
+    }
+    serve(line)
+  }
+} else {
+  stdin_pipe <- processx::conn_create_fd(0L, close = FALSE)
+  while (processx::conn_is_incomplete(stdin_pipe)) {
+    control_pump()
+    # Reading a pipe with nothing in it would block.
+    if (processx::poll(list(stdin_pipe), 5L)[[1L]] %in% c("ready", "closed")) {
+      for (line in processx::conn_read_lines(stdin_pipe)) {
+        serve(line)
+      }
+    }
+  }
+  record("stdin closed")
 }

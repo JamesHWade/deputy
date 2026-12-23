@@ -65,15 +65,15 @@ r_session_tool_admit <- function(
     source <- runtime_source_tool(tool)
     if (require_exact_name && !identical(source@name, name)) {
       abort_fn(
-        "Nested R session tool {.val {name}} does not have an exact registered executable.",
+        "Tool {.val {name}} does not have an exact registered executable.",
         name = name
       )
     }
-    if (!identical(tryCatch(source@convert, error = function(e) NULL), FALSE)) {
-      abort_fn(convert_message, name = name)
-    }
     if (r_session_tool_is_disallowed(name, tool, source)) {
       abort_fn(disallowed_message, name = name)
+    }
+    if (!identical(tryCatch(source@convert, error = function(e) NULL), FALSE)) {
+      abort_fn(convert_message, name = name)
     }
     list(tool = tool, source = source)
   })

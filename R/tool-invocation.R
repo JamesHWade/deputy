@@ -1,4 +1,5 @@
-# Governed host invocation from a persistent R session.
+# Governed host invocation from code running in a persistent R session or an
+# MCP Console cell. The `r_session_` names predate the second caller.
 
 r_session_tool_argument_max_bytes <- 1024^2
 
@@ -15,11 +16,27 @@ r_session_tool_dispatch_abort <- function(
   )
 }
 
-r_session_tool_abandoned_condition <- function(reason) {
+# What encloses the nested calls: the tool that runs the code, how to name it
+# in messages, and whether a tool object belongs to `agent`'s own runtime.
+r_session_tool_parent <- function() {
+  list(
+    tool = "run_r_code",
+    label = "R execution",
+    owned = function(agent, source) {
+      owner <- attr(source, "deputy_r_session_owner", exact = TRUE)
+      !is.null(owner) && identical(owner$agent, agent)
+    }
+  )
+}
+
+r_session_tool_abandoned_condition <- function(
+  reason,
+  label = "R execution"
+) {
   rlang::catch_cnd(
     r_session_tool_dispatch_abort(
       paste0(
-        "The enclosing R execution ended before the nested tool result ",
+        "The enclosing {label} ended before the nested tool result ",
         "arrived (reason: {reason})."
       ),
       reason = reason
@@ -142,7 +159,7 @@ r_session_tool_notify <- function(private, message, record, ...) {
 r_session_tool_validate_arguments <- function(arguments) {
   if (!is.list(arguments) || is.object(arguments)) {
     r_session_tool_dispatch_abort(
-      "Nested R session tool arguments must be a plain named list."
+      "Nested tool arguments must be a plain named list."
     )
   }
   approval_validate_inputs(arguments)
@@ -150,7 +167,7 @@ r_session_tool_validate_arguments <- function(arguments) {
     arguments,
     max_bytes = r_session_tool_argument_max_bytes,
     oversize_message = c(
-      "Nested R session tool arguments exceed the 1 MiB transfer bound.",
+      "Nested tool arguments exceed the 1 MiB transfer bound.",
       "i" = "Pass a bounded JSON record and keep large values in a host-owned artifact."
     ),
     abort_fn = r_session_tool_dispatch_abort
@@ -163,7 +180,7 @@ r_session_tool_validate_result_size <- function(value) {
     value,
     max_bytes = r_session_tool_max_result_bytes,
     oversize_message = c(
-      "Nested R session tool result exceeds the 8 MiB transfer bound.",
+      "Nested tool result exceeds the 8 MiB transfer bound.",
       "i" = "Return a bounded value or use Deputy's existing result offload path."
     ),
     abort_fn = r_session_tool_dispatch_abort
@@ -171,7 +188,11 @@ r_session_tool_validate_result_size <- function(value) {
   invisible(value)
 }
 
-r_session_tool_parent_record <- function(private, parent_tool_call_id) {
+r_session_tool_parent_record <- function(
+  private,
+  parent_tool_call_id,
+  parent = r_session_tool_parent()
+) {
   records <- private$tool_call_records
   matches <- Filter(
     function(record) {
@@ -183,10 +204,10 @@ r_session_tool_parent_record <- function(private, parent_tool_call_id) {
     records
   )
   if (
-    length(matches) != 1L || !identical(matches[[1L]]$tool_name, "run_r_code")
+    length(matches) != 1L || !identical(matches[[1L]]$tool_name, parent$tool)
   ) {
     r_session_tool_dispatch_abort(
-      "Nested R session tools require the active registered run_r_code call."
+      "Nested tools require the active registered {parent$tool} call."
     )
   }
   matches[[1L]]
@@ -196,7 +217,8 @@ r_session_tool_dispatcher <- function(
   agent,
   tool_names,
   parent_tool_call_id,
-  run_id
+  run_id,
+  parent = r_session_tool_parent()
 ) {
   if (!inherits(agent, "Agent")) {
     r_session_tool_dispatch_abort("{.arg agent} must be an Agent.")
@@ -207,7 +229,7 @@ r_session_tool_dispatcher <- function(
       !is_nonempty_string(parent_tool_call_id)
   ) {
     r_session_tool_dispatch_abort(
-      "Nested R session dispatch requires non-empty run_id and parent_tool_call_id."
+      "Nested tool dispatch requires non-empty run_id and parent_tool_call_id."
     )
   }
   if (
@@ -215,7 +237,7 @@ r_session_tool_dispatcher <- function(
       !identical(private$current_run_id, run_id)
   ) {
     r_session_tool_dispatch_abort(
-      "Nested R session tools require their owning Agent's active governed run."
+      "Nested tools require their owning Agent's active governed run."
     )
   }
 
@@ -225,27 +247,18 @@ r_session_tool_dispatcher <- function(
     is.null(request) ||
       !inherits(request, "ellmer::ContentToolRequest") ||
       !identical(request@id, parent_tool_call_id) ||
-      !identical(request@name, "run_r_code")
+      !identical(request@name, parent$tool)
   ) {
     r_session_tool_dispatch_abort(
-      "Nested R session tools must be requested from an active registered run_r_code call."
+      "Nested tools must be requested from an active registered {parent$tool} call."
     )
   }
-  parent_source <- runtime_source_tool(request@tool)
-  parent_owner <- attr(
-    parent_source,
-    "deputy_r_session_owner",
-    exact = TRUE
-  )
-  if (
-    is.null(parent_owner) ||
-      !identical(parent_owner$agent, agent)
-  ) {
+  if (!isTRUE(parent$owned(agent, runtime_source_tool(request@tool)))) {
     r_session_tool_dispatch_abort(
-      "The active run_r_code call does not belong to this Agent."
+      "The active {parent$tool} call does not belong to this Agent."
     )
   }
-  r_session_tool_parent_record(private, parent_tool_call_id)
+  r_session_tool_parent_record(private, parent_tool_call_id, parent)
 
   if (
     !is.character(tool_names) ||
@@ -267,12 +280,12 @@ r_session_tool_dispatcher <- function(
       env <- list2env(list(...), parent = parent.frame())
       r_session_tool_dispatch_abort(message, .envir = env)
     },
-    missing_message = "Nested R session tool {.val {name}} is not registered as a function tool.",
+    missing_message = "Nested tool {.val {name}} is not registered as a function tool.",
     convert_message = c(
-      "Nested R session tool {.val {name}} must use {.code convert = FALSE}.",
+      "Nested tool {.val {name}} must use {.code convert = FALSE}.",
       "i" = "The worker sends bounded raw JSON arguments; the tool validates its own domain inputs."
     ),
-    disallowed_message = "Nested R session dispatch cannot invoke recursive execution or composition tools.",
+    disallowed_message = "Nested tool dispatch cannot invoke recursive execution or composition tools.",
     require_exact_name = TRUE
   )
 
@@ -287,10 +300,10 @@ r_session_tool_dispatcher <- function(
         isTRUE(private$should_stop)
     ) {
       r_session_tool_dispatch_abort(
-        "The owning governed run is no longer accepting nested R session work."
+        "The owning governed run is no longer accepting nested tool calls."
       )
     }
-    r_session_tool_parent_record(private, parent_tool_call_id)
+    r_session_tool_parent_record(private, parent_tool_call_id, parent)
     invisible(NULL)
   }
 
@@ -309,12 +322,13 @@ r_session_tool_dispatcher <- function(
     name,
     arguments,
     execution_id = NULL,
-    generation = NULL
+    generation = NULL,
+    request_id = new_deputy_id("r_tool_")
   ) {
     current()
     if (!is_nonempty_string(name) || !name %in% names(selected)) {
       r_session_tool_dispatch_abort(
-        "Nested R session requested an unknown or unselected tool {.val {name}}."
+        "Nested code requested an unknown or unselected tool {.val {name}}."
       )
     }
     if (
@@ -338,12 +352,11 @@ r_session_tool_dispatcher <- function(
     selected_current(name)
     if (!is.null(private$.approval_dir)) {
       r_session_tool_dispatch_abort(c(
-        "Nested R session tools cannot suspend for durable approval.",
-        "i" = "The active R expression has no resumable stack; deny the nested request before its effect."
+        "Nested tools cannot suspend for durable approval.",
+        "i" = "The running code has no resumable stack; deny the nested request before its effect."
       ))
     }
 
-    request_id <- new_deputy_id("r_tool_")
     request <- ellmer::ContentToolRequest(
       id = request_id,
       name = name,
@@ -391,7 +404,7 @@ r_session_tool_dispatcher <- function(
       }
       if (is.null(state$active[[request_id]])) {
         r_session_tool_dispatch_abort(
-          "A nested R session request was settled before it completed."
+          "A nested tool request was settled before it completed."
         )
       }
       current()
@@ -405,7 +418,7 @@ r_session_tool_dispatcher <- function(
           stop(abandoned)
         }
         r_session_tool_dispatch_abort(
-          "A nested R session result arrived after its request was settled."
+          "A nested tool result arrived after its request was settled."
         )
       }
       if (
@@ -414,7 +427,7 @@ r_session_tool_dispatcher <- function(
       ) {
         state$active[[request_id]] <- NULL
         r_session_tool_dispatch_abort(
-          "A nested R session result arrived after its owning run stopped."
+          "A nested tool result arrived after its owning run stopped."
         )
       }
       on.exit(
@@ -423,7 +436,7 @@ r_session_tool_dispatcher <- function(
         },
         add = TRUE
       )
-      r_session_tool_parent_record(private, parent_tool_call_id)
+      r_session_tool_parent_record(private, parent_tool_call_id, parent)
 
       if (is.null(error)) {
         result_value <- tryCatch(
@@ -473,14 +486,15 @@ r_session_tool_dispatcher <- function(
   # leaves the active slot. Each pending call is recorded as a tool error
   # under its original request identity while the parent run_r_code record
   # is still open, so counters stay balanced and a tool_end event is emitted.
-  # A result arriving later is dropped by settle().
-  abandon <- function(reason = "ended") {
+  # A result arriving later is dropped by settle(). `ids` limits this to the
+  # requests whose callers gave up while the enclosing code kept running.
+  abandon <- function(reason = "ended", ids = names(state$active)) {
     reason <- if (is_nonempty_string(reason)) reason else "ended"
-    ids <- names(state$active)
+    ids <- intersect(ids, names(state$active))
     for (request_id in ids) {
       active <- state$active[[request_id]]
       state$active[[request_id]] <- NULL
-      condition <- r_session_tool_abandoned_condition(reason)
+      condition <- r_session_tool_abandoned_condition(reason, parent$label)
       state$abandoned[[request_id]] <- condition
       if (
         !isTRUE(private$run_active) ||
