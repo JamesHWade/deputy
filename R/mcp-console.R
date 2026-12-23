@@ -11,9 +11,10 @@
 #' @param agent The agent that owns the connection. Its working directory
 #'   becomes the Console workspace, where the server starts, the sandbox's
 #'   workspace is rooted, and MCP Console checks for project configuration.
-#' @param command Path to an `mcp-console` executable, version 0.4.0. Defaults
-#'   to the `DEPUTY_MCP_CONSOLE_BIN` environment variable. Deputy doesn't
-#'   install the executable or search for it.
+#' @param command Path to an `mcp-console` executable, version 0.4.0 (`tools`
+#'   needs a development build; see Details). Defaults to the
+#'   `DEPUTY_MCP_CONSOLE_BIN` environment variable. Deputy doesn't install the
+#'   executable or search for it.
 #' @param args Extra arguments for `mcp-console serve`. Only
 #'   `--writable-root PATH` and sandbox-preserving `-c` overrides
 #'   (`sandbox.profile=workspace`, `sandbox.profile=read_only`,
@@ -36,6 +37,9 @@
 #'   `python`, and `sql` are not exposed, and refuses any `requirements` call.
 #'   Pass `"allow"` to use the full R, Python and SQL workbench with managed
 #'   dependency preparation. See Details.
+#' @param tools Names of tools registered on `agent` that code in Console can
+#'   call. They run in your R session, outside the sandbox. Needs a build of MCP
+#'   Console that supports it. See "Calling the agent's tools" below.
 #' @param project_config Set to `TRUE` to start even though the workspace
 #'   contains `.agents/console/config.yaml`. That file can widen the sandbox,
 #'   so by default the connection refuses to start when it exists and passes
@@ -49,12 +53,13 @@
 #' @details
 #' ## Supported versions
 #'
-#' Requires MCP Console 0.4.0 and mcptools 1.0.2 or 1.0.3. The connection
-#' checks the version with `command --version` before starting the server.
-#' After starting, it checks the arguments of `send` and the sandbox
-#' description MCP Console adds to it, and closes the connection unless the
-#' server uses its native sandbox with restricted networking (`read_only` or
-#' `workspace` profile with private temporary storage).
+#' Requires MCP Console 0.4.0 (or, for `tools`, the development build named
+#' below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+#' `command --version` before starting the server. After starting, it checks
+#' the arguments of `send` and the sandbox description MCP Console adds to it,
+#' and closes the connection unless the server uses its native sandbox with
+#' restricted networking (`read_only` or `workspace` profile with private
+#' temporary storage).
 #'
 #' ## Permissions
 #'
@@ -89,6 +94,38 @@
 #' `deputy_mcp_desynchronized` error and the session is lost. That is why only
 #' you can restart a session, with [mcp_console_control()]; the model's `send`
 #' refuses it.
+#'
+#' ## Calling the agent's tools
+#'
+#' With `tools`, code in the sandbox can fetch data through tools you choose,
+#' without getting their credentials or network access. R code calls
+#' `py$tools$fetch_orders(region = "north")` and Python code calls
+#' `tools.fetch_orders(region="north")`. Each call goes through the agent's
+#' permissions, hooks and limits like any other tool call, and a refused or
+#' failed call is an error the code can catch. A tool that is listed here can do
+#' in your R session whatever it was written to do, so list only the ones
+#' sandboxed code needs.
+#'
+#' Register the tools on the agent before creating the connection. They must use
+#' `convert = FALSE` and check their own arguments, and they can't pause for a
+#' durable approval. Tools that run code or delegate to subagents are refused.
+#'
+#' Arguments must be passed by name. Results are sent as JSON, up to 1 MiB: a
+#' data frame arrives as named columns, dates and factors as text, and missing
+#' or infinite numbers as `NULL` (`None` in Python).
+#'
+#' Calls run only while the agent is running `send`. If a cell is still working
+#' when `send` returns, its next tool call waits for the model to poll.
+#'
+#' R reaches the tools through reticulate, so it needs Python. With
+#' `dependencies = "deny"`, name an existing one, for example
+#' `env = c(RETICULATE_PYTHON = "/path/to/python")`, and have reticulate
+#' installed in the R library.
+#'
+#' This feature isn't in a released MCP Console yet. Deputy accepts one
+#' development build for it, commit `30ca544d`:
+#' `uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d`. It
+#' works on macOS and Linux only.
 #'
 #' ## Closing and recordings
 #'
@@ -125,6 +162,7 @@ mcp_console_connection <- function(
   args = character(),
   env = NULL,
   dependencies = c("deny", "allow"),
+  tools = character(),
   project_config = FALSE,
   timeout = 60,
   startup_timeout = 60
@@ -153,10 +191,18 @@ mcp_console_connection <- function(
     )
   }
   version <- mcp_console_version(command, env)
+  bridge <- NULL
+  if (length(tools)) {
+    mcp_console_check_tool_version(version)
+    bridge <- ConsoleToolBridge$new(agent, tools)
+  }
+  ok <- FALSE
+  on.exit(if (!ok && !is.null(bridge)) bridge$close(), add = TRUE)
 
   launch_args <- c(
     "serve",
     if (!project_config) "--no-project-config",
+    if (!is.null(bridge)) c("--control-socket", bridge$path),
     args,
     if (identical(dependencies, "deny")) mcp_console_deny_dependencies_args
   )
@@ -177,8 +223,10 @@ mcp_console_connection <- function(
     timeout = timeout,
     startup_timeout = startup_timeout
   )
-  ok <- FALSE
   on.exit(if (!ok) connection$close(), add = TRUE)
+  if (!is.null(bridge)) {
+    bridge$attach(connection$status()$connection_id)
+  }
   tool <- connection$tools()$send
   fields <- names(tool@arguments@properties)
   if (
@@ -221,12 +269,19 @@ mcp_console_connection <- function(
         "unavailable"
       },
       workspace = workspace,
-      recordings = mcp_console_recordings_dir(workspace, env)
+      recordings = mcp_console_recordings_dir(workspace, env),
+      tools = as.character(tools)
     ),
     arguments = function(arguments) {
       mcp_console_bound_arguments(arguments, dependencies, state$host_control)
     },
-    description = mcp_console_tool_description,
+    description = function(description) {
+      paste0(
+        mcp_console_tool_description(description),
+        if (!is.null(bridge)) bridge$description()
+      )
+    },
+    bridge = bridge,
     close_grace = mcp_console_close_grace,
     state = state
   )
@@ -301,7 +356,10 @@ mcp_console_control <- function(
   })
 }
 
-mcp_console_qualified_versions <- "0.4.0"
+# Upstream's tool protocol is unversioned and unreleased, so `tools` accepts
+# only builds it was tested with.
+mcp_console_tool_versions <- "0.4.0+dev.g30ca544da5b2"
+mcp_console_qualified_versions <- c("0.4.0", mcp_console_tool_versions)
 
 # Trailing `-c` overrides enforced when `dependencies = "deny"` so neither
 # automatic R resolution nor managed Python/SQL preparation can run, even if a
@@ -404,7 +462,7 @@ mcp_console_version <- function(command, env) {
   if (is.na(version) || !version %in% mcp_console_qualified_versions) {
     abort_deputy(
       c(
-        "MCP Console {.val {mcp_console_qualified_versions}} is required.",
+        "MCP Console {.or {.val {mcp_console_qualified_versions}}} is required.",
         "x" = if (is.na(version)) {
           "{.path {command}} did not report an MCP Console version."
         } else {
@@ -415,6 +473,22 @@ mcp_console_version <- function(command, env) {
     )
   }
   version
+}
+
+mcp_console_check_tool_version <- function(version) {
+  if (identical(.Platform$OS.type, "windows")) {
+    mcp_console_tool_abort(
+      "{.arg tools} isn't available on Windows: MCP Console has no control socket there."
+    )
+  }
+  if (!version %in% mcp_console_tool_versions) {
+    mcp_console_tool_abort(c(
+      "This MCP Console can't call the agent's tools.",
+      "x" = "It reports version {.val {version}}; {.arg tools} needs {.or {.val {mcp_console_tool_versions}}}.",
+      "i" = "Leave out {.arg tools} to connect without them."
+    ))
+  }
+  invisible(version)
 }
 
 validate_mcp_console_env <- function(env) {

@@ -139,6 +139,7 @@ Collate:
     'ids.R'
     'limit-wrap-up.R'
     'mcp-connection.R'
+    'mcp-console-tools.R'
     'mcp-console.R'
     'mcp-metadata.R'
     'mcp-worker.R'

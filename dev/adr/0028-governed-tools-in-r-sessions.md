@@ -14,9 +14,8 @@ convenience, not an authority boundary: the host
 validates every request against its captured selection and execution identity.
 
 This first adapter uses the existing trusted callr worker. It does not confine
-arbitrary R code or host tool effects. ADR-0005 still assigns OS enforcement to
-mcp-repl; #187 tracks the supported producer contract needed to apply this
-composition model inside that sandbox. Local tools eligible for confinement
+arbitrary R code or host tool effects. MCP Console provides OS enforcement, and
+ADR-0029 applies this composition model inside its sandbox (#187). Local tools eligible for confinement
 and credentialed remote adapters need distinct execution placement.
 The trusted process retains its ordinary account and environment access;
 keeping credentials out of bridge messages does not make that process secret

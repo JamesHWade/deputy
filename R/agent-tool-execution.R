@@ -236,8 +236,11 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         }
       })
       invoke <- attr(source, "deputy_r_session_invoke", exact = TRUE)
+      mcp_invoke <- attr(source, "deputy_mcp_invoke", exact = TRUE)
       value <- if (is.function(invoke)) {
         invoke(arguments$code, execution_id)
+      } else if (is.function(mcp_invoke)) {
+        mcp_invoke(arguments, execution_id, self)
       } else {
         do.call(tool, arguments)
       }

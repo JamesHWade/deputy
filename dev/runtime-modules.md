@@ -78,6 +78,7 @@ remain stable as these internal modules evolve.
 | Host-owned MCP connection and immutable admission lists | `R/mcp-connection.R` |
 | Qualified mcptools worker boundary and owner validation | `R/mcp-worker.R` |
 | Sandboxed MCP Console connection, launch policy and controls | `R/mcp-console.R` |
+| Agent tools offered to MCP Console cells over its control socket | `R/mcp-console-tools.R` |
 
 R6 method-list factories are internal source organization: R6 still binds their
 methods to the same `self` and `private` environments. Explicit roxygen

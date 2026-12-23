@@ -150,6 +150,15 @@ mode requires `bash`, calls with `requirements` require `install_packages`,
 and readonly and plan modes deny `send`. The connection's `dependencies`
 setting is enforced before dispatch whatever the permission mode.
 
+With `tools`, the adapter also starts the server with `--control-socket` and
+answers tool calls from its cells (`R/mcp-console-tools.R`, ADR-0029). This
+socket is separate from the MCP connection: mcptools neither sees it nor limits
+it to the 4 second window, and a tool that takes longer is collected by a later
+`send`. Its protocol is unversioned, so only the builds in
+`mcp_console_tool_versions` are accepted. Requalify a build by running
+`test-mcp-console.R` and `test-mcp-console-tools.R` with
+`DEPUTY_MCP_CONSOLE_BIN` set to it, on macOS and Linux.
+
 `tests/testthat/test-mcp-console.R` runs against a stdio fixture that serves
 the released 0.4.0 `tools/list` result (`fixtures/mcp-console-tools.json`) and
 emulates polling, interrupt, restart and plot output. The live journey runs

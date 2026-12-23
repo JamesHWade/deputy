@@ -279,12 +279,21 @@ McpConnection <- R6::R6Class(
         if (!identical(adapter$tool, name)) {
           adapter <- NULL
         }
-        invoke <- function(arguments) {
+        send <- function(arguments) {
+          private$request("tool", list(name = name, arguments = arguments))
+        }
+        # `execution_id` is the governed call and `caller` the Agent running it,
+        # which can be a clone of the one that made this connection. Both are
+        # NULL when the host calls the tool itself.
+        invoke <- function(arguments, execution_id = NULL, caller = NULL) {
           private$check_allowed(name, "tools")
           if (!is.null(adapter)) {
             arguments <- adapter$arguments(arguments)
           }
-          private$request("tool", list(name = name, arguments = arguments))
+          if (!is.null(adapter$bridge)) {
+            return(adapter$bridge$call(arguments, execution_id, send, caller))
+          }
+          send(arguments)
         }
         fun <- rlang::new_function(
           descriptor$formals,
@@ -308,7 +317,19 @@ McpConnection <- R6::R6Class(
           convert = descriptor$convert,
           annotations = mcp_ellmer_annotations(descriptor$annotations, name)
         )
-        private$decorate(tool, name)
+        tool <- private$decorate(tool, name)
+        if (!is.null(adapter$bridge)) {
+          # The runtime wrapper passes arguments the model left out as missing.
+          attr(tool, "deputy_mcp_invoke") <- function(
+            arguments,
+            execution_id,
+            caller
+          ) {
+            supplied <- !vapply(arguments, rlang::is_missing, logical(1))
+            invoke(arguments[supplied], execution_id, caller)
+          }
+        }
+        tool
       })
       names(result) <- private$allowed$tools
       result
@@ -429,6 +450,10 @@ McpConnection <- R6::R6Class(
       if (!is.null(private$worker)) {
         try(private$worker$kill_tree(), silent = TRUE)
       }
+      bridge <- attr(self, "deputy_mcp_adapter", exact = TRUE)$bridge
+      if (!is.null(bridge)) {
+        try(bridge$close(reason), silent = TRUE)
+      }
       reject <- private$pending_reject
       private$pending_reject <- NULL
       if (!is.null(reject)) {
@@ -477,7 +502,11 @@ McpConnection <- R6::R6Class(
       }
       attr(tool, "deputy_mcp_connection_id") <- private$id
       attr(tool, "deputy_mcp_cancel_active") <- function() {
-        if (identical(self$status()$state, "busy")) {
+        bridge <- attr(self, "deputy_mcp_adapter", exact = TRUE)$bridge
+        if (
+          identical(self$status()$state, "busy") ||
+            (!is.null(bridge) && bridge$is_active())
+        ) {
           self$cancel()
         }
         invisible(NULL)
@@ -513,11 +542,15 @@ McpConnection <- R6::R6Class(
           if (!identical(private$state, "busy")) {
             return(invisible(NULL))
           }
-          if (!private$worker$is_alive()) {
+          # Take a reply that has arrived even if other work, such as a tool
+          # called from the server's code, kept R busy past the deadline.
+          ready <- private$worker$is_alive() &&
+            identical(private$worker$poll_process(0), "ready")
+          if (!ready && !private$worker$is_alive()) {
             private$terminate("crashed")
-          } else if (Sys.time() >= deadline) {
+          } else if (!ready && Sys.time() >= deadline) {
             private$terminate("timeout")
-          } else if (identical(private$worker$poll_process(0), "ready")) {
+          } else if (ready) {
             tryCatch(
               {
                 response <- mcp_worker_read_result(private$worker)

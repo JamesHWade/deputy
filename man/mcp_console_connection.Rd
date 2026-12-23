@@ -10,6 +10,7 @@ mcp_console_connection(
   args = character(),
   env = NULL,
   dependencies = c("deny", "allow"),
+  tools = character(),
   project_config = FALSE,
   timeout = 60,
   startup_timeout = 60
@@ -20,9 +21,10 @@ mcp_console_connection(
 becomes the Console workspace, where the server starts, the sandbox's
 workspace is rooted, and MCP Console checks for project configuration.}
 
-\item{command}{Path to an \code{mcp-console} executable, version 0.4.0. Defaults
-to the \code{DEPUTY_MCP_CONSOLE_BIN} environment variable. Deputy doesn't
-install the executable or search for it.}
+\item{command}{Path to an \code{mcp-console} executable, version 0.4.0 (\code{tools}
+needs a development build; see Details). Defaults to the
+\code{DEPUTY_MCP_CONSOLE_BIN} environment variable. Deputy doesn't install the
+executable or search for it.}
 
 \item{args}{Extra arguments for \verb{mcp-console serve}. Only
 \verb{--writable-root PATH} and sandbox-preserving \code{-c} overrides
@@ -49,6 +51,10 @@ prepare packages that code needs using its separate resolver sandbox
 Pass \code{"allow"} to use the full R, Python and SQL workbench with managed
 dependency preparation. See Details.}
 
+\item{tools}{Names of tools registered on \code{agent} that code in Console can
+call. They run in your R session, outside the sandbox. Needs a build of MCP
+Console that supports it. See "Calling the agent's tools" below.}
+
 \item{project_config}{Set to \code{TRUE} to start even though the workspace
 contains \code{.agents/console/config.yaml}. That file can widen the sandbox,
 so by default the connection refuses to start when it exists and passes
@@ -74,12 +80,13 @@ goes through its permissions, hooks and limits.
 \details{
 \subsection{Supported versions}{
 
-Requires MCP Console 0.4.0 and mcptools 1.0.2 or 1.0.3. The connection
-checks the version with \code{command --version} before starting the server.
-After starting, it checks the arguments of \code{send} and the sandbox
-description MCP Console adds to it, and closes the connection unless the
-server uses its native sandbox with restricted networking (\code{read_only} or
-\code{workspace} profile with private temporary storage).
+Requires MCP Console 0.4.0 (or, for \code{tools}, the development build named
+below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+\code{command --version} before starting the server. After starting, it checks
+the arguments of \code{send} and the sandbox description MCP Console adds to it,
+and closes the connection unless the server uses its native sandbox with
+restricted networking (\code{read_only} or \code{workspace} profile with private
+temporary storage).
 }
 
 \subsection{Permissions}{
@@ -116,6 +123,39 @@ longer than the reply window, the connection closes with a
 \code{deputy_mcp_desynchronized} error and the session is lost. That is why only
 you can restart a session, with \code{\link[=mcp_console_control]{mcp_console_control()}}; the model's \code{send}
 refuses it.
+}
+
+\subsection{Calling the agent's tools}{
+
+With \code{tools}, code in the sandbox can fetch data through tools you choose,
+without getting their credentials or network access. R code calls
+\code{py$tools$fetch_orders(region = "north")} and Python code calls
+\code{tools.fetch_orders(region="north")}. Each call goes through the agent's
+permissions, hooks and limits like any other tool call, and a refused or
+failed call is an error the code can catch. A tool that is listed here can do
+in your R session whatever it was written to do, so list only the ones
+sandboxed code needs.
+
+Register the tools on the agent before creating the connection. They must use
+\code{convert = FALSE} and check their own arguments, and they can't pause for a
+durable approval. Tools that run code or delegate to subagents are refused.
+
+Arguments must be passed by name. Results are sent as JSON, up to 1 MiB: a
+data frame arrives as named columns, dates and factors as text, and missing
+or infinite numbers as \code{NULL} (\code{None} in Python).
+
+Calls run only while the agent is running \code{send}. If a cell is still working
+when \code{send} returns, its next tool call waits for the model to poll.
+
+R reaches the tools through reticulate, so it needs Python. With
+\code{dependencies = "deny"}, name an existing one, for example
+\code{env = c(RETICULATE_PYTHON = "/path/to/python")}, and have reticulate
+installed in the R library.
+
+This feature isn't in a released MCP Console yet. Deputy accepts one
+development build for it, commit \verb{30ca544d}:
+\verb{uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d}. It
+works on macOS and Linux only.
 }
 
 \subsection{Closing and recordings}{

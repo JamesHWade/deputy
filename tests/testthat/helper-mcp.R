@@ -113,3 +113,12 @@ mcp_console_fixture <- function(.local_envir = parent.frame()) {
 mcp_console_log <- function(fixture, prefix = "") {
   grep(paste0("^", prefix), readLines(fixture$log), value = TRUE)
 }
+
+# The fixture as a Console build whose cells can call the agent's tools.
+mcp_console_tool_env <- function(...) {
+  c(
+    DEPUTY_CONSOLE_FIXTURE_BARE = "1",
+    DEPUTY_CONSOLE_FIXTURE_VERSION = mcp_console_tool_versions[[1L]],
+    ...
+  )
+}

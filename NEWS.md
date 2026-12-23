@@ -1,5 +1,12 @@
 # deputy (development version)
 
+* Sandboxed R and Python code in MCP Console can call tools you choose:
+  `mcp_console_connection(agent, tools = "fetch_orders")`. The tool runs in
+  your R session, with the agent's permissions, hooks and limits, and its result
+  becomes a variable in the sandbox. This needs a development build of MCP
+  Console, because no release has the feature yet. See
+  `vignette("code-execution")` (#187).
+
 * A stream that shows its subagents' tool calls reads the subagents' turns
   about five times faster: a turn is rewritten only when it holds an error that
   needs it. The turns are read at each step of the stream, so with several
