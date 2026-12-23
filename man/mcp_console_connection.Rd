@@ -82,10 +82,11 @@ goes through its permissions, hooks and limits.
 
 Requires MCP Console 0.4.0 (or, for \code{tools}, the development build named
 below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
-\code{command --version} before starting the server. After starting, it checks the arguments of \code{send} and the sandbox
-description MCP Console adds to it, and closes the connection unless the
-server uses its native sandbox with restricted networking (\code{read_only} or
-\code{workspace} profile with private temporary storage).
+\code{command --version} before starting the server. After starting, it checks
+the arguments of \code{send} and the sandbox description MCP Console adds to it,
+and closes the connection unless the server uses its native sandbox with
+restricted networking (\code{read_only} or \code{workspace} profile with private
+temporary storage).
 }
 
 \subsection{Permissions}{

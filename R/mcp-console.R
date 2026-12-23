@@ -55,10 +55,11 @@
 #'
 #' Requires MCP Console 0.4.0 (or, for `tools`, the development build named
 #' below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
-#' `command --version` before starting the server. After starting, it checks the arguments of `send` and the sandbox
-#' description MCP Console adds to it, and closes the connection unless the
-#' server uses its native sandbox with restricted networking (`read_only` or
-#' `workspace` profile with private temporary storage).
+#' `command --version` before starting the server. After starting, it checks
+#' the arguments of `send` and the sandbox description MCP Console adds to it,
+#' and closes the connection unless the server uses its native sandbox with
+#' restricted networking (`read_only` or `workspace` profile with private
+#' temporary storage).
 #'
 #' ## Permissions
 #'
