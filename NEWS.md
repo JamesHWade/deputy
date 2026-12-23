@@ -1,5 +1,10 @@
 # deputy (development version)
 
+* A stream that shows its subagents' tool calls reads the subagents' turns
+  about five times faster: a turn is rewritten only when it holds an error that
+  needs it. The turns are read at each step of the stream, so with several
+  long-running subagents this held the R process for seconds in all.
+
 * A run stopped while its subagents work, with their tool calls shown in the
   lead's stream, ends that stream without an error. The stream's last step
   then gives coro's end marker instead of a promise, and the reply failed with
