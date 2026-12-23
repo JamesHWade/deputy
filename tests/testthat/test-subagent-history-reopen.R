@@ -895,6 +895,40 @@ test_that("subagent_chat_history() without a chat saves through the app's histor
   expect_identical(counter$calls, 1L)
 })
 
+test_that("an app can store subagent records without shinychat's history", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("shinychat", "0.5.0")
+  skip_if_not_installed("bslib")
+  skip_if_not_installed("commonmark")
+  skip_if_not_installed("xml2")
+  counter <- new.env()
+  counter$calls <- 0L
+  user <- function() "viewer"
+  lead <- history_lead(history_root_server(), history_sales_server(), counter)
+  saver <- subagent_chat_history(lead = lead, requester = user)
+  lead$conversation_id <- "mine-1"
+  lead$run_sync("Revenue?")
+  # What the app writes to its own storage: a list of plain values.
+  values <- unserialize(serialize(saver$on_save(list(other = 1)), NULL))
+  expect_identical(values$other, 1)
+  expect_identical(values$deputy_subagents$conversation_id, "mine-1")
+  expect_identical(counter$calls, 1L)
+
+  reopened <- history_lead(NULL, NULL, counter)
+  restorer <- subagent_chat_history(lead = reopened, requester = user)
+  expect_null(restorer$restored())
+  reopened$conversation_id <- "mine-1"
+  restorer$on_restore(values)
+  expect_null(restorer$status()$error)
+  views <- restorer$restored()
+  expect_length(views, 1L)
+  expect_identical(views[[1L]]$outcome$runtime$agent_name, "sales")
+  expect_identical(views[[1L]]$retention$execution, "read_only")
+  # Reading the record back runs nothing.
+  expect_length(reopened$inspect_subagents("viewer"), 0L)
+  expect_identical(counter$calls, 1L)
+})
+
 test_that("without a chat, each conversation saves only its own subagents", {
   counter <- new.env()
   counter$calls <- 0L

@@ -619,9 +619,21 @@ subagent_display_splice <- function(nodes) {
   out
 }
 
+# A title of plain text up to this length needs no box to keep it in place.
+subagent_display_plain_title_limit <- 200L
+
 # Each rebuilt field sits in a box that contains its painting and stacking, so
 # positioned, transformed or offset content stays inside its own card.
 subagent_display_contain <- function(html, field) {
+  # shinychat renders a title as HTML in a card's header but as plain text for
+  # each call in a group, where a box around it would show as markup.
+  if (
+    identical(field, "title") &&
+      !grepl("<", html, fixed = TRUE) &&
+      nchar(html, type = "chars") <= subagent_display_plain_title_limit
+  ) {
+    return(html)
+  }
   # A bounded height too, so a card can't stretch the conversation around it:
   # the body scrolls, and header fields are clipped to a few lines.
   if (identical(field, "html")) {

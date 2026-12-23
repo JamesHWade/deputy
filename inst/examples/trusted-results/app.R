@@ -26,7 +26,8 @@ ui <- page_fluid(
     col_widths = c(4, 4, 4),
     card(
       card_header("1. Chat (model text, untrusted)"),
-      shinychat::chat_ui("chat", height = "360px")
+      # This app runs the conversation itself, without `chat_server()`.
+      shinychat::chat_ui("chat", height = "360px", history = FALSE)
     ),
     card(
       card_header("2. Review the tool inputs"),

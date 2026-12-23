@@ -331,6 +331,9 @@ subagent_chat_ui <- function(id, height = "420px") {
       shinychat::chat_ui(
         ns("transcript"),
         class = "deputy-readonly-chat",
+        # No `chat_server()` drives this view. shinychat after 0.5.1 would wait
+        # for its history; earlier versions keep this as an unused attribute.
+        history = FALSE,
         show_history = FALSE,
         enable_cancel = FALSE,
         allow_attachments = FALSE,

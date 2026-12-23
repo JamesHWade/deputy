@@ -281,6 +281,31 @@ test_that("HTML display fields are rebuilt and text fields kept", {
   expect_false(safe$show_request)
 })
 
+test_that("a title without markup is plain text rather than boxed HTML", {
+  # shinychat also shows a title as text, for each call in a group, where a
+  # box around it would appear as markup.
+  title <- function(value) subagent_safe_display(list(title = value))$title
+  expect_identical(
+    title("Ran a trusted calculation"),
+    "Ran a trusted calculation"
+  )
+  # Still escaped, because a card's header shows the title as HTML.
+  expect_identical(
+    title("Sales &amp; costs &lt; 5"),
+    "Sales &amp; costs &lt; 5"
+  )
+  expect_identical(title("<script>x()</script>Ran"), "Ran")
+  # A title long enough to stretch the conversation keeps its box.
+  limit <- strrep("a", subagent_display_plain_title_limit)
+  expect_identical(title(limit), limit)
+  expect_match(title(paste0(limit, "a")), "^<span class=\"deputy-display\"")
+  # Only titles are shown as text.
+  expect_match(
+    subagent_safe_display(list(footer = "note"))$footer,
+    "^<span class=\"deputy-display\""
+  )
+})
+
 test_that("each display field stays inside its own box", {
   display <- list(
     html = paste0(
