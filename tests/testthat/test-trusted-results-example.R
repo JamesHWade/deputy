@@ -55,6 +55,8 @@ test_that("the three-area app fills the result panel only from the trusted tool"
   directory <- system.file("examples", "trusted-results", package = "deputy")
   withr::local_dir(directory)
   app <- source("app.R", local = TRUE)$value
+  # This app has no `chat_server()`, so its message box must not wait for one.
+  expect_no_match(as.character(ui), "data-shinychat-history", fixed = TRUE)
   shiny::testServer(app, {
     expect_match(output$result$html, "No trusted result yet")
 

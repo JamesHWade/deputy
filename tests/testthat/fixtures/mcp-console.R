@@ -1,6 +1,7 @@
 # Stdio MCP server that emulates MCP Console 0.4.0's `send` tool.
 # `mcp-console-tools.json` is the tools/list result of the released 0.4.0
-# server (MIT licensed), so the schema and description are the real contract.
+# server, so the schema and description are the real contract. Its MIT license
+# is in `mcp-console-LICENSE.txt`.
 # Arguments: a log path, followed by the launch arguments Deputy passes.
 # Environment:
 #   DEPUTY_CONSOLE_FIXTURE_BOUNDARY  default, workspace, unsandboxed, proxy, or inherit_codex

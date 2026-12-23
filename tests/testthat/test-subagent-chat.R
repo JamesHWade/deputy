@@ -26,6 +26,8 @@ test_that("optional child UI composes a labeled read-only native chat", {
   expect_match(ui, "deputy-readonly-chat")
   expect_match(ui, "shiny-chat-container")
   expect_match(ui, 'aria-live="polite"', fixed = TRUE)
+  # shinychat after 0.5.1 marks a chat that waits for `chat_server()`'s history.
+  expect_no_match(ui, "data-shinychat-history", fixed = TRUE)
 })
 
 test_that("selection close and saved replay never execute a child", {

@@ -5,6 +5,20 @@
   then gives coro's end marker instead of a promise, and the reply failed with
   "Don't know how to convert object of class name into a promise".
 
+* Subagent tool cards send a title that has no markup as plain text instead
+  of wrapping it in a `<span>`. shinychat after 0.5.1 also shows a card's
+  title as text, for each call in a group, where the wrapper would have
+  appeared as raw HTML.
+
+* The subagent panel and the example apps that run their own chat loop pass
+  `history = FALSE` to `shinychat::chat_ui()`. shinychat after 0.5.1 otherwise
+  keeps the message box locked in an app without `chat_server()`. If you wrote
+  such an app from the "Trusted mini-agents" article, add `history = FALSE`
+  too.
+
+* `?subagent_chat_history` explains how to keep subagent records with your
+  own storage, without `shinychat::chat_enable_history()`.
+
 * `deputy_read_tool_result` now reads the results a subagent's report cites.
   A subagent keeps its offloaded results under its own session, so its
   caller's reader could not find them, and the caller had to ask the subagent
