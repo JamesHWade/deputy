@@ -246,7 +246,7 @@ tool writes to the results area.
 
 ui <- bslib::page_fluid(
   bslib::layout_columns(
-    bslib::card(shinychat::chat_ui("chat")),
+    bslib::card(shinychat::chat_ui("chat", history = FALSE)),
     bslib::card(approval_review_ui("review")),
     bslib::card(shiny::uiOutput("result"))
   )

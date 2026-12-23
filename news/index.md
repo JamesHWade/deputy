@@ -2,6 +2,24 @@
 
 ## deputy (development version)
 
+- Subagent tool cards send a title that has no markup as plain text
+  instead of wrapping it in a `<span>`. shinychat after 0.5.1 also shows
+  a card’s title as text, for each call in a group, where the wrapper
+  would have appeared as raw HTML.
+
+- The subagent panel and the example apps that run their own chat loop
+  pass `history = FALSE` to
+  [`shinychat::chat_ui()`](https://posit-dev.github.io/shinychat/r/reference/chat_ui.html).
+  shinychat after 0.5.1 otherwise keeps the message box locked in an app
+  without
+  [`chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html).
+  If you wrote such an app from the “Trusted mini-agents” article, add
+  `history = FALSE` too.
+
+- [`?subagent_chat_history`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
+  explains how to keep subagent records with your own storage, without
+  [`shinychat::chat_enable_history()`](https://posit-dev.github.io/shinychat/r/reference/chat_enable_history.html).
+
 - `deputy_read_tool_result` now reads the results a subagent’s report
   cites. A subagent keeps its offloaded results under its own session,
   so its caller’s reader could not find them, and the caller had to ask

@@ -184,6 +184,11 @@ using <code><a href="https://posit-dev.github.io/shinychat/r/reference/chat_app.
 also holds <code>on_save</code> and <code>on_restore</code>: pass them to <code>chat_enable_history()</code>.
 If you already have your own <code>on_save</code>, call this one from inside it and
 return what it returns; do the same with <code>on_restore</code>.</p>
+<p>Both are plain functions, so an app that stores conversations some other
+way can use them too. When you save a conversation, call <code>on_save(list())</code>
+and store the list it returns with the lead's turns. When you reopen it, set
+<code>lead$conversation_id</code>, then call <code>on_restore()</code> with that list. Use this if
+your version of shinychat no longer supports <code>chat_enable_history()</code>.</p>
 <p>Records are kept under the ID of the conversation open in the chat, which
 <code>chat_server()</code> otherwise looks after. Before each reply, set
 <code>lead$conversation_id</code> to the ID of the conversation the reply belongs to,
