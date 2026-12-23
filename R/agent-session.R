@@ -275,13 +275,11 @@ portable_error_classes <- c(
 # so a reopened conversation would lose the whole turn. Other classes go too,
 # since their message methods may read fields a plain condition doesn't have.
 portable_tool_errors <- function(turns) {
+  carries <- function(content) {
+    inherits(content, "ellmer::ContentToolResult") &&
+      inherits(content@error, "condition")
+  }
   plain <- function(content) {
-    if (
-      !inherits(content, "ellmer::ContentToolResult") ||
-        !inherits(content@error, "condition")
-    ) {
-      return(content)
-    }
     error <- content@error
     content@error <- structure(
       list(message = conditionMessage(error), call = NULL),
@@ -296,7 +294,14 @@ portable_tool_errors <- function(turns) {
     if (!inherits(turn, "ellmer::Turn")) {
       return(turn)
     }
-    turn@contents <- lapply(turn@contents, plain)
+    # Setting a turn's contents validates all of them, and a stream reads its
+    # subagents' turns at each step: only a turn with an error to change is set.
+    contents <- turn@contents
+    changed <- vapply(contents, carries, logical(1))
+    if (any(changed)) {
+      contents[changed] <- lapply(contents[changed], plain)
+      turn@contents <- contents
+    }
     turn
   })
 }

@@ -147,6 +147,11 @@ activity_watch <- function(slot, value) {
   slot$done <- FALSE
   slot$value <- NULL
   slot$error <- NULL
+  # A step that awaits nothing gives its value itself. The last one of a
+  # stopped run gives coro's end marker, a symbol, which as.promise() refuses.
+  if (!promises::is.promising(value)) {
+    value <- promises::promise_resolve(value)
+  }
   promises::then(
     promises::as.promise(value),
     onFulfilled = function(result) {
