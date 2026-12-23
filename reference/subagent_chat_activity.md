@@ -76,8 +76,7 @@ leave out `chat`. Stream `lead$stream_async(..., stream = "content")`
 into the chat with
 [`shinychat::chat_append()`](https://posit-dev.github.io/shinychat/r/reference/chat_append.html):
 the cards arrive in that stream, and they are in `lead$get_turns()` for
-saving the conversation, for example with
-[`shinychat::chat_enable_history()`](https://posit-dev.github.io/shinychat/r/reference/chat_enable_history.html).
+your app to save with the conversation.
 
 ## See also
 

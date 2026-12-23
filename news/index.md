@@ -2,6 +2,19 @@
 
 ## deputy (development version)
 
+- [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
+  now needs `chat`, the value returned by
+  [`shinychat::chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html),
+  and saves subagent records only in the history that chat keeps. Its
+  `conversation_id` argument and the `on_save` and `on_restore`
+  functions it returned without `chat` are gone: shinychat after 0.5.1
+  no longer lets an app with its own chat loop attach history. To save
+  subagent records from such an app, run its chat with
+  [`chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html).
+  [`subagent_chat_activity()`](https://jameshwade.github.io/deputy/reference/subagent_chat_activity.md)
+  still works without `chat`
+  ([\#303](https://github.com/JamesHWade/deputy/issues/303)).
+
 - Sandboxed R and Python code in MCP Console can call tools you choose:
   `mcp_console_connection(agent, tools = "fetch_orders")`. The tool runs
   in your R session, with the agent’s permissions, hooks and limits, and
@@ -35,10 +48,6 @@
   [`chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html).
   If you wrote such an app from the “Trusted mini-agents” article, add
   `history = FALSE` too.
-
-- [`?subagent_chat_history`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
-  explains how to keep subagent records with your own storage, without
-  [`shinychat::chat_enable_history()`](https://posit-dev.github.io/shinychat/r/reference/chat_enable_history.html).
 
 - `deputy_read_tool_result` now reads the results a subagent’s report
   cites. A subagent keeps its offloaded results under its own session,
@@ -428,19 +437,11 @@
   ([\#256](https://github.com/JamesHWade/deputy/issues/256)).
 
 - [`subagent_chat_activity()`](https://jameshwade.github.io/deputy/reference/subagent_chat_activity.md)
-  and
-  [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
-  work in apps that run the lead’s replies themselves instead of through
+  works in apps that run the lead’s replies themselves instead of
+  through
   [`shinychat::chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html).
   Leave out `chat`: subagent tool calls then appear in the lead’s
-  `$stream_async()` stream that the app appends to its chat, and
-  [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
-  returns `on_save` and `on_restore` callbacks to pass to
-  [`shinychat::chat_enable_history()`](https://posit-dev.github.io/shinychat/r/reference/chat_enable_history.html).
-  Such an app sets `lead$conversation_id` before each reply, as
-  [`chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html)
-  does. Records are kept under that ID unless you pass
-  `conversation_id`, a function returning the open conversation’s ID
+  `$stream_async()` stream that the app appends to its chat
   ([\#252](https://github.com/JamesHWade/deputy/issues/252)).
 
 - `Agent$set_turns(list())` sets `conversation_id` back to `NULL`, since
