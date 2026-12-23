@@ -228,6 +228,39 @@ test_that("a reply that fails settles the cards it showed", {
   expect_identical(seen[[2L]]@request@id, seen[[1L]]@id)
 })
 
+test_that("a stream that ends without a promise ends the merged stream", {
+  # A coro async generator whose last step awaits nothing, as a stopped run's
+  # does, returns the end marker itself.
+  root_server <- local_runtime_server(list(runtime_reply("Done.")))
+  root <- Agent$new(
+    runtime_chat(root_server),
+    delegation_disclosure = activity_disclosure()
+  )
+  root$run_sync("Hello")
+  private <- root$.__enclos_env__$private
+  activity_enable(root, function() "viewer", 0.05)
+  steps <- list(promises::promise_resolve("chunk"), "plain", coro::exhausted())
+  inner <- function() {
+    step <- steps[[1L]]
+    steps <<- steps[-1L]
+    step
+  }
+  stream <- activity_stream(root, inner, private$.activity)
+  result <- NULL
+  failure <- NULL
+  promises::then(
+    coro::async_collect(stream),
+    onFulfilled = function(value) result <<- value,
+    onRejected = function(error) failure <<- error
+  )
+  deadline <- Sys.time() + 5
+  while (is.null(result) && is.null(failure) && Sys.time() < deadline) {
+    later::run_now(0.05)
+  }
+  expect_null(failure)
+  expect_identical(result, list("chunk", "plain"))
+})
+
 test_that("replacing the conversation restarts activity labels", {
   root_server <- local_runtime_server(list(
     runtime_reply(tool = "ask_sales", arguments = list(task = "First")),

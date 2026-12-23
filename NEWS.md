@@ -1,5 +1,10 @@
 # deputy (development version)
 
+* A run stopped while its subagents work, with their tool calls shown in the
+  lead's stream, ends that stream without an error. The stream's last step
+  then gives coro's end marker instead of a promise, and the reply failed with
+  "Don't know how to convert object of class name into a promise".
+
 * `deputy_read_tool_result` now reads the results a subagent's report cites.
   A subagent keeps its offloaded results under its own session, so its
   caller's reader could not find them, and the caller had to ask the subagent
