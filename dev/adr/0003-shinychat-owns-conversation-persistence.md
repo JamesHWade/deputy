@@ -1,13 +1,12 @@
 # Hosts own conversation persistence
 
-Revised 2026-09-05: shinychat integration is optional. Its upstream history API
-discussion does not block Deputy implementation or evaluation.
+Revised 2026-09-05: shinychat integration is optional and does not block Deputy
+implementation or evaluation.
 
 The host owns durable conversation history, identity, branch selection and
 storage. Deputy consumes the selected context and owns permissions, run limits,
-execution state and session snapshots. A host using shinychat can retain
-shinychat's conversation format and branch semantics when a supported adapter
-is available.
+execution state and session snapshots. A host using shinychat keeps shinychat's
+conversation format and branch semantics.
 
 ## Why
 
@@ -39,14 +38,17 @@ It does not introduce a Deputy conversation database or copy shinychat's tree.
   history producer. The recovery fixture alone does not establish durable
   storage, branch editing or restart behavior for a production host.
 
-## Optional shinychat integration
+## shinychat integration
 
-Await the upstream outcome tracked in #66 and
-[`dev/shinychat-history-consumer.md`](../shinychat-history-consumer.md). Only the headless
-adapter is gated on a supported, released public R contract and focused
-integration tests under ADR-0004. Use public APIs; do not depend on private tree
-fields or store helpers. A future adapter must preserve the same authorization,
-revision and bounded-read behavior as other host-supplied history.
+Amended 2026-12-23 (#66): an adapter that creates, loads and branches shinychat
+conversations outside a Shiny session is not planned. No app needs one.
+
+Hosts using shinychat keep conversations in the history `chat_server()`
+manages, and Deputy saves subagent records with them (ADR-0034). If a worker
+ever needs to continue a shinychat conversation, use public, released APIs
+under ADR-0004, never private tree fields or store helpers, and keep the same
+authorization, revision and bounded-read behavior as other host-supplied
+history.
 
 Implementation and evaluation under #112 can proceed independently. Live-model
 quality conclusions still require authorized repeated trials; removing the

@@ -196,9 +196,8 @@ eight model requests for a final answer with tools removed; it does not increase
 the six-call history allowance or byte ceilings. Reports distinguish completion,
 payload-bearing retrieval, failed phases and latency for incomplete runs. The
 predeclared protocol is `dev/evaluations/history-recovery/budget-aware-protocol.md`.
-History recovery proceeds with caller-owned records under ADR-0003.
-`dev/shinychat-history-consumer.md` tracks the optional shinychat adapter for #66;
-only that adapter waits for an agreed, released R API.
+History recovery proceeds with caller-owned records under ADR-0003. A shinychat
+adapter for work outside a Shiny session is not planned (#66).
 
 The deterministic trusted mini-agent recipe in `inst/examples/trusted-mini-agent/`
 uses a child to propose typed analysis inputs and a standalone host-owned Agent
