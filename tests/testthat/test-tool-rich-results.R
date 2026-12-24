@@ -602,7 +602,7 @@ test_that("images saved by an earlier version can still be read back", {
     list(kind = "deputy_native_content", content = images),
     "fetch",
     policy,
-    agent$session_id,
+    agent$session_id(),
     agent$agent_id,
     force = TRUE,
     public_content = TRUE
