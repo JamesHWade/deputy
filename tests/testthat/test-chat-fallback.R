@@ -444,6 +444,69 @@ test_that("fallback works when max_cost_usd is set and the first chat returns 5x
   }
 })
 
+test_that("fallback_attempt_usage preserves prior priced cost on an unbilled HTTP failure (#359)", {
+  source <- local_runtime_server(list(runtime_reply("first reply")))
+  priced_agent <- Agent$new(
+    runtime_chat(source, "primary"),
+    usage_limits = UsageLimits(max_cost_usd = 5),
+    prices = list(primary = c(input = 1000, output = 1000))
+  )
+  priv <- priced_agent$.__enclos_env__$private
+  baseline <- agent_usage_snapshot(priv$.chat)
+  first <- priced_agent$run_sync("first")
+  expect_true(is.finite(first$usage$cost_usd) && first$usage$cost_usd > 0)
+
+  # Simulate a second request in the same run failing with HTTP 429 before any
+  # response is recorded: 1 completed priced request, 2 outer requests.
+  priv$current_usage_baseline <- baseline
+  priv$current_outer_requests <- 2L
+  priv$current_external_usage <- AgentUsage()
+
+  http_429 <- structure(
+    list(message = "HTTP 429 Too Many Requests"),
+    class = c(
+      "httr2_http_429",
+      "httr2_http",
+      "httr2_error",
+      "error",
+      "condition"
+    )
+  )
+  usage_429 <- fallback_attempt_usage(priv, http_429)
+  expect_identical(usage_429$requests, 2L)
+  expect_equal(usage_429$cost_usd, first$usage$cost_usd)
+  expect_null(usage_limit_status(
+    usage_429,
+    UsageLimits(max_cost_usd = 5),
+    require_followup = TRUE
+  ))
+
+  # A dropped connection still stays fail-closed (unknown cost).
+  conn_err <- structure(
+    list(message = "Connection reset"),
+    class = c("httr2_failure", "httr2_error", "error", "condition")
+  )
+  usage_conn <- fallback_attempt_usage(priv, conn_err)
+  expect_true(is.na(usage_conn$cost_usd))
+
+  # An earlier unpriced completed request stays fail-closed even on HTTP 429.
+  unpriced_source <- local_runtime_server(list(runtime_reply("unpriced reply")))
+  unpriced_agent <- Agent$new(
+    runtime_chat(unpriced_source, "unpriced-model"),
+    usage_limits = UsageLimits(max_cost_usd = 5, on_unknown_cost = "continue")
+  )
+  unpriced_priv <- unpriced_agent$.__enclos_env__$private
+  unpriced_baseline <- agent_usage_snapshot(unpriced_priv$.chat)
+  unpriced_first <- unpriced_agent$run_sync("first")
+  expect_true(is.na(unpriced_first$usage$cost_usd))
+
+  unpriced_priv$current_usage_baseline <- unpriced_baseline
+  unpriced_priv$current_outer_requests <- 2L
+  unpriced_priv$current_external_usage <- AgentUsage()
+  usage_unpriced <- fallback_attempt_usage(unpriced_priv, http_429)
+  expect_true(is.na(usage_unpriced$cost_usd))
+})
+
 test_that("$initialize() resets fallback position after a fallback has been used (#363)", {
   withr::local_options(ellmer_max_tries = 1)
   source1 <- local_runtime_server(list(runtime_failure(503L)))
