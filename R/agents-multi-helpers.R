@@ -56,12 +56,8 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
       "# Subagents",
       "",
       "You can give a task to one of these agents with `delegate_to_agent`.",
-      if (lead_can_delegate_at_once(sub_agents)) {
-        c(
-          "Several can work at the same time if you call it more than once in",
-          "one reply."
-        )
-      },
+      "Several can work at the same time if you call it more than once in",
+      "one reply.",
       ""
     )
 
@@ -73,18 +69,6 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
   }
 
   paste(lines, collapse = "\n")
-}
-
-# A task reserves its request limit from the lead's budget before it starts,
-# or all that is left when its definition sets none, and then the next task in
-# the same reply gets nothing. So the lead is told that tasks can run at once
-# only when every agent has a limit.
-lead_can_delegate_at_once <- function(sub_agents) {
-  all(vapply(
-    sub_agents,
-    function(def) !is.null(def$max_requests),
-    logical(1)
-  ))
 }
 
 lead_replace_prompt <- function(full_prompt, sub_agents) {
@@ -178,7 +162,10 @@ lead_create_delegate_tool <- function(lead_agent, private) {
             )
           }
           prepared <- resolve_delegation_input(lead_agent, def, input)
-          limits <- private$derive_subagent_usage_limits(def)
+          limits <- private$derive_subagent_usage_limits(
+            def,
+            tool_call_id = correlation$tool_call_id
+          )
           child <- private$create_sub_agent(def, correlation, limits)
           manifest <- prepare_delegation_manifest(
             lead_agent,

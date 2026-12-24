@@ -72,8 +72,9 @@ tools.}
 \item{initial_prompt}{Text sent ahead of every task delegated to this
 subagent.}
 
-\item{max_requests}{Maximum model requests per delegation. The remaining
-budget of the lead's run also applies.}
+\item{max_requests}{Maximum model requests per delegation. What is left of
+the lead's limits also applies, shared equally between the tasks its model
+sends in one turn.}
 
 \item{permission_mode}{Permission mode for the subagent; defaults to the
 lead's. It can otherwise only be \code{"readonly"}, unless the lead's mode is

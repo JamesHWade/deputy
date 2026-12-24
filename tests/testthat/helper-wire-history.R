@@ -10,7 +10,8 @@
 
 wire_formats <- c("claude", "openai")
 
-# One reply: `wire_call()` asks for tools, a string answers.
+# One reply: `wire_call()` asks for tools, a string answers. `n` calls go to
+# `tool`, or to each of several in turn.
 wire_call <- function(tool, ..., n = 1L) {
   list(tool = tool, input = list(...), n = n)
 }
@@ -143,7 +144,7 @@ wire_claude_reply <- function(reply, i) {
         list(
           type = "tool_use",
           id = paste0("call_", i, "_", k),
-          name = reply$tool,
+          name = rep_len(reply$tool, reply$n)[[k]],
           input = wire_arguments(reply)
         )
       })
@@ -232,7 +233,7 @@ wire_openai_reply <- function(reply, i) {
           type = "function_call",
           id = paste0("item_", i, "_", k),
           call_id = paste0("call_", i, "_", k),
-          name = reply$tool,
+          name = rep_len(reply$tool, reply$n)[[k]],
           arguments = wire_json(wire_arguments(reply)),
           status = "completed"
         )

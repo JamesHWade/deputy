@@ -342,7 +342,8 @@ conversation_validate_continuation <- function(
   tree,
   task,
   usage_limits,
-  admission
+  admission,
+  tool_call_id
 ) {
   if (!identical(caller, owner)) {
     check_graph_caller(tree, caller)
@@ -386,7 +387,12 @@ conversation_validate_continuation <- function(
     normalize_usage_limits(usage_limits),
     intersect_usage_limits(
       conversation_remaining(entry$limits, entry$usage),
-      caller_private$derive_subagent_usage_limits(list(max_requests = NULL))
+      caller_private$derive_subagent_usage_limits(
+        list(max_requests = NULL),
+        # A background task has limits of its own, and is refused when they
+        # leave its caller no room.
+        tool_call_id = if (is.null(admission)) tool_call_id
+      )
     )
   )
   limits <- intersect_usage_limits(limits, child$usage_limits)
@@ -509,7 +515,8 @@ continue_conversation <- function(
     tree = tree,
     task = task,
     usage_limits = usage_limits,
-    admission = admission
+    admission = admission,
+    tool_call_id = correlation$tool_call_id
   )
   task <- validated$task
   limits <- validated$limits

@@ -61,7 +61,7 @@ test_that("a lead is told what delegating costs and what an agent can't see", {
   expect_match(tool$description, "not this conversation or earlier tasks")
   # The prompt lists the agents and leaves the rest to the tool.
   expect_match(system, "## scout\nSearches the package's source.", fixed = TRUE)
-  expect_no_match(system, "at the same time|quick steps|this conversation")
+  expect_no_match(system, "quick steps|this conversation")
 
   # What the description says of the agent is so: it is sent its instructions
   # and the task, not the lead's prompt, the conversation or earlier tasks.
@@ -73,7 +73,7 @@ test_that("a lead is told what delegating costs and what an agent can't see", {
   expect_no_match(sent, "Find foo|You maintain an R package|Compare foo")
 })
 
-test_that("a lead is told tasks can run at once only when each has a limit", {
+test_that("a lead is told that tasks can run at once, and they do", {
   lead_model <- local_wire_model(
     "claude",
     list(
@@ -116,8 +116,7 @@ test_that("a lead is told tasks can run at once only when each has a limit", {
       name = "scout",
       description = "Looks",
       prompt = "Look.",
-      tools = list(slow),
-      max_requests = 3L
+      tools = list(slow)
     )),
     delegation_policy = DelegationPolicy(chat = function(...) {
       scouts <<- scouts + 1L
@@ -131,10 +130,6 @@ test_that("a lead is told tasks can run at once only when each has a limit", {
   expect_identical(most, 2L)
   at_once <- "Several can work at the same time"
   expect_match(wire_system(lead_model$bodies()[[1]]), at_once, fixed = TRUE)
-
-  # Without a limit of its own, the first task reserves all the lead has left.
-  lead$register_sub_agent(agent_definition("other", "Other", "Other."))
-  expect_no_match(lead$get_system_prompt(), at_once, fixed = TRUE)
 })
 
 test_that("a routing section from an earlier version is replaced whole", {
