@@ -325,6 +325,9 @@ job_result_record <- function(result) {
       cost = result$cost,
       duration = result$duration,
       stop_reason = result$stop_reason,
+      finish_reason = result$finish_reason,
+      cut_off = result$cut_off,
+      refusal = result$ending$refusal,
       structured_output = result$structured_output,
       session_id = result$session_id,
       run_id = result$run_id,
@@ -494,7 +497,9 @@ job_transition <- function(record, status, reason = NULL) {
 #' @param events Simplified run events: at most the latest 512, fewer if
 #'   needed to stay within the storage limit.
 #' @param result Summary of the final [AgentResult] (`response`,
-#'   `stop_reason`, `usage` and so on), or `NULL`.
+#'   `stop_reason`, `finish_reason`, `cut_off`, `usage` and so on), or `NULL`.
+#'   A `"completed"` job can have an answer the provider cut off, so check
+#'   `result$cut_off`.
 #' @param error Summary of the error that ended the job (`class`, `message`
 #'   and so on), or `NULL`.
 #' @param cleanup Who is responsible for cleaning up the job's resources, and

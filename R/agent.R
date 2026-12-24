@@ -838,7 +838,7 @@ Agent <- R6::R6Class(
     #' @param type Optional ellmer type, such as `ellmer::type_object()`. After
     #'   the task, the agent extracts data of this type from the conversation
     #'   into the result's `structured_output`. This counts toward the run's
-    #'   limits.
+    #'   limits. An answer the provider cut off gives no data.
     #' @param validate Optional function that checks the extracted value. Return
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
@@ -887,6 +887,7 @@ Agent <- R6::R6Class(
     #' @param type Optional ellmer type, such as `ellmer::type_object()`. After
     #'   the task, the agent extracts data of this type from the conversation
     #'   into `result$structured_output`. This counts toward the run's limits.
+    #'   An answer the provider cut off gives no data.
     #' @param validate Optional function that checks the extracted value. Return
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
@@ -2368,6 +2369,7 @@ Agent <- R6::R6Class(
     #' @param type Optional ellmer type, such as `ellmer::type_object()`. After
     #'   the task, the agent extracts data of this type from the conversation
     #'   into `result$structured_output`. This counts toward the run's limits.
+    #'   An answer the provider cut off gives no data.
     #' @param validate Optional function that checks the extracted value. Return
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such

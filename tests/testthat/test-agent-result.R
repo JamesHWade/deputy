@@ -71,6 +71,15 @@ test_that("AgentResult detects non-success states", {
   expect_false(result_is_success(result_hook))
 })
 
+test_that("an answer the provider cut off is not a success", {
+  whole <- AgentResult(stop_reason = "complete", finish_reason = "success")
+  expect_true(result_is_success(whole))
+  for (reason in c("content_filter", "max_tokens", "pause_turn")) {
+    result <- AgentResult(stop_reason = "complete", finish_reason = reason)
+    expect_false(result_is_success(result), info = reason)
+  }
+})
+
 test_that("AgentResult tool_calls extracts correct events", {
   events <- list(
     AgentEvent("start", task = "test"),

@@ -465,11 +465,20 @@ cli_render_event <- function(
         debug_log("run stop: requests=", as.character(requests))
       }
       cat("\n")
+      cut_off <- S7::S7_inherits(event$ending, RunEndingCutOff)
+      if (cut_off) {
+        if (!is.null(event$ending$refusal)) {
+          cli::cli_text("{event$ending$refusal}")
+        }
+        cli::cli_alert_warning(
+          "The provider ended the answer early: {.val {event$ending$finish_reason}}"
+        )
+      }
       if (identical(mode, "task")) {
         if (!is.null(cost_total) && !is.na(cost_total) && cost_total > 0) {
           cli::cli_alert_info("Cost: {.val {sprintf('$%.4f', cost_total)}}")
         }
-        if (identical(stop_reason, "complete")) {
+        if (identical(stop_reason, "complete") && !cut_off) {
           cli::cli_alert_success(
             "Completed in {.val {requests}} model request(s)"
           )

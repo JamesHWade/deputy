@@ -140,12 +140,17 @@ stream_owed_tool_results <- function(state, kept) {
 }
 
 # Whether the run ended with an answer: it completed, its wrap-up answer
-# came, or its last turn is a whole reply that asks for nothing.
+# came, or its last turn is a whole reply that asks for nothing. A response
+# the provider cut off counts only when it has text and asks for nothing.
 run_answered <- function(agent, state) {
-  if (identical(state$reason, "complete") || isTRUE(state$wrap_up_answered)) {
+  private <- agent$.__enclos_env__$private
+  if (
+    (identical(state$reason, "complete") || isTRUE(state$wrap_up_answered)) &&
+      !is_cut_off_finish_reason(private$run_finish_reason(state))
+  ) {
     return(TRUE)
   }
-  turns <- agent$.__enclos_env__$private$.chat$get_turns()
+  turns <- private$.chat$get_turns()
   if (length(turns) <= (state$turns_before %||% 0L)) {
     return(FALSE)
   }
@@ -422,9 +427,21 @@ run_handback <- function(agent, state, response) {
   }
 
   name <- agent$agent_name
+  ending <- state$ending
   header <- paste0(
     if (is_nonempty_string(name)) name else "The subagent",
-    " was stopped before it wrote its answer.",
+    if (S7::S7_inherits(ending, RunEndingCutOff)) {
+      paste0(
+        " did not write its answer: the provider ended its response (",
+        inspection_text(ending$finish_reason, 256L),
+        ").",
+        if (!is.null(ending$refusal)) {
+          paste0(" It said: ", inspection_text(ending$refusal, 1024L))
+        }
+      )
+    } else {
+      " was stopped before it wrote its answer."
+    },
     " What it had gathered, unsummarised:"
   )
   closing <- if (length(unfinished)) {

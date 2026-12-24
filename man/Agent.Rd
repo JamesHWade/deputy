@@ -919,7 +919,7 @@ that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
 into the result's \code{structured_output}. This counts toward the run's
-limits.}
+limits. An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
@@ -969,7 +969,8 @@ this run. It can't change or remove ID fields (keys ending in \code{id})
 that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
-into \code{result$structured_output}. This counts toward the run's limits.}
+into \code{result$structured_output}. This counts toward the run's limits.
+An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
@@ -2706,7 +2707,8 @@ this run. It can't change or remove ID fields (keys ending in \code{id})
 that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
-into \code{result$structured_output}. This counts toward the run's limits.}
+into \code{result$structured_output}. This counts toward the run's limits.
+An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such

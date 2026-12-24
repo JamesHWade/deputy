@@ -44,7 +44,9 @@ test_that("endings validate their fields and are read-only", {
   expect_error(RunEndingStopped("hook", reason = c("a", "b")), "reason")
   expect_error(RunEndingLimit("out_of_budget"), "should be one of")
   expect_error(RunEndingLimit("request_limit", actual = "3"), "actual")
-  expect_error(RunEndingCutOff("stop"), "should be one of")
+  expect_error(RunEndingCutOff(""), "finish_reason")
+  expect_error(RunEndingCutOff(c("a", "b")), "finish_reason")
+  expect_error(RunEndingCutOff("content_filter", refusal = 1), "refusal")
   expect_error(RunEndingFailed(reason = ""), "reason")
   expect_error(RunEndingFailed(error = "boom"), "error")
 

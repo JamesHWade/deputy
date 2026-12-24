@@ -275,9 +275,9 @@
   `DelegationOutcome` runtime fields `finish_reason` and `cut_off`, so a
   caller or a lead agent can tell an answer the provider cut short (the output
   token limit, the context window or a content filter) from a finished one.
-  `stop_reason` stays `"complete"` for these runs, and `result_is_success()`
-  stays `TRUE`. The run's trace span now has `deputy.finish_reason` and
-  `deputy.cut_off` attributes; its status is unchanged.
+  `stop_reason` stays `"complete"` for these runs. The run's trace span now has
+  `deputy.finish_reason` and `deputy.cut_off` attributes; its status is
+  unchanged.
 
 * The `deputy_read_tool_result` tool now says what to do when a reference
   matches no saved tool result, and signals a `deputy_tool_result_not_found`
@@ -475,6 +475,30 @@
   longer parses `stop_reason`. An answer the provider cut short keeps
   `stop_reason` `"complete"`; its ending is where that shows. The `"stop"`
   event carries the ending too.
+
+* `RunEndingCutOff()` takes any finish reason, and a run now has that ending
+  whenever the provider ended the response early. Before, only
+  `"max_tokens"`, `"context_window"` and `"content_filter"` counted, so a turn
+  Claude paused (`"pause_turn"`), output that failed its schema
+  (`"schema_enforcement_failed"`), a response Gemini left unfinished and any
+  reason Deputy didn't know looked like finished answers. `?RunEnding` lists
+  the reasons and what to do about each. A missing finish reason still counts
+  as an answer. A refusal has the finish reason `"content_filter"` from every
+  provider, and its words, if there are any, are in `result$ending$refusal`;
+  an OpenAI refusal used to look like an empty answer (#324).
+
+* `result_is_success()` is now `FALSE` when the provider refused the answer or
+  cut it off. It was `TRUE` for any run that Deputy itself didn't stop, so an
+  empty or half-written answer passed the check (#324).
+
+* Deputy no longer runs the tool calls in a response that was refused or that
+  failed its schema. With `type`, it no longer extracts data from an answer
+  that was cut off, including one that reached the token limit, so check that
+  `structured_output` isn't `NULL`. If the response had no text, the result's
+  `gathered` holds what the run had found. A lead's model is told when its
+  subagent's answer isn't complete, a job's `result` has `finish_reason`,
+  `cut_off` and `refusal`, and the command line shows the refusal instead of
+  "Completed" (#324).
 
 * Hook callbacks may return a promise of their result. Deputy waits for it,
   up to the hook's new `promise_timeout` (60 seconds by default). A promise

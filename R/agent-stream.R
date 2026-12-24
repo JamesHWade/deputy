@@ -615,6 +615,11 @@ governed_run_stream <- coro::async_generator(function(
           stream_state$reason <- private$stop_reason %||% "interrupted"
           break
         }
+        # The provider took the response back, so its tool calls were not
+        # run. The run ends on it, cut off rather than failed.
+        if (isTRUE(stream_state$response_withdrawn)) {
+          break
+        }
         stream_state$reason <- "error"
         # Structured requests record dispatch errors before applying
         # validation; a rejected value is a separate run outcome.
@@ -731,7 +736,9 @@ governed_run_stream <- coro::async_generator(function(
     if (
       !is.null(extraction) &&
         !private$should_stop &&
-        private$current_tool_calls <= private$current_tool_results
+        private$current_tool_calls <= private$current_tool_results &&
+        # Data drawn from an answer that was cut off would look finished.
+        !is_cut_off_finish_reason(private$run_finish_reason(stream_state))
     ) {
       extracted_output <- tryCatch(
         coro::await(governed_structured_request(

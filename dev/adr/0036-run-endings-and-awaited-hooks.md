@@ -1,6 +1,7 @@
 # A run's ending is a value, and hooks may wait
 
-Status: Accepted
+Status: Accepted. Amended 2026-12-23 (#324): a response is finished only when
+its finish reason says so. Any other reason is a cut-off answer.
 
 ## Decision
 
@@ -18,8 +19,8 @@ what that ending has: who stopped the run and the reason they gave; which
 limit and its figures; the provider's finish reason; the error and the phase
 it came from.
 
-`stop_reason` remains an open string, and `result_is_success()` remains
-`stop_reason == "complete"`. Every reason Deputy sets maps to exactly one
+`stop_reason` remains an open string. `result_is_success()` is
+`stop_reason == "complete"` for an answer that wasn't cut off. Every reason Deputy sets maps to exactly one
 ending in one internal function. A reason Deputy does not know, which can only
 have come from `interrupt(reason)` or a hook's `stop_reason`, is a stopped
 run. A run records who asked for a stop when the stop is requested, and that
@@ -30,8 +31,42 @@ gave. A parent's end is recorded as the parent's when it reaches a child, so
 that case needs no rule of its own.
 
 A cut-off answer is read from ellmer's normalised `finish_reason` on the last
-assistant turn (`max_tokens`, `context_window`, `content_filter`). Its
-`stop_reason` stays `"complete"`, since Deputy did not stop the run.
+assistant turn. Its `stop_reason` stays `"complete"`, since Deputy did not
+stop the run.
+
+### Responses the provider ended early
+
+This section amends the rule above for #324. It listed three reasons as cut
+off (`max_tokens`, `context_window`, `content_filter`) and took every other
+one for an answer, so a paused Claude turn, output that failed its schema, an
+OpenAI refusal and an unfinished Gemini response all looked answered.
+
+- **The list is of finished reasons.** `RunEndingAnswered` needs one of
+  ellmer's `success`, `tool_use` and `stop_sequence`, a word gateways and
+  local servers use for the same thing, or no reason at all, which is what
+  many of them send. Any other reason, known or not, is `RunEndingCutOff`,
+  whose `finish_reason` takes any non-empty string. The two mistakes are not
+  alike: a finished answer marked cut off is still there in full, while an
+  unfinished one marked answered is acted on.
+- **A refusal has one name, `content_filter`,** ellmer's own. ellmer 0.5.2
+  drops the refusal part of an OpenAI response and reports `success`, and
+  gives a prompt Gemini blocked no reason. Both are read from the turn's
+  public `json`. The words go in `RunEndingCutOff$refusal`, not in `response`
+  or the stream: they are not the answer that was asked for.
+- **Tool calls in a withdrawn response do not run.** ellmer runs a response's
+  calls whatever its finish reason. For `content_filter` and
+  `schema_enforcement_failed` the request-end callback signals an error, which
+  stops ellmer before the calls, and the run ends on the response rather than
+  as failed. The next request reports each call as not run. With any other
+  reason the calls run, since a gateway may have its own word for `tool_use`.
+- **Deputy does not continue a paused turn.** Claude and Gemini resume one only
+  from a request with no new user message, which ellmer cannot send. A `Stop`
+  hook cannot send the run on either, since its message is a new one.
+- **What follows from cut off is the same for every reason.** `cut_off` is
+  `TRUE`, no data is extracted for `type`, a response without text hands back
+  what the run gathered, and a delegation stays `"completed"` with a note for
+  the lead's model. A wrap-up answer keeps its limit ending. A structured
+  request that is refused fails, as it did, now with the refusal's words.
 
 ### Hooks may return a promise
 
@@ -140,14 +175,25 @@ delegate batch, which has no answer of its own.
 - **Rejecting the result promise for a failed run.** A host would then need two
   code paths for one question. A failed run has a result, with a failed
   ending; the stream still rejects for whoever reads it.
-- **Making `result_is_success()` false for a cut-off answer.** It would change
-  the meaning of an existing function for existing callers. `ending` is the
-  precise account.
+- **Taking an unknown finish reason for an answer.** Anthropic's own examples
+  do, and a gateway with its own word for "done" is then never marked cut off.
+  But the reasons that Claude, OpenAI and Gemini document beyond ellmer's names
+  all mean an unfinished response, and nothing would tell the host.
+- **A sixth ending for a refusal.** It would differ from a cut-off answer only
+  in `finish_reason`, and every host would have to handle both.
+- **Leaving `result_is_success()` true for a cut-off answer.** That was the
+  first decision here, to keep the function's meaning for existing callers.
+  #324 reversed it: with refusals and paused turns counted as cut off, a check
+  that passes them is a trap, and every example that used it needed a second
+  check beside it. `ending` is still the precise account.
 - **A cap on how often `Stop` may send a run on.** The run's limits already
   bound it, and `stop_hook_active` gives a hook what it needs to stop itself.
 
 ## Consequences
 
+- A server whose word for a finished response Deputy does not know has its
+  answers marked cut off, and loses `type` extraction and `Stop` hooks that
+  send the run on, until the word is added to the list.
 - A slow `Stop` hook holds the Agent as running: a second run, a session load
   and a manual compaction are refused until its promise settles or times out.
   A stream abandoned while a `Stop` hook is pending finishes then too.

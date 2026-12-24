@@ -187,6 +187,12 @@ The run stops early
   stopped, hit a limit, was cut off by the provider or failed, with the
   details of each (`?RunEnding`).
 
+The answer is empty or stops in the middle
+: Look at `result$cut_off`. `TRUE` means the provider ended the response early:
+  the model refused, reached its output limit, or paused. `stop_reason` is
+  still `"complete"`. `result$finish_reason` says why, `result$ending$refusal`
+  holds the words of a refusal, and `?RunEnding` says what you can do.
+
 ## Next steps
 
 - [Tools](tools.html): choose built-in tools or turn your own R functions into

@@ -192,17 +192,19 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #'
 #' `finish_reason` is the provider's finish reason for the run's final
 #' response, such as `"success"` or `"max_tokens"`, or `NULL` if there was none.
-#' `cut_off` is `TRUE` when the provider cut that response short (the output
-#' token limit, the context window or a content filter). Without another stop
-#' reason, the result has a [RunEndingCutOff] ending, its `stop_reason` is
-#' `"complete"`, and `result_is_success()` is `TRUE`. A truncated wrap-up answer
-#' keeps its [RunEndingLimit] ending and also has `cut_off = TRUE`. Check
-#' `cut_off` whenever you need a whole answer.
+#' `cut_off` is `TRUE` when the provider ended that response before the answer
+#' was finished: it reached a length limit, was refused, paused or broke off.
+#' [RunEnding] lists the reasons and what to do about each. Without another
+#' stop reason, the result has a [RunEndingCutOff] ending, its `stop_reason` is
+#' `"complete"`, since the run wasn't stopped, and [result_is_success()] is
+#' `FALSE`. A cut-off wrap-up answer keeps its [RunEndingLimit] ending and also
+#' has `cut_off = TRUE`.
 #'
 #' `gathered` is set when the run ended without an answer: it was stopped,
-#' hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+#' hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+#' ended its last response before any text of an answer. It is what
 #' the run had gathered, unsummarised, as one text for whoever asked for the
-#' work: a line saying it was stopped before it wrote its answer, what it
+#' work: a line saying why there is no answer, what it
 #' wrote as it worked (and any wrap-up answer cut off part way), then the
 #' results of its tool calls that finished, the latest first, each labelled
 #' with its tool and arguments, and the calls that returned nothing. Results a
@@ -398,6 +400,9 @@ AgentResult <- S7::new_class(
         },
       "finish_reason"
     )
+    if (!is.null(finish_reason)) {
+      finish_reason <- as.character(finish_reason)
+    }
     ending <- ending %||%
       run_ending_for(stop_reason, finish_reason = finish_reason)
     value <- S7::new_object(
@@ -420,7 +425,8 @@ AgentResult <- S7::new_class(
       run_context = run_context,
       ending = ending,
       finish_reason = finish_reason,
-      cut_off = is_cut_off_finish_reason(finish_reason),
+      cut_off = S7::S7_inherits(ending, RunEndingCutOff) ||
+        is_cut_off_finish_reason(finish_reason),
       gathered = gathered
     )
     freeze_value(value)
@@ -506,9 +512,10 @@ S7::method(result_text_chunks, AgentResult) <- function(result) {
 #' Check whether a run completed
 #'
 #' @param result An [AgentResult].
-#' @return `TRUE` if the stop reason is `"complete"`, meaning the model
-#'   finished on its own. It doesn't check the answer, and it is `TRUE` for an
-#'   answer the provider cut short: the result's `ending` tells those apart.
+#' @return `TRUE` if the model finished its answer: the stop reason is
+#'   `"complete"` and the provider didn't refuse the answer or cut it short. It
+#'   doesn't check what the answer says. The result's `ending` says why a run
+#'   wasn't completed.
 #' @export
 result_is_success <- S7::new_generic(
   "result_is_success",
@@ -519,7 +526,7 @@ result_is_success <- S7::new_generic(
 )
 
 S7::method(result_is_success, AgentResult) <- function(result) {
-  result@stop_reason == "complete"
+  result@stop_reason == "complete" && !result@cut_off
 }
 
 S7::method(print, AgentResult) <- function(x, ...) {
@@ -527,6 +534,9 @@ S7::method(print, AgentResult) <- function(x, ...) {
     cli::cli_text("<AgentResult>")
     cli::cli_div(theme = list(div = list("margin-left" = 2)))
     cli::cli_text("status: {x@stop_reason}")
+    if (x@cut_off) {
+      cli::cli_text("cut off: {x@finish_reason}")
+    }
     cli::cli_text("turns: {result_n_turns(x)}")
     cli::cli_text("tool_calls: {length(result_tool_calls(x))}")
     provider_calls <- sum(vapply(

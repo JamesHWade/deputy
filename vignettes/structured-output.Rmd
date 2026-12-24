@@ -68,15 +68,17 @@ agent <- Agent$new(
 
 result <- agent$run_sync("Review the README.", type = status_type)
 
-if (!result_is_success(result)) {
-  cli::cli_abort("The review stopped early: {result$stop_reason}.")
+if (is.null(result$structured_output)) {
+  cli::cli_abort("The review has no result: {class(result$ending)[[1]]}.")
 }
 result$structured_output
 ```
 
 `result$response` holds the model's text from the first step, and
-`result$structured_output` holds the extracted value. Check
-`result_is_success()` first: a run that hit a limit has no structured value.
+`result$structured_output` holds the extracted value. Check that it isn't
+`NULL` first: a run that hit a limit, or whose answer the provider refused or
+cut off, has no structured value. `result$ending` says which
+(`?RunEnding`).
 
 ## Check the value yourself
 

@@ -327,7 +327,34 @@ end_model_request <- function(agent, turn) {
     outcome = "response"
   ))
   # ellmer awaits this callback's promise, so the next request waits for it.
-  fire_post_model_request(agent, state)
+  fired <- fire_post_model_request(agent, state)
+  if (!asks_for_withdrawn_tools(turn)) {
+    return(fired)
+  }
+  # ellmer runs a response's tool calls whatever its finish reason, once this
+  # callback returns. The error keeps it from doing so, and the run ends on
+  # the response (governed_run_stream()).
+  withdraw <- function(ignored) {
+    state$response_withdrawn <- TRUE
+    cli_abort(
+      "The provider withdrew the response",
+      class = c("deputy_response_withdrawn", "deputy_error")
+    )
+  }
+  if (promises::is.promising(fired)) {
+    return(promises::then(fired, withdraw))
+  }
+  withdraw()
+}
+
+asks_for_withdrawn_tools <- function(turn) {
+  isTRUE(turn_finish_reason(turn) %in% withdrawn_finish_reasons) &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolRequest"
+    ))
 }
 
 # PostModelRequest, with the run's usage so far. Every model request of a run

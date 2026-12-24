@@ -79,7 +79,9 @@ including its \code{path}, or \code{NULL}.}
 needed to stay within the storage limit.}
 
 \item{result}{Summary of the final \link{AgentResult} (\code{response},
-\code{stop_reason}, \code{usage} and so on), or \code{NULL}.}
+\code{stop_reason}, \code{finish_reason}, \code{cut_off}, \code{usage} and so on), or \code{NULL}.
+A \code{"completed"} job can have an answer the provider cut off, so check
+\code{result$cut_off}.}
 
 \item{error}{Summary of the error that ended the job (\code{class}, \code{message}
 and so on), or \code{NULL}.}

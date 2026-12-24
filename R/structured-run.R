@@ -82,6 +82,10 @@ governed_structured_request_async <- coro::async(function(
         !structured_parse_failure(turn, condition)
     ) {
       record_model_failure(agent, condition, structured = TRUE)
+      refusal <- turn_refusal(turn)
+      if (!is.null(refusal)) {
+        abort_structured_refusal(refusal, condition)
+      }
       rlang::cnd_signal(condition)
     }
     # ellmer's request callbacks do not run for a structured request, so
@@ -148,6 +152,17 @@ governed_structured_request_async <- coro::async(function(
     ))
   }
 })
+
+# ellmer reports an OpenAI refusal as a response without any JSON.
+abort_structured_refusal <- function(refusal, parent) {
+  abort_deputy(
+    c(
+      "The model refused, so there is no structured output.",
+      if (nzchar(refusal)) c("x" = "It said: {refusal}")
+    ),
+    parent = parent
+  )
+}
 
 governed_structured_request <- function(agent, messages, spec) {
   private <- agent$.__enclos_env__$private
