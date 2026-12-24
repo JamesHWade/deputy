@@ -328,7 +328,7 @@ test_that("concurrent model calls to one retained specialist run one at a time",
   )
   expect_length(server$requests(), 2L)
   parent <- setup$server$requests()[[2L]]$body
-  expect_no_match(jsonlite::toJSON(parent), "conversation is busy")
+  expect_no_match(jsonlite::toJSON(parent), "busy with another task")
 })
 
 test_that("the public composition recipe authorizes its curated read tools", {
