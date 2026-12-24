@@ -319,6 +319,15 @@
 
 * `Agent$initialize()` starts a new configuration on success and clears the loaded-skill registry. The supplied Chat's existing prompt and tools are ordinary configuration, with `system_prompt` replacing its prompt when supplied; load needed skills after initialization. A failed reinitialization restores the existing Agent, Chat, prompt, tools and conversation (#256).
 
+* `skills_on_request()` lets the model load a skill when a task needs it.
+  Register the tools it returns: each request then carries only the skills'
+  names and descriptions, and the model calls `load_skill` to get one skill's
+  text. The system prompt and the tools stay the same when it does, so the
+  prompt cache and the model's earlier reasoning keep working. It also works
+  for subagents and in read-only mode. `agent$load_skill()` still puts a
+  skill's text in the system prompt, for skills that apply to every task
+  (#328).
+
 * `Agent$set_system_prompt()` keeps the compaction summary at the end of the
   new prompt, as compaction put it there, so changing the prompt after a
   compaction no longer makes the model forget what the removed turns said.

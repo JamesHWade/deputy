@@ -80,6 +80,30 @@ test_that("basic, structured, session and skill scripts execute independently", 
   )
 })
 
+test_that("skills example loads the bundled skill its question needs", {
+  skip_if_not_installed("yaml")
+  skip_if_not_installed("dplyr")
+  skip_if_not_installed("ggplot2")
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "load_skill", arguments = list(name = "debate")),
+    runtime_reply("Rewrite it in stages.")
+  ))
+  example <- suppressMessages(run_standalone_example(
+    "11-skills-on-request.R",
+    runtime_chat(server)
+  ))
+  expect_identical(example$loaded, "debate")
+  expect_match(example$result$response, "Rewrite it in stages.", fixed = TRUE)
+  bodies <- lapply(server$requests(), function(entry) entry$body)
+  expect_identical(bodies[[2]]$tools, bodies[[1]]$tools)
+  results <- bodies[[2]]$messages
+  expect_match(
+    results[[length(results)]]$content,
+    "You moderate a debate",
+    fixed = TRUE
+  )
+})
+
 test_that("file and hook examples perform the requested read", {
   for (name in c("02-tools.R", "04-hooks.R")) {
     env <- new.env(parent = as.environment("package:deputy"))

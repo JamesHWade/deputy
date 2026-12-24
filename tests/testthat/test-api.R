@@ -84,6 +84,7 @@ test_that("public API is deliberate", {
     "skill_create",
     "skill_load",
     "skills_list",
+    "skills_on_request",
     "is_deputy_error",
     "tool_read_file",
     "tool_read_markdown",

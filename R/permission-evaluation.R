@@ -87,6 +87,11 @@ permission_is_own_delegation <- function(tool_name, context) {
       identical(normalize_native_tool_id(tool_name), "delegate_to_agent"))
 }
 
+# The `load_skill` tool from skills_on_request(), identified the same way.
+permission_is_skill_loader <- function(context) {
+  identical(context$.deputy_internal_tool, deputy_skill_loader_marker)
+}
+
 permission_check_tool_gating <- function(
   permissions,
   tool_name,
@@ -631,6 +636,10 @@ permission_check_readonly_mode <- function(
   # Every tool call a subagent or retained agent makes is also checked against
   # this policy, so delegating can't widen what runs.
   if (permission_is_own_delegation(tool_name, context)) {
+    return(PermissionResultAllow())
+  }
+  # It returns text the host already chose, and reads and runs nothing.
+  if (permission_is_skill_loader(context)) {
     return(PermissionResultAllow())
   }
   if (isTRUE(explicitly_allowed)) {

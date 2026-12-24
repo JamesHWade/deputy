@@ -32,6 +32,7 @@ remain stable as these internal modules evolve.
 | Stateless responder wave scheduling | `R/parallel-delegate.R` |
 | S7 Skill configuration and requirement inspection | `R/skill.R` |
 | Skill directory discovery, metadata, and explicit tool loading | `R/skills.R` |
+| Offered skills and the model's `load_skill` tool | `R/skills-on-request.R` |
 | Shared governed stream generators and adapters | `R/agent-stream.R` |
 | Shared run initialization, settlement, end hooks and teardown | `R/agent-run-state.R` |
 | Run accounting, usage enforcement and fail-closed limits | `R/run-usage.R` |

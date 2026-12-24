@@ -146,8 +146,8 @@ _Avoid_: trigger, lifecycle stage
 
 **Skill**:
 A read-only configuration value bundling prompt text, tools, and metadata that
-can be loaded into an Agent to specialize it. Executable tools retain their
-caller-owned state.
+can be loaded into an Agent to specialize it, or offered for the Agent's model
+to load when a task needs it. Executable tools retain their caller-owned state.
 _Avoid_: plugin, extension, module, capability pack
 
 **Background task**:

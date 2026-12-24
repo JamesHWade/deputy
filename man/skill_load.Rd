@@ -37,8 +37,8 @@ tools:
     function: tool_my_tool
 }\if{html}{\out{</div>}}
 
-The body of \code{SKILL.md} is added to the agent's system prompt. Its optional
-YAML front matter overrides fields from \code{SKILL.yaml}:
+The body of \code{SKILL.md} is the skill's prompt. Its optional YAML front matter
+overrides fields from \code{SKILL.yaml}:
 
 \if{html}{\out{<div class="sourceCode yaml">}}\preformatted{---
 name: my_skill
