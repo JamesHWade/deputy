@@ -19,8 +19,8 @@ what that ending has: who stopped the run and the reason they gave; which
 limit and its figures; the provider's finish reason; the error and the phase
 it came from.
 
-`stop_reason` remains an open string, and `result_is_success()` remains
-`stop_reason == "complete"`. Every reason Deputy sets maps to exactly one
+`stop_reason` remains an open string. `result_is_success()` is
+`stop_reason == "complete"` for an answer that wasn't cut off. Every reason Deputy sets maps to exactly one
 ending in one internal function. A reason Deputy does not know, which can only
 have come from `interrupt(reason)` or a hook's `stop_reason`, is a stopped
 run. A run records who asked for a stop when the stop is requested, and that
@@ -181,9 +181,11 @@ delegate batch, which has no answer of its own.
   all mean an unfinished response, and nothing would tell the host.
 - **A sixth ending for a refusal.** It would differ from a cut-off answer only
   in `finish_reason`, and every host would have to handle both.
-- **Making `result_is_success()` false for a cut-off answer.** It would change
-  the meaning of an existing function for existing callers. `ending` is the
-  precise account.
+- **Leaving `result_is_success()` true for a cut-off answer.** That was the
+  first decision here, to keep the function's meaning for existing callers.
+  #324 reversed it: with refusals and paused turns counted as cut off, a check
+  that passes them is a trap, and every example that used it needed a second
+  check beside it. `ending` is still the precise account.
 - **A cap on how often `Stop` may send a run on.** The run's limits already
   bound it, and `stop_hook_active` gives a hook what it needs to stop itself.
 

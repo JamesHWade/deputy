@@ -10,10 +10,10 @@ result_is_success(result)
 \item{result}{An \link{AgentResult}.}
 }
 \value{
-\code{TRUE} if the stop reason is \code{"complete"}, meaning the model
-finished on its own. It doesn't check the answer, and it is \code{TRUE} for an
-answer the provider refused or cut short: the result's \code{cut_off} and
-\code{ending} tell those apart.
+\code{TRUE} if the model finished its answer: the stop reason is
+\code{"complete"} and the provider didn't refuse the answer or cut it short. It
+doesn't check what the answer says. The result's \code{ending} says why a run
+wasn't completed.
 }
 \description{
 Check whether a run completed

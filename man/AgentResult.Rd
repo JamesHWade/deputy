@@ -87,9 +87,9 @@ response, such as \code{"success"} or \code{"max_tokens"}, or \code{NULL} if the
 was finished: it reached a length limit, was refused, paused or broke off.
 \link{RunEnding} lists the reasons and what to do about each. Without another
 stop reason, the result has a \link{RunEndingCutOff} ending, its \code{stop_reason} is
-\code{"complete"}, and \code{result_is_success()} is \code{TRUE}. A cut-off wrap-up answer
-keeps its \link{RunEndingLimit} ending and also has \code{cut_off = TRUE}. Check
-\code{cut_off} whenever you need a whole answer.
+\code{"complete"}, since the run wasn't stopped, and \code{\link[=result_is_success]{result_is_success()}} is
+\code{FALSE}. A cut-off wrap-up answer keeps its \link{RunEndingLimit} ending and also
+has \code{cut_off = TRUE}.
 
 \code{gathered} is set when the run ended without an answer: it was stopped,
 hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider

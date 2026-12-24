@@ -246,9 +246,9 @@
   `DelegationOutcome` runtime fields `finish_reason` and `cut_off`, so a
   caller or a lead agent can tell an answer the provider cut short (the output
   token limit, the context window or a content filter) from a finished one.
-  `stop_reason` stays `"complete"` for these runs, and `result_is_success()`
-  stays `TRUE`. The run's trace span now has `deputy.finish_reason` and
-  `deputy.cut_off` attributes; its status is unchanged.
+  `stop_reason` stays `"complete"` for these runs. The run's trace span now has
+  `deputy.finish_reason` and `deputy.cut_off` attributes; its status is
+  unchanged.
 
 * The `deputy_read_tool_result` tool now says what to do when a reference
   matches no saved tool result, and signals a `deputy_tool_result_not_found`
@@ -439,6 +439,10 @@
   as an answer. A refusal has the finish reason `"content_filter"` from every
   provider, and its words, if there are any, are in `result$ending$refusal`;
   an OpenAI refusal used to look like an empty answer (#324).
+
+* `result_is_success()` is now `FALSE` when the provider refused the answer or
+  cut it off. It was `TRUE` for any run that Deputy itself didn't stop, so an
+  empty or half-written answer passed the check (#324).
 
 * Deputy no longer runs the tool calls in a response that was refused or that
   failed its schema. With `type`, it no longer extracts data from an answer

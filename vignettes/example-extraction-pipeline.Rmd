@@ -168,7 +168,7 @@ summarise_package <- function(package_dir = ".") {
       system_prompt = system_prompt
     )
     result <- agent$run_sync(task, type = type)
-    if (!result_is_success(result) || result$cut_off) {
+    if (!result_is_success(result)) {
       cli::cli_abort("A step stopped early: {class(result$ending)[[1]]}.")
     }
     result
@@ -213,8 +213,9 @@ incomplete total shouldn't pass for a real one.
 
 ## When a step fails
 
-A step can stop early because it hit a limit, or return a value that has the
-right shape but the wrong content. `result_is_success()` catches the first.
+A step can stop early because it hit a limit or the provider cut its answer
+off, or return a value that has the right shape but the wrong content.
+`result_is_success()` catches the first.
 For the second, pass a `validate` function, and optionally let the model
 correct itself with `max_corrections`:
 
