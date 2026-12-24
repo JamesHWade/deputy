@@ -416,7 +416,12 @@ test_that("by default a run that reaches its limit answers, however it is starte
     expect_true(result$ending$wrapped_up, info = name)
     expect_match(result$response, "I exported once", fixed = TRUE, info = name)
     expect_identical(result$usage$requests, 2L, info = name)
-    expect_null(server$requests()[[2L]]$body$tools, info = name)
+    expect_match(
+      request_text(server$requests()[[2L]]),
+      "Answer now",
+      fixed = TRUE,
+      info = name
+    )
   }
 })
 
