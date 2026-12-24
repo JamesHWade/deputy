@@ -237,6 +237,23 @@ test_that("a command that floods its output is stopped", {
   expect_lt(nchar(result@error), 33000)
 })
 
+test_that("R code whose result never stops printing is stopped", {
+  local_mocked_bindings(code_output_stop_bytes = 1024^2)
+
+  result <- run_r_code_impl(
+    paste(
+      "print.endless <- function(x, ...) repeat cat('more\\n')",
+      "structure(1, class = 'endless')",
+      sep = "\n"
+    ),
+    timeout_seconds = 20
+  )
+
+  expect_match(result@error, "stopped after printing more than 1 MB")
+  expect_match(result@error, "Output:\nmore\nmore\n", fixed = TRUE)
+  expect_lt(nchar(result@error), 33000)
+})
+
 test_that("an Agent's model sees both ends of a long result and can read it", {
   skip_on_os("windows")
   agent <- code_agent()

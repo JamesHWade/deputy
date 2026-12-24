@@ -37,7 +37,8 @@ run_bash_child <- function(command) {
 
 # Run `fun` in a new R process that writes to files, so that what it printed
 # survives when it is stopped. Returns the finished process and why it was
-# stopped: "time", "output", or NULL when it ended by itself.
+# stopped: "time", "output", or NULL when it ended by itself. `written` are the
+# files it writes to, whose total size is limited.
 run_code_process <- function(
   fun,
   args,
@@ -45,7 +46,8 @@ run_code_process <- function(
   stderr,
   seconds,
   working_dir,
-  env
+  env,
+  written = c(stdout, stderr)
 ) {
   process <- tryCatch(
     callr::r_bg(
@@ -71,9 +73,7 @@ run_code_process <- function(
       stopped <- "time"
       break
     }
-    if (
-      sum(file.size(c(stdout, stderr)), na.rm = TRUE) > code_output_stop_bytes
-    ) {
+    if (sum(file.size(written), na.rm = TRUE) > code_output_stop_bytes) {
       stopped <- "output"
       break
     }
@@ -247,7 +247,8 @@ run_r_code_impl <- function(
     stderr = "2>&1",
     seconds = limit$seconds,
     working_dir = working_dir,
-    env = env
+    env = env,
+    written = c(printed, result)
   )
   text <- read_outputs(
     printed,
@@ -257,7 +258,8 @@ run_r_code_impl <- function(
   if (!is.null(run$stopped)) {
     return(code_failure(
       stopped_text("The R code", run$stopped, limit),
-      text$first
+      # The result is there when printing it is what ran long.
+      paste(Filter(nzchar, text), collapse = "\n")
     ))
   }
   status <- run$process$get_exit_status()
