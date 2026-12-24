@@ -58,8 +58,8 @@ The embedded session is the same execution snapshot used by `save_session()` /
 `load_session()`, captured before ellmer fills an interrupted batch with error
 results. Loading a separately saved Chat does not consume an approval or replay
 its tool. Hosts retain their complete conversation archive separately; no second
-conversation tree is introduced. A shinychat adapter remains optional and must
-use a supported public released contract tracked in #66, never private fields.
+conversation tree is introduced. Any shinychat integration uses its public,
+released APIs, never private fields.
 
 Session offloads and checkpoint metadata preserve serializable S3 data, including
 data frames, factors, dates and custom classed lists, with their attributes.

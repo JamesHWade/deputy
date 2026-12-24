@@ -45,7 +45,7 @@ ADR-0003's host-owned storage boundary remains. This is one in-memory selected
 path, not a conversation database, branch tree, identity service, or retrieval
 API. Hosts own persistence and access control. A host may persist snapshots
 explicitly; Deputy does not open a history store or call private shinychat APIs.
-Headless shinychat branching remains a separate upstream question under #66.
+An adapter for shinychat history outside a Shiny session is not planned (#66).
 
 Retaining history uses memory proportional to the selected conversation and
 increases snapshot size. `ContextPolicy(max_tokens)` bounds model input, not
