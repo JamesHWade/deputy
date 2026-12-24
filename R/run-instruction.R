@@ -7,6 +7,7 @@ run_instruction_kinds <- c(
   "background_tasks",
   "shortened_results",
   "stop_hook",
+  "hook_context",
   "structured_correction",
   "structured_extraction"
 )
@@ -32,6 +33,8 @@ run_instruction_kinds <- c(
 #'   * `"shortened_results"`: which large tool results were shortened for
 #'     that answer.
 #'   * `"stop_hook"`: the message of a [HookResultStop()] that sends a run on.
+#'   * `"hook_context"`: the `additional_context` of a [HookResultPreToolUse()]
+#'     or [HookResultPostToolUse()], after the tool results it came with.
 #'   * `"structured_correction"`: validation feedback asking for a corrected
 #'     structured result.
 #'   * `"structured_extraction"`: the request for a structured result at the

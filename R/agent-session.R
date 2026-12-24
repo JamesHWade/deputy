@@ -24,7 +24,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
             private$.session_id
           ),
           run_context = private$snapshot_run_context(),
-          appended_hook_context_hashes = private$appended_hook_context_hashes,
           file_checkpoint_state = if (is.null(private$.file_checkpoints)) {
             NULL
           } else {
@@ -44,6 +43,11 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       # model reads; a conversation that showed none has no field.
       session$activity <- activity_saved_entries(self)
       session$notes <- overlay_session_entries(private$.note_overlay)
+      # Hooks' text no request has carried yet; usually there is none.
+      settle_hook_context(self)
+      if (length(private$.hook_context)) {
+        session$hook_context <- private$.hook_context
+      }
       session
     },
 
@@ -76,7 +80,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       required_fields <- c(
         "tool_result_envelopes",
         "run_context",
-        "appended_hook_context_hashes",
         "file_checkpoint_state",
         "metadata"
       )
@@ -137,21 +140,15 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
         }
       )
 
-      restored_hashes <- tryCatch(
-        {
-          as.character(session$appended_hook_context_hashes)
-        },
-        error = function(error) {
-          abort_session_load(
-            c(
-              "Invalid session file - hook context hashes are malformed",
-              "x" = error$message
-            ),
-            path = source,
-            parent = error
-          )
-        }
-      )
+      restored_hook_context <- session$hook_context %||% character()
+      if (
+        !is.character(restored_hook_context) || anyNA(restored_hook_context)
+      ) {
+        abort_session_load(
+          "Invalid session file - hook context must be text",
+          path = source
+        )
+      }
       # Checked against the turns being restored, before anything changes.
       restored_activity <- activity_session_overlay(session, source)
       restored_notes <- note_session_overlay(session, source)
@@ -224,7 +221,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
 
       private$.run_context <- restored_run_context
       private$last_run_context <- clone_run_context(restored_run_context)
-      private$appended_hook_context_hashes <- restored_hashes
+      private$.hook_context <- restored_hook_context
       # Saved usage describes the saving Agent's prompt, tools and any later
       # rewrite, none of which a load restores, so none of it is reused.
       private$.usage_stale_turns <- length(private$.chat$get_turns())

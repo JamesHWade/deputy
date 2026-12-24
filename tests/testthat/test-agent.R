@@ -366,7 +366,6 @@ test_that("Agent save_session creates file", {
       "compaction_summary",
       "tool_result_envelopes",
       "run_context",
-      "appended_hook_context_hashes",
       "file_checkpoint_state",
       "metadata"
     )
@@ -464,7 +463,7 @@ test_that("Agent load_session validates payload before mutating conversation", {
       compaction_summary = NULL,
       tool_result_envelopes = list(),
       run_context = list(),
-      appended_hook_context_hashes = new.env(parent = emptyenv()),
+      hook_context = new.env(parent = emptyenv()),
       file_checkpoint_state = NULL,
       metadata = list(session_id = "malformed-session")
     ),
@@ -484,7 +483,6 @@ test_that("Agent load_session validates payload before mutating conversation", {
       turns = list(create_mock_user_turn("unsafe session")),
       system_prompt = "unsafe prompt",
       run_context = list(),
-      appended_hook_context_hashes = character(),
       file_checkpoint_state = NULL,
       metadata = list()
     ),

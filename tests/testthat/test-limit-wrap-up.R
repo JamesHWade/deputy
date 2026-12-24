@@ -3480,7 +3480,10 @@ test_that("an async PostToolUse hook is bounded by the wrap-up grace period and 
   follow_up <- agent$run_sync("Follow up")
   expect_identical(follow_up$stop_reason, "complete")
   expect_no_match(
-    paste(agent$get_system_prompt() %||% "", collapse = "\n"),
+    as.character(jsonlite::toJSON(
+      server$requests()[[3]]$body,
+      auto_unbox = TRUE
+    )),
     "LATE-HOOK-CONTEXT",
     fixed = TRUE
   )

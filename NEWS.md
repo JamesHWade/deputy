@@ -325,6 +325,17 @@
   It used to drop the summary unless the new prompt contained it. Pass
   `keep_summary = FALSE` to drop it.
 
+* The `additional_context` of a `PreToolUse` or `PostToolUse` hook now goes to
+  the model as a message after the tool results. It used to be added to the
+  system prompt. Current Claude and GPT models tie their reasoning to the
+  system prompt, so changing it during a task could fail the request or lose
+  the reasoning, and it always lost the prompt cache. The message is a
+  `ContentRunInstruction()` of kind `"hook_context"`. The same text is sent
+  once, and again if compaction removed it. Text from a hook that stopped the
+  run goes with the next message, also after `$save_session()` and
+  `$load_session()`. Sessions saved by this version don't load in earlier
+  ones (#319).
+
 * `subagent_activity_info()` says which subagent call a tool card shown by
   `subagent_chat_activity()` is, including `root_tool_call_id`, the lead's
   tool call that delegated the work. `tool_result_reference()` finds a tool

@@ -227,9 +227,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       after_pre_tool <- function(hook_result) {
         # Check hook result
         if (S7::S7_inherits(hook_result, HookResultPreToolUse)) {
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           # Check continue field - signal to stop after this tool
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$request_stream_stop(
@@ -479,9 +477,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             suppress_output = hook_result$suppress_output,
             updated_tool_output = hook_result$updated_tool_output
           )
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$should_stop <- TRUE
             private$stop_reason <- hook_result$stop_reason %||%

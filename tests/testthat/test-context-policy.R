@@ -833,7 +833,7 @@ test_that("repeated compaction preserves prompt additions after the summary", {
   ))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "First summary")
-  agent$.__enclos_env__$private$append_hook_context("Keep this context")
+  agent$load_skill(skill_create("house", prompt = "Keep this context"))
   chat$set_turns(list(
     create_mock_user_turn("Q2"),
     create_mock_assistant_turn("A2"),
@@ -884,22 +884,6 @@ test_that("set_system_prompt recovers a retained compaction summary", {
   expect_match(agent$get_system_prompt(), "Keep this addition", fixed = TRUE)
 })
 
-test_that("set_system_prompt resets hook-context de-duplication", {
-  agent <- Agent$new(chat = create_mock_chat())
-  context <- "Required repeated hook context"
-  agent$.__enclos_env__$private$append_hook_context(context)
-
-  agent$set_system_prompt("Replacement prompt")
-  agent$.__enclos_env__$private$append_hook_context(context)
-
-  expect_match(agent$get_system_prompt(), "Replacement prompt", fixed = TRUE)
-  expect_match(agent$get_system_prompt(), context, fixed = TRUE)
-  expect_length(
-    agent$.__enclos_env__$private$appended_hook_context_hashes,
-    1L
-  )
-})
-
 test_that("set_turns clears compacted history but preserves prompt additions", {
   chat <- create_mock_chat()
   chat$set_system_prompt("Base prompt")
@@ -910,7 +894,7 @@ test_that("set_turns clears compacted history but preserves prompt additions", {
   ))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "History to clear")
-  agent$.__enclos_env__$private$append_hook_context("Keep this context")
+  agent$load_skill(skill_create("house", prompt = "Keep this context"))
 
   agent$set_turns(list())
 

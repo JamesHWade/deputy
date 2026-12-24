@@ -501,7 +501,11 @@ limit_wrap_up_estimate <- function(agent, status, results) {
       system_prompt = private$.chat$get_system_prompt(),
       tools = list(),
       turns = private$.chat$get_turns(),
-      messages = c(results, list(limit_wrap_up_message(status))),
+      messages = c(
+        waiting_hook_context(agent),
+        results,
+        list(limit_wrap_up_message(status))
+      ),
       use_usage = TRUE,
       usage_after = private$.usage_stale_turns,
       frame_snapshots = private$.frame_snapshots
@@ -520,7 +524,11 @@ limit_wrap_up_estimate_turns <- function(agent, status, turns, results) {
       system_prompt = private$.chat$get_system_prompt(),
       tools = list(),
       turns = turns,
-      messages = c(results, list(limit_wrap_up_message(status))),
+      messages = c(
+        waiting_hook_context(agent),
+        results,
+        list(limit_wrap_up_message(status))
+      ),
       use_usage = FALSE,
       usage_after = private$.usage_stale_turns,
       frame_snapshots = private$.frame_snapshots

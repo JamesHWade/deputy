@@ -58,30 +58,44 @@ request_start_async <- function(agent, private, turns) {
     rlang::cnd_signal(error)
   }
   run_after_hooks <- function() {
+    state <- private$current_run_state
+    pending <- utils::tail(turns, 1L)[[1L]]
+    # A round's results go on with what hooks said about its calls.
+    context <- if (!is.null(state) && has_tool_results(pending)) {
+      waiting_hook_context(agent)
+    }
+    start_request <- function(ignored = NULL) {
+      if (length(context)) {
+        hand_over_hook_context(agent)
+      }
+      begin_model_request(agent)
+    }
     # All tool results have settled; ellmer has not stored or dispatched
     # the pending user turn yet. Count its contents without appending it.
     # Compaction rewrites the system prompt and the turns the model is
     # working from, so inside a run it waits for the next run unless the
     # context has passed the policy's in-run ceiling. A run waiting to wrap
-    # up stops at this request, so there is nothing to compact for.
-    state <- private$current_run_state
+    # up stops at this request, so there is nothing to compact for. A request
+    # that follows a round's results with hook context was prepared with them.
+    prepared <- isTRUE(state$hook_context_prepared)
+    if (prepared) {
+      state$hook_context_prepared <- FALSE
+    }
     if (
-      state$task_requests > 0L &&
+      !prepared &&
+        state$task_requests > 0L &&
         !isTRUE(state$wrap_up_active) &&
         is.null(state$wrap_up_pending)
     ) {
-      pending <- utils::tail(turns, 1L)[[1L]]
       compacted <- private$maybe_auto_compact(
-        messages = pending@contents,
+        messages = c(pending@contents, context),
         mid_run = TRUE
       )
       if (promises::is.promising(compacted)) {
-        return(promises::then(compacted, function(ignored) {
-          begin_model_request(agent)
-        }))
+        return(promises::then(compacted, start_request))
       }
     }
-    begin_model_request(agent)
+    start_request()
   }
   tryCatch(
     {
@@ -111,17 +125,19 @@ request_start_async <- function(agent, private, turns) {
   )
 }
 
+has_tool_results <- function(turn) {
+  inherits(turn, "ellmer::UserTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolResult"
+    ))
+}
+
 retain_pending_tool_results <- function(agent, request_turns) {
   pending <- utils::tail(request_turns, 1L)[[1L]]
-  if (
-    !inherits(pending, "ellmer::UserTurn") ||
-      !any(vapply(
-        pending@contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolResult"
-      ))
-  ) {
+  if (!has_tool_results(pending)) {
     return(invisible(NULL))
   }
   private <- agent$.__enclos_env__$private
@@ -183,15 +199,10 @@ clone_governed_chat <- function(chat) {
   cloned
 }
 
-begin_model_request <- function(agent) {
+# Stops a run that may not make its next model request.
+check_model_request <- function(agent) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
-  if (is.null(state)) {
-    return(invisible(NULL))
-  }
-  # The round before this request has its results stored; only the next
-  # round's can be left behind (retain_settled_tool_results()).
-  state$settled_results <- NULL
   if (isTRUE(state$wrap_up_active)) {
     # The one request the limit leaves for an answer; it is not checked
     # against the limit that allowed it. Recheck the shared budget now that
@@ -222,6 +233,19 @@ begin_model_request <- function(agent) {
       class = c("deputy_run_stopped", "deputy_error")
     )
   }
+  invisible(NULL)
+}
+
+begin_model_request <- function(agent) {
+  private <- agent$.__enclos_env__$private
+  state <- private$current_run_state
+  if (is.null(state)) {
+    return(invisible(NULL))
+  }
+  # The round before this request has its results stored; only the next
+  # round's can be left behind (retain_settled_tool_results()).
+  state$settled_results <- NULL
+  check_model_request(agent)
   if (isTRUE(state$wrap_up_active)) {
     state$wrap_up_requests <- state$wrap_up_requests + 1L
     private$record_run_event(private$agent_event(
@@ -252,6 +276,7 @@ end_model_request <- function(agent, turn) {
     return(invisible(NULL))
   }
   state$response_seen <- TRUE
+  settle_hook_context(agent)
   # ellmer ends a request that was stopped part way with the partial turn:
   # an answer cut off is not the answer, and the run hands back instead.
   if (

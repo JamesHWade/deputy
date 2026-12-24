@@ -18,6 +18,8 @@ collected, given with that instruction.
 \item \code{"shortened_results"}: which large tool results were shortened for
 that answer.
 \item \code{"stop_hook"}: the message of a \code{\link[=HookResultStop]{HookResultStop()}} that sends a run on.
+\item \code{"hook_context"}: the \code{additional_context} of a \code{\link[=HookResultPreToolUse]{HookResultPreToolUse()}}
+or \code{\link[=HookResultPostToolUse]{HookResultPostToolUse()}}, after the tool results it came with.
 \item \code{"structured_correction"}: validation feedback asking for a corrected
 structured result.
 \item \code{"structured_extraction"}: the request for a structured result at the

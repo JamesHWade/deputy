@@ -247,6 +247,16 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         return(FALSE)
       }
       contents <- tryCatch(turn@contents, error = function(e) list())
+      # Hook context belongs to the round of tool calls it follows.
+      from_hook <- vapply(
+        contents,
+        is_run_instruction,
+        logical(1),
+        kind = "hook_context"
+      )
+      if (length(contents) && all(from_hook)) {
+        return(FALSE)
+      }
       !any(vapply(
         contents,
         inherits,

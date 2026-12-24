@@ -269,6 +269,7 @@ Agent <- R6::R6Class(
       if (switching) {
         private$.activity_overlay <- list()
         private$.note_overlay <- list()
+        private$.hook_context <- character()
         # Usage the new Chat's turns report is its own, as for a new Agent.
         private$.usage_stale_turns <- 0L
         unmark_chat_owner(previous_chat, self)
@@ -1400,6 +1401,8 @@ Agent <- R6::R6Class(
       split <- activity_split(value)
       notes <- note_split(split$turns, private$.notes$filter)
       private$.conversation_state$replace(private$.chat, notes$turns)
+      # Text a hook gave about the conversation just replaced.
+      private$.hook_context <- character()
       # An emptied conversation is a new one: shinychat's "new chat" and
       # deleting the open conversation both end here, and neither tells the
       # host's callbacks. Keeping the old ID would file subagents started
@@ -1461,7 +1464,6 @@ Agent <- R6::R6Class(
         )
       }
       private$.conversation_state$set_prompt(private$.chat, prompt)
-      private$appended_hook_context_hashes <- character()
       invisible(self)
     },
 
@@ -2773,9 +2775,9 @@ Agent <- R6::R6Class(
         invisible(event)
       },
 
-      # Track hashes of hook-supplied additional_context chunks already appended
-      # to the system prompt so repeated hook returns don't grow it unboundedly.
-      appended_hook_context_hashes = character(),
+      # Text from hooks' `additional_context` that no request has carried yet
+      # (hook-context.R).
+      .hook_context = character(),
 
       notify = function(message, level = "info", code = NULL, ...) {
         hook_unawaited(private$fire_hook(
@@ -2864,44 +2866,6 @@ Agent <- R6::R6Class(
           context[[field]] <- correlation[[field]]
         }
         context
-      },
-
-      append_hook_context = function(additional_context) {
-        if (is.null(additional_context)) {
-          return(invisible(NULL))
-        }
-
-        context_text <- paste(as.character(additional_context), collapse = "\n")
-        if (!nzchar(trimws(context_text))) {
-          return(invisible(NULL))
-        }
-
-        # De-duplicate by content hash. A hook that fires on every tool call
-        # with the same context would otherwise grow the system prompt without
-        # bound and inflate every subsequent persisted session payload.
-        chunk_hash <- digest::digest(context_text, algo = "sha1")
-        if (chunk_hash %in% private$appended_hook_context_hashes) {
-          return(invisible(NULL))
-        }
-        private$appended_hook_context_hashes <- c(
-          private$appended_hook_context_hashes,
-          chunk_hash
-        )
-
-        current_prompt <- private$.chat$get_system_prompt() %||% ""
-        private$.conversation_state$set_prompt(
-          private$.chat,
-          paste(
-            current_prompt,
-            "",
-            "# Hook Additional Context",
-            context_text,
-            sep = "\n"
-          ),
-          reconcile = FALSE
-        )
-
-        invisible(NULL)
       },
 
       get_last_response = function() {

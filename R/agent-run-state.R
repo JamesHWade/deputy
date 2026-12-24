@@ -424,6 +424,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$resolve_result <- NULL
       state$reject_result <- NULL
       state$interrupt_before_start <- NULL
+      state$hook_context_due <- FALSE
+      state$hook_context_prepared <- FALSE
       state
     },
 

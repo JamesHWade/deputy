@@ -85,6 +85,7 @@ deputy/
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up
 │   ├── wrap-up-handback.R  # What a run stopped before it answered hands back
 │   ├── run-instruction.R   # ContentRunInstruction: user messages Deputy writes itself
+│   ├── hook-context.R      # Tool hooks' additional_context, sent after the round's results
 │   ├── stall-detection.R   # Canonical repeated-tool progress signal
 │   ├── permissions.R       # S7 permission configuration and public evaluation
 │   ├── permission-evaluation.R # Internal tool gating and capability evaluation
@@ -510,6 +511,17 @@ observed-limit semantics, and the boundary with future background agents.
 
 Tests use httpuv (Suggests) in a separate local R process for a real ellmer
 streaming fixture; no external API or credentials are required.
+
+Once a conversation has started, Deputy only adds to its end (ADR-0039):
+current models tie reasoning to the exact system prompt, tools and turns before
+it. Never change those from inside a run; put what Deputy has to say in a
+`ContentRunInstruction` at the end. A tool hook's `additional_context` waits in
+`.hook_context` and goes after the round's results: `request_start_async()`
+ends ellmer's stream before the request and `governed_run_stream()` goes on in
+a new one. Test such paths with `local_wire_model()` and `expect_only_grows()`
+(`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
+the Claude and OpenAI Responses formats. Compaction, structured extraction and
+host-made changes are the exceptions.
 
 Automatic compaction runs after SessionStart/UserPromptSubmit and between tool
 rounds at ellmer's request-start boundary. Its isolated summary streams share
