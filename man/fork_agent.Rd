@@ -38,8 +38,9 @@ own tools, system prompt and permissions: the fork brings only the
 conversation. See \code{vignette("retained-agents")}.
 }
 \details{
-Files uploaded with \verb{$file_upload()} stay in the conversation when \code{agent}
-uses the same provider, address and credentials as \code{parent}. Otherwise
-\code{agent} couldn't open them, so each is replaced by a note that names it, and
-the omissions in the delegation's manifest include \code{"provider_upload"}.
+A file uploaded with \verb{$file_upload()} stays when it is also in \code{parent}'s own
+conversation and \code{agent} uses the same provider, address and credentials as
+\code{parent}. Any other upload is replaced by a note that names it, because
+\code{agent} might not be able to open it, and the omissions in the delegation's
+manifest include \code{"provider_upload"}.
 }

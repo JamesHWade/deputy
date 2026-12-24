@@ -396,6 +396,14 @@ ConversationState <- R6::R6Class(
       snapshot
     },
 
+    # Puts notes in place of uploads the Chat can no longer open, in the turns
+    # compaction set aside. Hosts take turns from there too, for a fork or to
+    # go back to an earlier message.
+    replace_retained_uploads = function() {
+      private$.retained_turns <- replace_uploads(private$.retained_turns)
+      invisible(NULL)
+    },
+
     replace = function(chat, turns) {
       private$transaction(
         chat,

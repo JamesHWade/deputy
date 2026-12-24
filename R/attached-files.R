@@ -148,18 +148,22 @@ shares_uploads <- function(from, to) {
   )
 }
 
-# Puts a note in place of each uploaded file, in turns or in contents. Files
-# sent with the message itself work anywhere and stay.
-replace_uploads <- function(x) {
+# Puts a note in place of each uploaded file, in turns or in contents, except
+# those whose key is in `keep`. Files sent with the message itself work
+# anywhere and stay.
+replace_uploads <- function(x, keep = character()) {
   lapply(x, function(item) {
     if (inherits(item, "ellmer::Turn")) {
-      item@contents <- replace_uploads(item@contents)
-    } else if (inherits(item, "ellmer::ContentUploaded")) {
+      item@contents <- replace_uploads(item@contents, keep)
+    } else if (
+      inherits(item, "ellmer::ContentUploaded") &&
+        !attached_file_key(item) %in% keep
+    ) {
       item <- ellmer::ContentText(paste0(
         "[Attached file: ",
         attached_file_label(item),
-        ". It was uploaded with another provider account, so you can't open ",
-        "it. If you need it, say so, so that it can be attached again.]"
+        ". You can't open this file. If you need it, say so, so that it can ",
+        "be attached again.]"
       ))
     }
     item
@@ -169,17 +173,33 @@ replace_uploads <- function(x) {
 # The uploaded files in `x`, turns or contents, that can't move from the Chat
 # `from` to the Chat `to`, as labels. NULL when all can.
 lost_uploads <- function(x, from, to) {
-  labels <- upload_labels(x)
+  labels <- each_upload(x, attached_file_label)
   # Credentials are only asked for when there is a file to open with them.
   if (length(labels) && !shares_uploads(from, to)) labels
 }
 
-upload_labels <- function(x) {
+# The keys of the uploads in `turns` that `child` can open, for a fork made
+# for it by `parent`. Turns don't say which account a file was uploaded with.
+# A file in the parent's own conversation is one its Chat can open, because a
+# move to another account replaces the rest. Any other file is taken for one
+# the child can't open.
+fork_uploads_kept <- function(turns, parent, child) {
+  known <- intersect(
+    each_upload(turns, attached_file_key),
+    each_upload(parent$get_turns(), attached_file_key)
+  )
+  shared <- length(known) &&
+    shares_uploads(agent_private(parent)$.chat, agent_private(child)$.chat)
+  if (shared) known else character()
+}
+
+# `f` of each uploaded file in `x`, turns or contents, without repeats.
+each_upload <- function(x, f) {
   unique(unlist(lapply(x, function(item) {
     if (inherits(item, "ellmer::Turn")) {
-      upload_labels(item@contents)
+      each_upload(item@contents, f)
     } else if (inherits(item, "ellmer::ContentUploaded")) {
-      attached_file_label(item)
+      f(item)
     }
   })))
 }

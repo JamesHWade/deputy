@@ -435,6 +435,11 @@ try_chat_fallback <- function(agent, condition, messages) {
   )
   sent <- state$dispatch_turns
   left_out <- lost_uploads(c(sent, messages), private$.chat, replacement)
+  retained_lost <- !is.null(lost_uploads(
+    private$.conversation_state$retained_turns(),
+    private$.chat,
+    replacement
+  ))
   if (!is.null(left_out)) {
     sent <- replace_uploads(sent)
     messages <- replace_uploads(messages)
@@ -448,6 +453,9 @@ try_chat_fallback <- function(agent, condition, messages) {
   unmark_chat_owner(private$.chat, agent)
   mark_chat_owner(replacement, agent)
   private$.chat <- replacement
+  if (retained_lost) {
+    private$.conversation_state$replace_retained_uploads()
+  }
   replacement$on_tool_request(private$handle_tool_request)
   replacement$on_tool_result(private$handle_tool_result)
   rebind_tool_observers(agent)
@@ -563,7 +571,9 @@ replace_agent_chat <- function(agent, chat) {
   moved_turns <- portable_turns(old$get_turns())
   kept <- attr(moved_turns, "kept")
   attr(moved_turns, "kept") <- NULL
-  if (!is.null(lost_uploads(moved_turns, old, chat))) {
+  retained <- private$.conversation_state$retained_turns()
+  uploads_lost <- !is.null(lost_uploads(c(retained, moved_turns), old, chat))
+  if (uploads_lost) {
     moved_turns <- replace_uploads(moved_turns)
   }
   # The old Chat is untouched until the move succeeds; only the observer
@@ -599,6 +609,9 @@ replace_agent_chat <- function(agent, chat) {
   # Microcompacted results are keyed by position; dropped turns shift them.
   # Remap the state only after the destination Chat has been rewired.
   private$.conversation_state$remap_context(chat, kept)
+  if (uploads_lost) {
+    private$.conversation_state$replace_retained_uploads()
+  }
   offset <- private$.conversation_state$position_offset(chat)
   private$.activity_overlay <- overlay_remap(
     private$.activity_overlay,

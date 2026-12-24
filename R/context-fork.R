@@ -790,10 +790,11 @@ context_fork_reauthorize <- function(entry) {
 #' own tools, system prompt and permissions: the fork brings only the
 #' conversation. See `vignette("retained-agents")`.
 #'
-#' Files uploaded with `$file_upload()` stay in the conversation when `agent`
-#' uses the same provider, address and credentials as `parent`. Otherwise
-#' `agent` couldn't open them, so each is replaced by a note that names it, and
-#' the omissions in the delegation's manifest include `"provider_upload"`.
+#' A file uploaded with `$file_upload()` stays when it is also in `parent`'s own
+#' conversation and `agent` uses the same provider, address and credentials as
+#' `parent`. Any other upload is replaced by a note that names it, because
+#' `agent` might not be able to open it, and the omissions in the delegation's
+#' manifest include `"provider_upload"`.
 #'
 #' @param parent The `Agent` that will own the new conversation.
 #' @param agent A new `Agent` whose agent and session IDs differ from
@@ -834,10 +835,9 @@ fork_agent <- function(
   receipt <- context_fork_authorize(fork, authorize)
   turns <- context_fork_replay(fork)
   omissions <- fork$omissions
-  parent_chat <- agent_private(parent)$.chat
-  child_chat <- agent_private(agent)$.chat
-  if (!is.null(lost_uploads(turns, parent_chat, child_chat))) {
-    turns <- replace_uploads(turns)
+  kept <- fork_uploads_kept(turns, parent, agent)
+  if (length(setdiff(each_upload(turns, attached_file_key), kept))) {
+    turns <- replace_uploads(turns, keep = kept)
     omissions <- unique(c(omissions, "provider_upload"))
   }
   manifest <- context_fork_manifest(

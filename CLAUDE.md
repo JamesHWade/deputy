@@ -543,8 +543,10 @@ request from the removed turns, then the most recent rounds from a cut that
 leaves the kept turns and stays in `get_turns()`. Files attached to removed
 messages are listed in that message (`removed_file_lines()`). An uploaded file is
 only readable with the same provider class, base URL and credentials
-(`shares_uploads()`); a fallback, `set_chat()` or `fork_agent()` to another
-account puts a note in its place (`R/attached-files.R`). The summary request goes on with
+(`shares_uploads()`); a fallback or `set_chat()` to another account puts a note
+in its place, also in the turns compaction set aside, and `fork_agent()` keeps
+only files that are in the parent's own conversation (`fork_uploads_kept()`,
+`R/attached-files.R`). The summary request goes on with
 the conversation, with stand-in tools that refuse, and falls back to the turns
 quoted as text (`compaction_steps()`, `compaction_next_step()`). Summary streams
 share the run's budget and cancellation controller. ContextPolicy's explicit summary

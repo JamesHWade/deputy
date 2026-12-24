@@ -276,7 +276,7 @@ test_that("a fallback on another account gets a note for each upload", {
   for (body in c(other$bodies(), last$bodies())) {
     json <- wire_json(body)
     expect_no_match(json, "file_report|file_notes")
-    expect_length(sent_with(body, "another provider account"), 2L)
+    expect_length(sent_with(body, "You can't open this file"), 2L)
     # What was sent with the message works anywhere.
     expect_length(sent_with(body, "cGRm"), 1L)
   }
@@ -335,36 +335,43 @@ test_that("uploads are shared by address and credentials, not by model", {
   expect_false(shares_uploads(chat(), expired))
 })
 
-test_that("a fork keeps an attached upload the new agent can open", {
-  fork <- ContextFork(
+report_fork <- function(turns) {
+  ContextFork(
     owner_id = "owner",
     conversation_id = "conversation",
     branch_id = "main",
     revision = "1",
-    fork_point = 2L,
-    turns = list(
-      ellmer::UserTurn(list(
-        test_upload(secret = "PRIVATE"),
-        ellmer::ContentText("Summarize this report")
-      )),
-      create_mock_assistant_turn("It covers Q3.")
-    )
+    fork_point = length(turns),
+    turns = turns
   )
-  authorize <- function(meta) {
-    meta[c("owner_id", "conversation_id", "branch_id", "revision")]
-  }
+}
+
+authorize_fork <- function(meta) {
+  meta[c("owner_id", "conversation_id", "branch_id", "revision")]
+}
+
+test_that("a fork keeps an attached upload the new agent can open", {
+  turns <- list(
+    ellmer::UserTurn(list(
+      test_upload(secret = "PRIVATE"),
+      ellmer::ContentText("Summarize this report")
+    )),
+    create_mock_assistant_turn("It covers Q3.")
+  )
+  fork <- report_fork(turns)
   allow <- DelegationDisclosure(authorize = function(requester, scope) TRUE)
   model <- local_wire_model("claude", list("Page two."))
   other <- local_wire_model("claude", list("Page two."))
 
   for (same in c(TRUE, FALSE)) {
     owner <- Agent$new(model$chat(), delegation_disclosure = allow)
+    owner$set_turns(turns)
     source <- if (same) model else other
     handle <- fork_agent(
       owner,
       Agent$new(source$chat()),
       fork,
-      authorize,
+      authorize_fork,
       usage_limits = UsageLimits(max_requests = 3)
     )
     owner$continue_agent(
@@ -374,7 +381,7 @@ test_that("a fork keeps an attached upload the new agent can open", {
     )
     sent <- utils::tail(source$bodies(), 1L)[[1]]
     expect_length(sent_with(sent, "file_report"), as.integer(same))
-    expect_length(sent_with(sent, "another provider account"), 1L - same)
+    expect_length(sent_with(sent, "You can't open this file"), 1L - same)
 
     view <- owner$inspect_subagents("host", transcript = TRUE)[[1]]
     expect_identical(
@@ -400,6 +407,88 @@ test_that("a fork keeps an attached upload the new agent can open", {
       expect_match(seen@text, "\"report.pdf\" (application/pdf)", fixed = TRUE)
     }
   }
+})
+
+test_that("a fork keeps only the uploads of its owner's own conversation", {
+  first <- local_wire_model("claude", list("It covers Q3."))
+  second <- local_wire_model("claude", list("Page two."))
+  # The files the new agent is sent, on the owner's account.
+  files <- function(owner, fork) {
+    handle <- fork_agent(
+      owner,
+      Agent$new(second$chat()),
+      fork,
+      authorize_fork,
+      usage_limits = UsageLimits(max_requests = 1)
+    )
+    owner$continue_agent(handle, "Where?", UsageLimits(max_requests = 1))
+    sent <- utils::tail(second$bodies(), 1L)[[1]]
+    c(
+      report = length(sent_with(sent, "file_report")),
+      plan = length(sent_with(sent, "file_plan")),
+      notes = length(sent_with(sent, "You can't open this file"))
+    )
+  }
+
+  # The owner has moved to another account since the fork was made.
+  owner <- Agent$new(first$chat())
+  owner$run_sync(list(test_upload(), "Summarize this report"))
+  fork <- report_fork(owner$get_turns())
+  owner$set_chat(second$chat())
+  expect_identical(files(owner, fork), c(report = 0L, plan = 0L, notes = 1L))
+
+  # One file is the owner's and one comes from a conversation it never had.
+  plan <- ellmer::UserTurn(list(
+    test_upload(uri = "file_plan", filename = "plan.pdf"),
+    ellmer::ContentText("And this plan")
+  ))
+  owner <- Agent$new(second$chat())
+  owner$set_turns(list(plan, create_mock_assistant_turn("Read.")))
+  fork <- report_fork(c(fork$turns, owner$get_turns()))
+  expect_identical(files(owner, fork), c(report = 0L, plan = 1L, notes = 1L))
+})
+
+test_that("a move to another account also leaves uploads compaction removed", {
+  withr::local_options(ellmer_max_tries = 1)
+  uploads <- function(agent) {
+    length(each_upload(agent$get_turns(), attached_file_label))
+  }
+  compacted <- function(replies, ...) {
+    model <- local_wire_model("claude", replies, .local_envir = parent.frame())
+    agent <- Agent$new(model$chat(), ...)
+    agent$set_turns(list(
+      ellmer::UserTurn(list(test_upload(), ellmer::ContentText("Summarize"))),
+      create_mock_assistant_turn("It covers Q3."),
+      ellmer::UserTurn("Thanks"),
+      create_mock_assistant_turn("Glad to help.")
+    ))
+    agent$compact(keep_last = 2, summary = "Short.")
+    expect_identical(uploads(agent), 1L)
+    list(agent = agent, model = model)
+  }
+  other <- local_wire_model("claude", list("Sure."))
+
+  moved <- compacted(list("Sure."))
+  moved$agent$set_chat(moved$model$chat())
+  expect_identical(uploads(moved$agent), 1L)
+  moved$agent$set_chat(other$chat())
+  expect_identical(uploads(moved$agent), 0L)
+  expect_length(moved$agent$get_turns(), 4L)
+  # The host goes back to the message that had the file.
+  moved$agent$set_turns(moved$agent$get_turns()[1:2])
+  moved$agent$run_sync("Go on")
+  sent <- utils::tail(other$bodies(), 1L)[[1]]
+  expect_length(sent_with(sent, "file_report"), 0L)
+  expect_length(sent_with(sent, "report.pdf"), 1L)
+
+  fallen <- compacted(
+    list(runtime_failure()),
+    fallback_chats = list(other$chat())
+  )
+  fallen$agent$run_sync("Go on")
+  expect_length(runtime_events(fallen$agent, "fallback"), 1L)
+  expect_identical(uploads(fallen$agent), 0L)
+  expect_length(fallen$agent$get_turns(), 6L)
 })
 
 test_that("a saved session keeps uploads and the list of removed files", {
