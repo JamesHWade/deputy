@@ -43,7 +43,7 @@ test_that("set_chat() moves the prompt, history and tools to the new Chat", {
   expect_length(turns[[2]]@contents, 1L)
   expect_s3_class(turns[[2]]@contents[[1]], "ellmer::ContentText")
   expect_identical(turns[[2]]@contents[[1]]@text, "Answer")
-  expect_named(new$get_tools(), "lookup")
+  expect_named(new$get_tools(), c("lookup", "deputy_read_tool_result"))
   expect_length(old$get_tools(), 0L)
   expect_identical(agent$get_model(), "claude-sonnet-4-5")
   expect_identical(agent$set_chat(new), agent)
@@ -186,7 +186,7 @@ test_that("a failed set_chat() leaves both Chats as they were", {
   expect_length(new$get_turns(), 0L)
   expect_identical(agent$get_system_prompt(), "Be brief.")
   expect_length(agent$get_turns(), 1L)
-  expect_named(agent$get_tools(), "lookup")
+  expect_named(agent$get_tools(), c("lookup", "deputy_read_tool_result"))
 })
 
 test_that("set_chat() rewires tool observers and leaves the old Chat inert", {

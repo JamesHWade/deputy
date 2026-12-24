@@ -336,6 +336,15 @@
   `$load_session()`. Sessions saved by this version don't load in earlier
   ones (#319).
 
+* An agent with tools now has the `deputy_read_tool_result` tool from the start,
+  and `$get_tools()` lists it last. It used to appear after the first large tool
+  result, which changed the tools in the middle of a task and could fail the
+  request or lose the model's reasoning. It costs about 200 tokens per request.
+  Agents without tools don't have it, nor do agents whose `ContextPolicy()` sets
+  `max_tool_result_bytes`, `max_tool_result_image_bytes` and
+  `max_tool_result_images` to `NULL`. You can pass one agent's `$get_tools()` to
+  another, which gets a reader for its own results (#319).
+
 * `subagent_activity_info()` says which subagent call a tool card shown by
   `subagent_chat_activity()` is, including `root_tool_call_id`, the lead's
   tool call that delegated the work. `tool_result_reference()` finds a tool

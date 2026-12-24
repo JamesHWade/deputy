@@ -244,22 +244,6 @@ subagent_tool_result_storages <- function(agent, result_id) {
   unique(storages)
 }
 
-# The agent that made delegation `record`: the lead itself or, in a graph,
-# the member whose delegation is still running beneath the root.
-lead_delegation_caller <- function(lead, record) {
-  if (identical(record$parent_agent_id, lead$agent_id)) {
-    return(lead)
-  }
-  parent_id <- record$parent_delegation_id
-  if (!is_nonempty_string(parent_id)) {
-    return(NULL)
-  }
-  caller <- agent_private(lead)$active_subagents[[parent_id]]
-  if (!is.null(caller) && identical(caller$agent_id, record$parent_agent_id)) {
-    caller
-  }
-}
-
 lead_prepare_outcome <- function(lead, id) {
   private <- agent_private(lead)
   record <- private$subagent_runs[[id]]
@@ -271,14 +255,6 @@ lead_prepare_outcome <- function(lead, id) {
     ref$scope <- private$delegation_scope
     ref
   })
-  # The child's report may cite results it saved: its caller's model gets the
-  # reader for them even if the caller saved none of its own.
-  if (length(record$artifacts)) {
-    caller <- lead_delegation_caller(lead, record)
-    if (!is.null(caller)) {
-      agent_private(caller)$ensure_tool_result_reader()
-    }
-  }
   # A policy that saves no tool results saves no long answers either: the
   # outcome keeps the bounded answer without a reference to the rest.
   keep <- record$answer_truncated &&
@@ -317,7 +293,6 @@ lead_prepare_outcome <- function(lead, id) {
       )
       # Publishing the answer claims shared bytes independently of compaction.
       private$.compaction_catalog_registry$provisional[[ref$id]] <- NULL
-      private$ensure_tool_result_reader()
     }
   }
   private$subagent_runs[[id]] <- record

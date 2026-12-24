@@ -245,10 +245,7 @@ Agent <- R6::R6Class(
       ) {
         cli_abort("{.arg enable_file_checkpointing} must be TRUE or FALSE")
       }
-      backend_tools <- validate_tool_batch(
-        chat$get_tools(),
-        preserve_reader = TRUE
-      )
+      backend_tools <- validate_tool_batch(chat$get_tools())
       tools <- validate_tool_batch(tools, existing = backend_tools)
 
       # Set only when $initialize() is called again on an existing Agent.
@@ -314,7 +311,7 @@ Agent <- R6::R6Class(
           # configured on the supplied Chat before Agent construction.
           private$check_trusted_tools(c(backend_tools, tools))
           wrapped <- lapply(c(backend_tools, tools), private$adapt_tool)
-          private$.chat$set_tools(wrapped)
+          private$install_tools(wrapped)
 
           # Wire up ellmer's callbacks for permission/hook enforcement
           unregister <- list(
@@ -1401,6 +1398,8 @@ Agent <- R6::R6Class(
       split <- activity_split(value)
       notes <- note_split(split$turns, private$.notes$filter)
       private$.conversation_state$replace(private$.chat, notes$turns)
+      # The conversation may be the first to cite saved results, or the last.
+      private$install_tools(private$.chat$get_tools())
       # Text a hook gave about the conversation just replaced.
       private$.hook_context <- character()
       # An emptied conversation is a new one: shinychat's "new chat" and
@@ -1468,6 +1467,8 @@ Agent <- R6::R6Class(
     },
 
     #' @description Get the registered tools, as ellmer's `$get_tools()` does.
+    #' The list ends with Deputy's `deputy_read_tool_result` when the model can
+    #' need it to read a large tool result (see [ContextPolicy]).
     #' @return A named list of ellmer tool definitions.
     get_tools = function() {
       private$.chat$get_tools()
@@ -1479,15 +1480,9 @@ Agent <- R6::R6Class(
     #' @return The agent, invisibly.
     set_tools = function(tools) {
       check_conversation_lease(self, NULL)
-      had_result_reader <- isTRUE(private$.tool_result_reader_registered)
-      tools <- validate_tool_batch(tools, preserve_reader = TRUE)
+      tools <- validate_tool_batch(tools)
       private$check_trusted_tools(tools)
-      wrapped <- lapply(tools, private$adapt_tool)
-      if (had_result_reader) {
-        wrapped[["deputy_read_tool_result"]] <-
-          private$.chat$get_tools()[["deputy_read_tool_result"]]
-      }
-      private$.chat$set_tools(wrapped)
+      private$install_tools(lapply(tools, private$adapt_tool))
       invisible(self)
     },
 
@@ -1626,7 +1621,7 @@ Agent <- R6::R6Class(
       private$check_trusted_tools(merged)
       wrapped <- lapply(tools, private$adapt_tool)
       existing[names(wrapped)] <- wrapped
-      private$.chat$set_tools(existing)
+      private$install_tools(existing)
       invisible(self)
     },
 
@@ -2604,7 +2599,8 @@ Agent <- R6::R6Class(
       .frame_snapshots = list(),
       .compaction_catalog_registry = NULL,
       .compaction_artifacts = NULL,
-      .tool_result_reader_registered = FALSE,
+      # The `deputy_read_tool_result` tool bound to this Agent, once made.
+      .tool_result_reader = NULL,
       .tool_request_observers = list(),
       .tool_result_observers = list(),
       .tool_observer_id = 0L,

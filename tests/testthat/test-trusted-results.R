@@ -123,7 +123,10 @@ test_that("explicit exemptions cover local tools but never code execution", {
     tools = list(trusted_forecast_tool(), trusted_unannotated_tool("note")),
     trusted_results = policy
   )
-  expect_named(agent$get_tools(), c("get_forecast", "note"))
+  expect_named(
+    agent$get_tools(),
+    c("get_forecast", "note", "deputy_read_tool_result")
+  )
   expect_error(agent$register_tool(tool_run_r_code), "executes model-supplied")
 
   mcp_like <- trusted_unannotated_tool("note")
@@ -418,7 +421,10 @@ test_that("designated trusted tools must stay registered", {
     agent$set_tools(list(trusted_closed_tool())),
     "must remain registered"
   )
-  expect_named(agent$get_tools(), c("get_forecast", "list_cities"))
+  expect_named(
+    agent$get_tools(),
+    c("get_forecast", "list_cities", "deputy_read_tool_result")
+  )
 })
 
 test_that("only the Agent's own governed request can publish a trusted result", {

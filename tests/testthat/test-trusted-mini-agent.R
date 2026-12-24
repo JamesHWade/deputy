@@ -193,7 +193,7 @@ test_that("a provider failure after execution preserves the authoritative receip
   tools <- x$executor$requests()[[1L]]$body$tools
   expect_identical(
     vapply(tools, function(tool) tool$`function`$name, character(1)),
-    "compute_summary"
+    c("compute_summary", "deputy_read_tool_result")
   )
 })
 

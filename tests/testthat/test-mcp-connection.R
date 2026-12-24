@@ -24,7 +24,7 @@ test_that("independent connections preserve exact selection, state and ownership
     class = "deputy_tool_registration"
   )
   agent_a$register_tools(a$tools())
-  expect_named(agent_a$get_tools(), "state")
+  expect_named(agent_a$get_tools(), c("state", "deputy_read_tool_result"))
   expect_equal(sum(readLines(config$log) == "initialize "), 2L)
   a$close()
   expect_error(
@@ -143,7 +143,8 @@ test_that("catalogue discovery, authorization and multi-connection capability to
       "first_read_resource",
       "first_get_prompt",
       "second_read_resource",
-      "second_get_prompt"
+      "second_get_prompt",
+      "deputy_read_tool_result"
     )
   )
   first_reads_before <- sum(readLines(first_config$log) == "resources/read ")

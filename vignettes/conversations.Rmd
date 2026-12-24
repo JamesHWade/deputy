@@ -125,7 +125,10 @@ A single tool result can be bigger than is sensible to send to the model. When
 one exceeds 64 KiB, Deputy saves it to disk and gives the model a preview and a
 `deputy://tool-result/...` reference instead. Deputy also gives the model a
 `deputy_read_tool_result` tool, so it can read the stored result a chunk at a
-time if it needs more.
+time if it needs more. An agent with tools has it from the start, and you see it
+in `agent$get_tools()`: adding it later would change what the model has already
+seen. It costs about 200 tokens. A `ContextPolicy()` that saves no results leaves
+it out.
 
 Your code gets the full value back with `resolve_tool_result()`:
 

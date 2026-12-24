@@ -90,7 +90,8 @@ request would exceed about 32,000 tokens and saves tool results larger than
 64 KiB to disk, leaving a short preview and a \verb{deputy://tool-result/...}
 reference in the context. The model can read the rest with the
 \code{deputy_read_tool_result} tool, and you can with
-\link{Agent}\verb{$resolve_tool_result()}.
+\link{Agent}\verb{$resolve_tool_result()}. An agent with tools of its own has that
+tool from the start, unless its policy saves no results.
 }
 \details{
 Automatic compaction runs at the start of a run. Within a run it runs

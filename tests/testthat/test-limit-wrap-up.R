@@ -374,7 +374,10 @@ test_that("an interrupt from a post-model hook survives wrap-up", {
   expect_identical(result$ending$by, "caller")
   expect_identical(endings, rep(list(result$ending), 2L))
   expect_length(server$requests(), 2L)
-  expect_named(agent$get_tools(), "export_findings")
+  expect_named(
+    agent$get_tools(),
+    c("export_findings", "deputy_read_tool_result")
+  )
 })
 
 test_that("a run that already answered keeps its complete ending at the limit", {

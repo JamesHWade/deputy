@@ -6,16 +6,11 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
     rewire_chat_runtime = function() {
       clear_chat_tool_callbacks(private$.chat)
 
-      tools <- private$.chat$get_tools()
-      had_result_reader <- "deputy_read_tool_result" %in% names(tools)
-      tools[["deputy_read_tool_result"]] <- NULL
-      tools <- validate_tool_batch(tools)
+      tools <- validate_tool_batch(private$.chat$get_tools())
       private$check_trusted_tools(tools)
-      private$.chat$set_tools(lapply(tools, private$prepare_cloned_tool))
-      private$.tool_result_reader_registered <- FALSE
-      if (isTRUE(had_result_reader)) {
-        private$ensure_tool_result_reader()
-      }
+      # A cloned Agent reads its own saved results, not the original's.
+      private$.tool_result_reader <- NULL
+      private$install_tools(lapply(tools, private$prepare_cloned_tool))
       private$.chat$on_tool_request(private$handle_tool_request)
       private$.chat$on_tool_result(private$handle_tool_result)
       rebind_tool_observers(self)
@@ -34,7 +29,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       }
       removed <- names(tools)[!current]
       # These are already adapted tools; only remove invalidated handles.
-      private$.chat$set_tools(tools[current])
+      private$install_tools(tools[current])
       private$loaded_mcp_tools <- setdiff(private$loaded_mcp_tools, removed)
       invisible(NULL)
     },
@@ -393,7 +388,6 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       # Returning a result to the caller claims it independently of any
       # concurrent compaction that first created these content-addressed bytes.
       private$.compaction_catalog_registry$provisional[[record$id]] <- NULL
-      private$ensure_tool_result_reader()
       if (!is.null(private$.delegation_id)) {
         private$delegation_artifacts[[
           length(private$delegation_artifacts) + 1L
@@ -431,16 +425,23 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       if (!is.null(rich)) rich$result else tool_result_reference_text(record)
     },
 
-    ensure_tool_result_reader = function() {
-      if (isTRUE(private$.tool_result_reader_registered)) {
-        return(invisible(NULL))
+    # Gives the Chat its tools. The tool that reads saved results follows from
+    # the other tools, the policy and what the conversation cites. So a
+    # conversation has it from its first request, and no tool call adds it. It
+    # comes last whenever it was added, so the order stays the same too.
+    install_tools = function(tools) {
+      tools[["deputy_read_tool_result"]] <- NULL
+      if (
+        saves_tool_results(self, tools) || cites_tool_results(private$.chat)
+      ) {
+        if (is.null(private$.tool_result_reader)) {
+          private$.tool_result_reader <- private$adapt_tool(
+            tool_result_reader_tool(private$read_tool_result_chunk)
+          )
+        }
+        tools[["deputy_read_tool_result"]] <- private$.tool_result_reader
       }
-      private$.chat$register_tool(
-        private$adapt_tool(tool_result_reader_tool(
-          private$read_tool_result_chunk
-        ))
-      )
-      private$.tool_result_reader_registered <- TRUE
+      private$.chat$set_tools(tools)
       invisible(NULL)
     },
 

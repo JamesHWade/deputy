@@ -164,17 +164,17 @@ test_that("failed session installation preserves compacted receiver state", {
   before_turns <- receiver$get_turns()
   before_context <- receiver$get_context_turns()
   before_prompt <- receiver$get_system_prompt()
+  before_tools <- receiver$get_tools()
   expect_false(identical(before_turns, before_context))
   expect_identical(receiver$resolve_tool_result(stale_reference), stale_value)
 
   reject_reader <- TRUE
-  original_register_tool <- receiver_chat$register_tool
-  receiver_chat$register_tool <- function(tool) {
-    if (reject_reader && identical(tool@name, "deputy_read_tool_result")) {
-      original_register_tool(tool)
+  original_set_tools <- receiver_chat$set_tools
+  receiver_chat$set_tools <- function(tools) {
+    original_set_tools(tools)
+    if (reject_reader && "deputy_read_tool_result" %in% names(tools)) {
       stop("recovered reader registration failed")
     }
-    original_register_tool(tool)
   }
 
   expect_error(
@@ -187,7 +187,7 @@ test_that("failed session installation preserves compacted receiver state", {
   expect_identical(receiver$get_system_prompt(), before_prompt)
   expect_identical(receiver$resolve_tool_result(stale_reference), stale_value)
   expect_error(receiver$resolve_tool_result(loaded_reference), "not found")
-  expect_false("deputy_read_tool_result" %in% names(receiver$get_tools()))
+  expect_identical(receiver$get_tools(), before_tools)
 
   reject_reader <- FALSE
   suppressMessages(receiver$load_session(session_file))

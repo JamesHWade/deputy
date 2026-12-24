@@ -84,8 +84,9 @@ A new host edit is rechecked before execution. A changed pending gate produces a
 new approval; the previous record points to it. No approval grants future model
 operations automatically.
 
-Offloading an approved result can install Deputy's session result reader after
-suspension. Its reserved name and private producer marker admit that reader into
+The saved registry can lack Deputy's result reader: the resuming Agent's policy
+may save results where the suspended one's did not, or the record may be older
+than ADR-0039. The reader's reserved name and private producer marker admit that reader into
 the saved registry; its fingerprint and the current permission gates still apply.
 This exception does not admit newly registered application tools.
 

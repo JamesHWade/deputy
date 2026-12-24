@@ -334,7 +334,8 @@ test_that("approved large outputs can install and use the session result reader"
       open_world_hint = FALSE
     )
   )
-  make_agent <- function() {
+  # The Agent that asks saves no results, so its record has no reader.
+  make_agent <- function(...) {
     Agent$new(
       chat = runtime_chat(server),
       tools = list(tool),
@@ -348,14 +349,18 @@ test_that("approved large outputs can install and use the session result reader"
           }
         }
       ),
-      context_policy = ContextPolicy(offload_dir = offload_directory),
+      context_policy = ContextPolicy(offload_dir = offload_directory, ...),
       approval_dir = directory,
       working_dir = directory,
       session_id = "large_approval_session",
       agent_id = "large_approval_agent"
     )
   }
-  agent <- make_agent()
+  agent <- make_agent(
+    max_tool_result_bytes = NULL,
+    max_tool_result_image_bytes = NULL,
+    max_tool_result_images = NULL
+  )
   expect_identical(
     agent$run_sync("Prepare the output")$stop_reason,
     "approval_pending"

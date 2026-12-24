@@ -271,7 +271,10 @@ test_that("only Deputy's own routes to admitted agents are accepted", {
     root$register_tool(tool_run_r_code),
     "executes model-supplied"
   )
-  expect_identical(names(root$get_tools()), c(before, "ask_sales"))
+  expect_identical(
+    names(root$get_tools()),
+    c(before, "ask_sales", "deputy_read_tool_result")
+  )
 })
 
 test_that("retained agents can't give one result type two producers", {
@@ -895,7 +898,7 @@ test_that("a chain of routes is checked whole, whatever order it's given in", {
   )
   expect_length(root$.__enclos_env__$private$owned_conversations, 0L)
   expect_null(strict$.__enclos_env__$private$.trusted_root)
-  expect_named(strict$get_tools(), "call_measure")
+  expect_named(strict$get_tools(), c("call_measure", "deputy_read_tool_result"))
 })
 
 test_that("converging routes check each target once", {

@@ -523,7 +523,12 @@ test_that("released MCP transport preserves origin, annotations and connection i
     result$metadata$mystery$missing_annotations,
     names(tool_annotation_defaults)
   )
-  expect_identical(result$clone_metadata, result$metadata)
+  expect_identical(
+    result$clone_metadata[
+      names(result$clone_metadata) != "deputy_read_tool_result"
+    ],
+    result$metadata
+  )
   expect_identical(unname(result$decisions), c("allow", "deny", "deny"))
   expect_match(
     paste(result$value, collapse = ""),
@@ -565,7 +570,10 @@ test_that("released MCP transport preserves origin, annotations and connection i
     result$journeys[[1]]$metadata,
     result$metadata$inspect_evidence
   )
-  expect_identical(result$journeys[[1]]$child_tools, names(result$metadata))
+  expect_identical(
+    result$journeys[[1]]$child_tools,
+    c(names(result$metadata), "deputy_read_tool_result")
+  )
   expect_false(result$journeys[[1]]$child_web)
   expect_match(
     paste(result$journeys[[1]]$response, collapse = ""),
@@ -575,7 +583,12 @@ test_that("released MCP transport preserves origin, annotations and connection i
   expect_true(result$conflict)
   expect_identical(
     result$renamed$names,
-    c("other_evidence", "local_value", "renamed_evidence")
+    c(
+      "other_evidence",
+      "local_value",
+      "renamed_evidence",
+      "deputy_read_tool_result"
+    )
   )
   expect_identical(result$renamed$loaded, "renamed_evidence")
   expect_match(
@@ -583,7 +596,10 @@ test_that("released MCP transport preserves origin, annotations and connection i
     "called:renamed_evidence:new",
     fixed = TRUE
   )
-  expect_identical(result$emptied$names, c("other_evidence", "local_value"))
+  expect_identical(
+    result$emptied$names,
+    c("other_evidence", "local_value", "deputy_read_tool_result")
+  )
   expect_identical(result$emptied$loaded, character())
   expect_match(
     paste(result$emptied$other_value, collapse = ""),
@@ -592,7 +608,7 @@ test_that("released MCP transport preserves origin, annotations and connection i
   )
   expect_identical(
     result$after_failure$names,
-    c("other_evidence", "local_value")
+    c("other_evidence", "local_value", "deputy_read_tool_result")
   )
   expect_identical(result$after_failure$loaded, character())
   expect_match(
@@ -605,7 +621,7 @@ test_that("released MCP transport preserves origin, annotations and connection i
   expect_identical(
     result$after_registration_failure,
     list(
-      names = c("other_evidence", "local_value"),
+      names = c("other_evidence", "local_value", "deputy_read_tool_result"),
       loaded = character(),
       local_value = "local",
       status = "failed"

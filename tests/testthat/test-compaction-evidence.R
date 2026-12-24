@@ -407,7 +407,6 @@ test_that("compaction bounds real tool-request arguments without losing their pa
         class = "deputy_compaction_error"
       )
       expect_identical(agent$get_turns(), before)
-      expect_false("deputy_read_tool_result" %in% names(agent$get_tools()))
       expect_length(
         list.files(tool_result_offload_dir(policy, agent$session_id())),
         0L
@@ -561,15 +560,10 @@ test_that("aborted compaction removes only provisional evidence files", {
     fresh <- agent$clone()
     fresh$set_turns(list())
     fresh$set_tools(list())
-    # Runtime-committed evidence keeps its existing bounded reader even when
-    # the caller clears the ordinary tools.
-    expect_named(fresh$get_tools(), "deputy_read_tool_result")
+    # An empty conversation without tools has no saved result to read.
+    expect_length(fresh$get_tools(), 0L)
     fresh$run_sync("Start fresh.")
-    expect_match(
-      jsonlite::toJSON(tail(server$requests(), 1L)[[1L]]$body$tools),
-      "deputy_read_tool_result",
-      fixed = TRUE
-    )
+    expect_null(tail(server$requests(), 1L)[[1L]]$body$tools)
     # The unchanged original turns can subsequently produce a durable summary.
     result <- agent$compact(keep_last = 0L)
     reference <- compaction_tool_result_references(result$summary)

@@ -1543,6 +1543,8 @@ summary.}
 \if{latex}{\out{\hypertarget{method-Agent-get_tools}{}}}
 \subsection{\code{Agent$get_tools()}}{
   Get the registered tools, as ellmer's \verb{$get_tools()} does.
+The list ends with Deputy's \code{deputy_read_tool_result} when the model can
+need it to read a large tool result (see \link{ContextPolicy}).
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_tools()}

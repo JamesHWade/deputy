@@ -101,13 +101,22 @@ test_that("narrowing removes native tools that lose provider-side authority", {
     )
   )
 
-  expect_setequal(names(agent$get_tools()), c("read_file", "web_search"))
+  expect_setequal(
+    names(agent$get_tools()),
+    c("read_file", "web_search", "deputy_read_tool_result")
+  )
   expect_invisible(agent$set_permission_mode("standard"))
-  expect_setequal(names(agent$get_tools()), c("read_file", "web_search"))
+  expect_setequal(
+    names(agent$get_tools()),
+    c("read_file", "web_search", "deputy_read_tool_result")
+  )
 
   expect_invisible(agent$set_permission_mode("readonly"))
   expect_false(agent$permissions$web)
-  expect_identical(names(agent$get_tools()), "read_file")
+  expect_identical(
+    names(agent$get_tools()),
+    c("read_file", "deputy_read_tool_result")
+  )
 })
 
 test_that("permission mode transitions follow the authority lattice", {

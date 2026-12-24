@@ -518,7 +518,9 @@ it. Never change those from inside a run; put what Deputy has to say in a
 `ContentRunInstruction` at the end. A tool hook's `additional_context` waits in
 `.hook_context` and goes after the round's results: `request_start_async()`
 ends ellmer's stream before the request and `governed_run_stream()` goes on in
-a new one. Test such paths with `local_wire_model()` and `expect_only_grows()`
+a new one. `install_tools()` is the only way to set an Agent's tools: it adds
+`deputy_read_tool_result` last when the tools and policy, a retained agent or
+the conversation call for it, so no tool call adds it. Test such paths with `local_wire_model()` and `expect_only_grows()`
 (`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
 the Claude and OpenAI Responses formats. Compaction, structured extraction and
 host-made changes are the exceptions.

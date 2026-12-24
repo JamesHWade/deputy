@@ -1,7 +1,7 @@
 # ADR-0039: A conversation only grows
 
-Status: implemented for hook context. The result reader and the wrap-up answer
-follow (#319).
+Status: implemented for hook context and the result reader. The wrap-up answer
+follows (#319).
 
 ## Problem
 
@@ -12,7 +12,8 @@ reasoning without an error. On every provider, a changed system prompt or tool
 list also loses the prompt cache for the whole conversation.
 
 Deputy made such changes in the middle of a tool loop, when no host had asked:
-a hook's `additional_context` was written into the system prompt, for one.
+a hook's `additional_context` was written into the system prompt, and the first
+large tool result added the tool that reads it back.
 
 ## Rule
 
@@ -61,6 +62,32 @@ application and not from the user.
   continuation. It is saved with the session, and dropped when the host
   replaces the conversation.
 
+## The result reader
+
+`deputy_read_tool_result` follows from three things, and from nothing a run
+does. An agent has it when one of these is true:
+
+1. It has a function tool and its `ContextPolicy` can save results.
+2. An agent it retained, or can route to, meets the first condition. That
+   agent's report can cite what it saved.
+3. The conversation cites a saved result, whatever the tools are now.
+
+`install_tools()` decides this each time the tool list is set, and puts the
+reader last. So `$get_tools()`, delegation manifests, retained configurations
+and approval records all show the tools the model is offered.
+
+- **Not at the start of a run.** The records above are made before the first
+  run, and would differ after it.
+- **No memory.** An agent that serves several conversations offers each the
+  tools it had there, and one that loses its tools loses the reader too.
+- **Provider-native tools don't count.** Their results never reach Deputy.
+- **Trusted results, permissions and approvals** knew the reader by Deputy's
+  private marker already, and still do.
+
+The definition is about 600 bytes in a request, or 150 to 200 tokens
+(estimated, not counted by a provider). It is part of the cached prefix. Adding
+it mid-conversation cost the whole cache once, and the reasoning.
+
 ## Consequences
 
 - Claude's documentation warns that text after *every* tool result teaches the
@@ -71,5 +98,8 @@ application and not from the user.
   from them.
 - A provider that refuses a user message right after a tool result refuses
   hook context, as it already refuses a wrap-up's instruction.
+- A session saved by an earlier version was recorded without the reader unless a
+  result had been saved. Its first request after loading has one more tool, as
+  if the host had added one.
 - `SessionStart` and `UserPromptSubmit` results still carry no context. A host
   can put such text in the message it sends.

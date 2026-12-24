@@ -29,7 +29,7 @@ test_that("R sessions reuse variables, queue dependencies and isolate owners", {
   expect_identical(session$status()$queued, 0L)
   expect_snapshot(error = TRUE, other_agent$register_tools(session$tools()))
   agent$register_tools(session$tools())
-  expect_named(agent$get_tools(), "run_r_code")
+  expect_named(agent$get_tools(), c("run_r_code", "deputy_read_tool_result"))
   before <- getwd()
   r_session_await(session$run("setwd(tempdir())"))
   expect_match(

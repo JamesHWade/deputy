@@ -12,7 +12,8 @@ NULL
 #' 64 KiB to disk, leaving a short preview and a `deputy://tool-result/...`
 #' reference in the context. The model can read the rest with the
 #' `deputy_read_tool_result` tool, and you can with
-#' [Agent]`$resolve_tool_result()`.
+#' [Agent]`$resolve_tool_result()`. An agent with tools of its own has that
+#' tool from the start, unless its policy saves no results.
 #'
 #' @param max_tokens Estimated context size, in tokens, that triggers
 #'   compaction. `NULL` turns automatic compaction off.

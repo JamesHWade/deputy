@@ -164,7 +164,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       }
 
       previous_tools <- private$.chat$get_tools()
-      previous_reader_registered <- private$.tool_result_reader_registered
       tool_result_replacement <- NULL
       tryCatch(
         {
@@ -178,9 +177,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
             private$.chat,
             prepared,
             install = function() {
-              if (length(restored_tool_results) > 0L) {
-                private$ensure_tool_result_reader()
-              }
+              private$install_tools(private$.chat$get_tools())
               commit_tool_result_envelope_replacement(
                 tool_result_replacement
               )
@@ -190,7 +187,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
         },
         error = function(error) {
           try(private$.chat$set_tools(previous_tools), silent = TRUE)
-          private$.tool_result_reader_registered <- previous_reader_registered
           if (!is.null(tool_result_replacement)) {
             try(
               rollback_tool_result_envelope_replacement(

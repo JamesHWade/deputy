@@ -535,9 +535,9 @@ replace_agent_chat <- function(agent, chat) {
   kept <- attr(moved_turns, "kept")
   attr(moved_turns, "kept") <- NULL
   # The old Chat is untouched until the move succeeds; only the observer
-  # removers and reader state are rebound, so keep them to restore.
+  # removers and the result reader are rebound, so keep them to restore.
   removers <- private$.tool_observer_removers
-  reader_registered <- private$.tool_result_reader_registered
+  reader <- private$.tool_result_reader
   moved <- tryCatch(
     {
       private$.conversation_state$set_prompt(
@@ -556,7 +556,7 @@ replace_agent_chat <- function(agent, chat) {
   if (!is.null(moved)) {
     private$.chat <- old
     private$.tool_observer_removers <- removers
-    private$.tool_result_reader_registered <- reader_registered
+    private$.tool_result_reader <- reader
     # Tool callbacks on the destination are cleared on success too (see
     # set_chat()); here they may be Deputy's own, half installed.
     try(clear_chat_tool_callbacks(chat), silent = TRUE)
