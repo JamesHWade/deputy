@@ -45,8 +45,23 @@ Each fallback chat is copied, and the copy gets the agent's conversation,
 system prompt and tools; its model, credentials and settings stay as you
 configured them. Pass chats with no history or tools. Once Deputy switches, it
 stays on the new chat for later runs, moving further down the list if that one
-fails too. It never picks a provider or model you didn't list, and it doesn't
-adapt content that a fallback provider can't accept.
+fails too. It never picks a provider or model you didn't list.
+
+A fallback on another provider can't use everything the first one could:
+
+- The model's earlier reasoning is removed from the history, because only the
+  provider that wrote it can read it.
+- A provider's own web search or fetch tool is replaced by the new provider's.
+  It is left out if you gave it settings, such as `allowed_domains`, because
+  providers don't share them. It is also left out if the new provider has no
+  such tool, as OpenAI has none for fetching pages, or if a Gemini model doesn't
+  take it beside your own tools. Deputy warns with the names of the tools it left
+  out, and the `"fallback"` event has them in `tools_left_out`. They stay out for
+  later runs.
+- Other content isn't changed. A file you uploaded to one provider, for example,
+  isn't available on another.
+
+`tools_web()`, without a chat, returns web tools that work with every provider.
 
 Automatic compaction has its own fallback list,
 `ContextPolicy(summary_fallback_chats = )`; see [Conversations and

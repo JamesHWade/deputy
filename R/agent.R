@@ -91,8 +91,13 @@ Agent <- R6::R6Class(
     #'   429, 500, 502, 503 or 504) before the run has received any response or
     #'   called any tool. Each must have no turns or tools; the agent copies it
     #'   and gives it the agent's system prompt, history and tools. Once used, a
-    #'   fallback stays in use for later runs. Compaction summaries don't use
-    #'   these; see `summary_fallback_chats` in [ContextPolicy()].
+    #'   fallback stays in use for later runs. A fallback on another provider
+    #'   doesn't get the reasoning in the history, which only the provider that
+    #'   wrote it can read. A provider's own web tool is replaced by the new
+    #'   provider's, or left out with a warning if it has settings such as
+    #'   allowed domains, or the new chat has no such tool. Compaction summaries
+    #'   don't use these chats; see `summary_fallback_chats` in
+    #'   [ContextPolicy()].
     #' @param approval_dir A directory, which must already exist, where tool
     #'   calls waiting for approval are saved, so you can decide them later
     #'   with `$resume_approval()`, even after restarting R. Tools that can wait

@@ -522,6 +522,10 @@ count tokens, `ContextPolicy(estimator = "auto")` estimates locally from the
 latest reported usage plus characters (`R/context-estimation.R`); kept-turn
 subsets and usage reported before a compaction use characters only. Evaluation cases and the
 future history-retrieval comparison are described in `dev/compaction-evaluation.md`.
+`fallback_chats` on another provider get history without reasoning
+(`portable_turns()`) and the new provider's plain web tools; a provider tool
+with settings or no equivalent is dropped with a warning and listed in the
+`"fallback"` event's `tools_left_out` (`fallback_tools()`).
 `Agent$get_turns()` and `turns()` expose the complete selected conversation;
 `get_context_turns()` exposes the compacted model input. `get_turns()` returns
 tool errors as plain conditions (message; base, `ellmer_tool_reject` and
