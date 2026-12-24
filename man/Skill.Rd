@@ -20,9 +20,10 @@ Skill(
 \item{version}{Version string. Defaults to \code{"0.0.0"} (\code{\link[=skill_create]{skill_create()}}
 defaults to \code{"1.0.0"}).}
 
-\item{description}{Optional description.}
+\item{description}{Optional description. A skill offered with
+\code{\link[=skills_on_request]{skills_on_request()}} needs one, because the model chooses by it.}
 
-\item{prompt}{Optional text to add to the system prompt.}
+\item{prompt}{Optional text the skill gives the model.}
 
 \item{tools}{List of tools created with \code{ellmer::tool()}.}
 
@@ -30,7 +31,8 @@ defaults to \code{"1.0.0"}).}
 a character vector. Other entries are kept but not checked. It must hold
 only plain data, not functions or environments.}
 
-\item{path}{Optional path to the skill directory. It is recorded, not read.}
+\item{path}{Optional path to the skill directory. Creating a skill doesn't
+read it; \code{\link[=skills_on_request]{skills_on_request()}} lists the names of the files in it.}
 }
 \value{
 A read-only \code{Skill} S7 object.
@@ -38,7 +40,8 @@ A read-only \code{Skill} S7 object.
 \description{
 A skill bundles extra system prompt text, tools, and the packages and
 providers it needs, so you can add them to an \link{Agent} in one step with
-\code{agent$load_skill(skill)}.
+\code{agent$load_skill(skill)}, or let the model load it when a task needs it
+with \code{\link[=skills_on_request]{skills_on_request()}}.
 }
 \details{
 Create skills with \code{Skill()}, \code{\link[=skill_create]{skill_create()}}, or \code{\link[=skill_load]{skill_load()}}. Skills

@@ -162,6 +162,7 @@ Collate:
     'run-instruction.R'
     'skill.R'
     'skills.R'
+    'skills-on-request.R'
     'stall-detection.R'
     'structured-run.R'
     'subagent-chat-content.R'

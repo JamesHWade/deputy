@@ -2585,6 +2585,12 @@ they are. \code{Inf} keeps every turn.}
   Load a \link{Skill}: register its tools and append its prompt to the system
 prompt. Warns if packages the skill needs are missing or it expects a
 different provider.
+
+Use it for skills that apply to every task, and call it before the first
+run. Later in a conversation it changes the system prompt and the tools,
+so the provider can't reuse its prompt cache and the model can lose its
+earlier reasoning. To let the model load a skill when a task needs it,
+use \code{\link[=skills_on_request]{skills_on_request()}}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$load_skill(skill, allow_conflicts = FALSE)}
@@ -2609,7 +2615,10 @@ name clash is an error.}
 \if{html}{\out{<a id="method-Agent-skills"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-skills}{}}}
 \subsection{\code{Agent$skills()}}{
-  Get the loaded skills, in the order they were last loaded.
+  Get the skills loaded with \verb{$load_skill()}, in the order they were last
+loaded. Skills the model loaded itself, offered with
+\code{\link[=skills_on_request]{skills_on_request()}}, aren't included; their \code{load_skill} calls are in
+the conversation.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$skills()}

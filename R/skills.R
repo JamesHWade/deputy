@@ -32,8 +32,8 @@ NULL
 #'     function: tool_my_tool
 #' ```
 #'
-#' The body of `SKILL.md` is added to the agent's system prompt. Its optional
-#' YAML front matter overrides fields from `SKILL.yaml`:
+#' The body of `SKILL.md` is the skill's prompt. Its optional YAML front matter
+#' overrides fields from `SKILL.yaml`:
 #' ```yaml
 #' ---
 #' name: my_skill
@@ -230,6 +230,10 @@ load_skill_tools <- function(skill_path, tool_specs) {
           next
         }
 
+        attr(tool, "deputy_skill_tool_file") <- normalizePath(
+          tool_file,
+          winslash = "/"
+        )
         tools <- c(tools, list(tool))
       },
       error = function(e) {
@@ -251,8 +255,9 @@ load_skill_tools <- function(skill_path, tool_specs) {
 #' `Skill()`, except that `version` defaults to `"1.0.0"`.
 #'
 #' @param name Skill name.
-#' @param description Short description.
-#' @param prompt Text to add to the system prompt.
+#' @param description Short description. A skill offered with
+#'   [skills_on_request()] needs one, because the model chooses by it.
+#' @param prompt Text the skill gives the model.
 #' @param tools List of tools created with `ellmer::tool()`.
 #' @param version Version string. Defaults to `"1.0.0"`.
 #' @param requires List with optional `packages` and `providers` character
@@ -454,6 +459,38 @@ parse_markdown_frontmatter <- function(path) {
   )
 }
 
+# The agent's provider name for checking skills, or NULL if it has none.
+skill_provider_name <- function(agent) {
+  tryCatch(
+    agent$provider()$name,
+    error = function(e) {
+      # Log unexpected errors (not just "no provider configured")
+      if (!grepl("no provider|not configured", e$message, ignore.case = TRUE)) {
+        cli_warn(c(
+          "Could not determine provider for skill validation",
+          "x" = e$message,
+          "i" = "Provider compatibility check will be skipped"
+        ))
+      }
+      NULL
+    }
+  )
+}
+
+warn_skill_provider <- function(skill, current_provider) {
+  check <- skill_check_requirements(skill, current_provider)
+  if (isTRUE(check$provider_mismatch)) {
+    required <- paste(check$required_providers, collapse = ", ")
+    cli_warn(c(
+      "Skill {.val {skill$name}} may not work optimally with current provider",
+      "i" = "Current provider: {.val {current_provider}}",
+      "i" = "Skill requires: {.val {required}}",
+      "!" = "Some features may not work as expected"
+    ))
+  }
+  invisible(check)
+}
+
 agent_load_skill <- function(
   self,
   private,
@@ -474,30 +511,8 @@ agent_load_skill <- function(
     )
   }
 
-  # Get current provider for validation
-  current_provider <- tryCatch(
-    {
-      provider_info <- self$provider()
-      # provider() returns a list with name and model
-      provider_info$name
-    },
-    error = function(e) {
-      # Log unexpected errors (not just "no provider configured")
-      if (!grepl("no provider|not configured", e$message, ignore.case = TRUE)) {
-        cli_warn(c(
-          "Could not determine provider for skill validation",
-          "x" = e$message,
-          "i" = "Provider compatibility check will be skipped"
-        ))
-      }
-      NULL
-    }
-  )
-
-  # Check requirements with provider
-  req_check <- skill_check_requirements(skill, current_provider)
-
   # Report missing packages
+  req_check <- skill_check_requirements(skill)
   if (length(req_check$missing) > 0) {
     cli_warn(c(
       "Loading skill with missing packages: {.val {skill$name}}",
@@ -506,15 +521,7 @@ agent_load_skill <- function(
   }
 
   # Report provider mismatch
-  if (isTRUE(req_check$provider_mismatch)) {
-    required <- paste(req_check$required_providers, collapse = ", ")
-    cli_warn(c(
-      "Skill {.val {skill$name}} may not work optimally with current provider",
-      "i" = "Current provider: {.val {current_provider}}",
-      "i" = "Skill requires: {.val {required}}",
-      "!" = "Some features may not work as expected"
-    ))
-  }
+  warn_skill_provider(skill, skill_provider_name(self))
 
   # Register tools with conflict detection
   if (length(skill$tools) > 0) {

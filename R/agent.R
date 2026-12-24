@@ -369,6 +369,7 @@ Agent <- R6::R6Class(
       # claims the Chat.
       mark_chat_owner(chat, self)
       completed <- TRUE
+      warn_offered_skill_providers(self, tools)
       invisible(self)
     },
 
@@ -1647,6 +1648,7 @@ Agent <- R6::R6Class(
       wrapped <- lapply(tools, private$adapt_tool)
       existing[names(wrapped)] <- wrapped
       private$.chat$set_tools(existing)
+      warn_offered_skill_providers(self, tools)
       invisible(self)
     },
 
@@ -2296,6 +2298,12 @@ Agent <- R6::R6Class(
     #' prompt. Warns if packages the skill needs are missing or it expects a
     #' different provider.
     #'
+    #' Use it for skills that apply to every task, and call it before the first
+    #' run. Later in a conversation it changes the system prompt and the tools,
+    #' so the provider can't reuse its prompt cache and the model can lose its
+    #' earlier reasoning. To let the model load a skill when a task needs it,
+    #' use [skills_on_request()].
+    #'
     #' @param skill A [Skill] object or path to a skill directory.
     #' @param allow_conflicts If `TRUE`, the skill's tools replace registered
     #'   tools with the same names, with a warning. If `FALSE` (the default), a
@@ -2306,7 +2314,10 @@ Agent <- R6::R6Class(
     },
 
     #' @description
-    #' Get the loaded skills, in the order they were last loaded.
+    #' Get the skills loaded with `$load_skill()`, in the order they were last
+    #' loaded. Skills the model loaded itself, offered with
+    #' [skills_on_request()], aren't included; their `load_skill` calls are in
+    #' the conversation.
     #'
     #' @return Named list of [Skill] objects.
     skills = function() {

@@ -16,6 +16,9 @@ deputy_delegation_tool_marker <- new.env(parent = emptyenv())
 # Marks delegation_tool() and graph route tools, which call retained agents.
 # Read-only and plan modes admit them by this marker; hosts choose the names.
 deputy_composition_tool_marker <- new.env(parent = emptyenv())
+# Marks the `load_skill` tool that skills_on_request() creates. Read-only mode
+# admits it because it returns only text the host offered.
+deputy_skill_loader_marker <- new.env(parent = emptyenv())
 
 clear_chat_tool_callbacks <- function(chat, source = NULL) {
   private <- tryCatch(chat$.__enclos_env__$private, error = function(e) NULL)

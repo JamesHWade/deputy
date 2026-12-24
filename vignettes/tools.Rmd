@@ -225,23 +225,77 @@ give the same abilities to several agents. Create one in code:
 ```{r skill-values, eval = TRUE}
 concise <- skill_create(
   "concise",
+  description = "Answer briefly.",
   prompt = "Answer in one short paragraph.",
   requires = list(packages = "base")
 )
 skill_check_requirements(concise)$ok
 ```
 
+There are two ways to give a skill to an agent:
+
+- `agent$load_skill()` puts its text in the system prompt of every request. Use
+  it for a skill that applies to every task.
+- `skills_on_request()` tells the model only the skill's name and description,
+  and the model loads the text when a task needs it. Use it when an agent has
+  several skills and a task needs one or two.
+
+### Skills that always apply
+
 `agent$load_skill(concise)` appends the prompt to the agent's system prompt and
-registers the skill's tools under the agent's current permissions. Missing
-packages produce a warning, and a tool name that clashes with an existing tool
-is an error unless you pass `allow_conflicts = TRUE`. `agent$skills()` lists
-what's loaded. While a skill is loaded, `agent$set_system_prompt()` keeps its
-prompt after the new prompt. A successful call to `$initialize()` on an
-existing agent starts a new configuration and clears the loaded-skill list.
-The supplied Chat's tools remain ordinary configuration, and its prompt is
-used unless you pass `system_prompt`; Deputy does not reload skills from the
-old registry. Load any needed skills after initializing. Use a fresh Chat if
-you also want to discard tools that were already on the supplied Chat.
+registers the skill's tools under the agent's current permissions. Call it
+before the first run: later it changes the system prompt and the tools, so the
+provider can't reuse its prompt cache and the model can lose its earlier
+reasoning.
+
+Missing packages produce a warning, and a tool name that clashes with an
+existing tool is an error unless you pass `allow_conflicts = TRUE`.
+`agent$skills()` lists what's loaded. While a skill is loaded,
+`agent$set_system_prompt()` keeps its prompt after the new prompt.
+
+A successful call to `$initialize()` on an existing agent starts a new
+configuration and clears the loaded-skill list. The supplied Chat's tools remain
+ordinary configuration, and its prompt is used unless you pass `system_prompt`;
+Deputy does not reload skills from the old registry. Load any needed skills
+after initializing. Use a fresh Chat if you also want to discard tools that were
+already on the supplied Chat.
+
+### Skills the model loads when it needs them
+
+`skills_on_request()` returns tools to register: one called `load_skill`, and
+the skills' own tools. Each skill needs a description, because the model
+chooses by it.
+
+```{r skills-on-request, eval = TRUE}
+review <- skill_create(
+  "code-review",
+  description = "Review R code for correctness and style.",
+  prompt = "List bugs first, then style, one line each."
+)
+tools <- skills_on_request(list(concise, review))
+names(tools)
+```
+
+```{r}
+agent <- Agent$new(ellmer::chat("openai/gpt-6.2-sol"), tools = tools)
+result <- agent$run_sync("Review this function: function(x) mean(x)")
+
+# Which skills did the model load?
+result_tool_calls(result)
+```
+
+The text arrives as a tool result, so the system prompt and the tools stay the
+same for the whole conversation. Loading takes one tool call and usually one
+more model request, so this pays off when the skills are long or there are many
+of them. With one or two short skills, `agent$load_skill()` is simpler and costs
+about the same.
+
+After compaction the model can load a skill again. `load_skill` works in every
+permission mode, and the skills' own tools are checked like any others. For a
+subagent, add the tools to `tools` in `agent_definition()`; its `skills`
+argument always puts the text in the subagent's prompt.
+
+### Skill directories
 
 Skills can also live in a directory with a `SKILL.md` prompt and a
 `SKILL.yaml` that lists tools and requirements. Deputy ships two:
@@ -252,8 +306,15 @@ weighing opposing arguments.
 agent$load_skill(system.file("skills", "data_analysis", package = "deputy"))
 ```
 
-Loading a skill directory sources the R files its tools are defined in, so
-load only skills you trust. `skills_list()` lists the skills in a directory.
+Both ways accept paths. `skills_list()` lists the skills in a directory, so
+`skills_on_request(skills_list("skills")$path)` offers all of them. If an
+offered skill's folder has other files, the model is told their names when it
+loads the skill. It can open them only if the agent has `tool_read_file` and
+permission to read files.
+
+Treat a skill like code you install. Loading a skill directory runs the R files
+its tools are defined in, and the model follows the skill's text, so use only
+skills you trust.
 
 ## More tools
 

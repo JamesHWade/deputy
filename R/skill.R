@@ -121,18 +121,21 @@ validate_skill_requirement_data <- function(value) {
 #' @description
 #' A skill bundles extra system prompt text, tools, and the packages and
 #' providers it needs, so you can add them to an [Agent] in one step with
-#' `agent$load_skill(skill)`.
+#' `agent$load_skill(skill)`, or let the model load it when a task needs it
+#' with [skills_on_request()].
 #'
 #' @param name Skill name.
 #' @param version Version string. Defaults to `"0.0.0"` ([skill_create()]
 #'   defaults to `"1.0.0"`).
-#' @param description Optional description.
-#' @param prompt Optional text to add to the system prompt.
+#' @param description Optional description. A skill offered with
+#'   [skills_on_request()] needs one, because the model chooses by it.
+#' @param prompt Optional text the skill gives the model.
 #' @param tools List of tools created with `ellmer::tool()`.
 #' @param requires List with optional `packages` and `providers` entries, each
 #'   a character vector. Other entries are kept but not checked. It must hold
 #'   only plain data, not functions or environments.
-#' @param path Optional path to the skill directory. It is recorded, not read.
+#' @param path Optional path to the skill directory. Creating a skill doesn't
+#'   read it; [skills_on_request()] lists the names of the files in it.
 #'
 #' @details
 #' Create skills with `Skill()`, [skill_create()], or [skill_load()]. Skills

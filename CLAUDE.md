@@ -101,6 +101,7 @@ deputy/
 │   ├── tool-input-review.R # Typed per-field tables for input review
 │   ├── skill.R             # S7 Skill values and requirement inspection
 │   ├── skills.R            # Explicit Skill file and tool loading
+│   ├── skills-on-request.R # Offered skills and the model's load_skill tool
 │   ├── tools-files.R       # Native filesystem tools
 │   ├── file-checkpoints.R  # File checkpoint journal operations
 │   ├── file-checkpoint-paths.R # Checkpoint path and byte operations
@@ -341,6 +342,11 @@ dependencies have been qualified.
   version-1 YAML serialization through explicit host registries. ADR-0014
   records frozen Skill configuration, standalone requirement checks, and
   explicit source loading. Tools nested in Skills retain caller-owned state.
+  `skills_on_request()` offers loaded skills through one `load_skill` tool
+  (amended ADR-0014): the host still loads every file, and the text arrives as
+  a tool result, never in the system prompt. Which skills are loaded is read
+  from the model's context, not stored. A private marker, not the name, admits
+  the tool in readonly mode and exempts its result from offloading.
   ADR-0015 records callback result validation, S7 family membership, and
   lifecycle interpretation. Nested tool-output payloads retain their identity.
   ADR-0036 records run endings (`RunEnding` values on `AgentResult`), hooks

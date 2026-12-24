@@ -16,9 +16,10 @@ skill_create(
 \arguments{
 \item{name}{Skill name.}
 
-\item{description}{Short description.}
+\item{description}{Short description. A skill offered with
+\code{\link[=skills_on_request]{skills_on_request()}} needs one, because the model chooses by it.}
 
-\item{prompt}{Text to add to the system prompt.}
+\item{prompt}{Text the skill gives the model.}
 
 \item{tools}{List of tools created with \code{ellmer::tool()}.}
 

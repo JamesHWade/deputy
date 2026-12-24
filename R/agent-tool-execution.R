@@ -224,6 +224,9 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         self,
         private$effective_run_context()
       )
+      if (is_skill_loader(tool)) {
+        return(load_offered_skill(self, tool, arguments$name))
+      }
       workspace_runner <- attr(
         tool,
         "deputy_workspace_runner",
@@ -434,6 +437,10 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
 
     offload_tool_result = function(tool_name, value, execution_id = NULL) {
       if (identical(tool_name, "deputy_read_tool_result")) {
+        return(value)
+      }
+      # The host chose a skill's text, so the model gets all of it.
+      if (is_skill_loader(private$.chat$get_tools()[[tool_name]])) {
         return(value)
       }
       rich <- bound_rich_tool_result(
