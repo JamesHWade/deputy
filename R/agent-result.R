@@ -32,21 +32,30 @@ NULL
 #'   `tool_name`, `tool_input`.
 #' * `"tool_end"`: a tool call finished. `tool_call_id`, `tool_name`,
 #'   `tool_result`, `tool_error`.
+#' * `"provider_tool_call"`: the provider ran one web search or page fetch
+#'   itself. The event is recorded once the response is in, after the call
+#'   ran. `tool_name` (`"web_search"` or `"web_fetch"`), `query` or `url`,
+#'   `provider`, `request_number`.
 #' * `"turn"`: a turn finished. `turn`, `turn_number`.
 #' * `"permission"`, `"hook"`: a permission decision or hook result.
 #' * `"approval"`: a tool call is waiting for approval. `approval_id`, `path`,
 #'   `tool_name`, `tool_input`, `reason`.
 #' * `"trusted_result"`: a trusted tool returned a value (see
 #'   [TrustedResults]). `result_id`, `result_type`, `tool_name`, `value`.
-#' * `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
-#'   compaction started, finished or failed.
-#' * `"limit_wrap_up"`: the model is given one more request, without tools,
-#'   to answer with what it has: a request, tool-call or time limit or a tool
-#'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or
+#' * `"compaction_start"`, `"compaction"`: automatic compaction started or
+#'   finished. `"compaction_error"`: one of its attempts gave no summary.
+#' * `"limit_wrap_up"`: the model is given one more request to answer with
+#'   what it has: a request, tool-call or time limit or a tool loop was
+#'   reached in the middle of a run (see [UsageLimits]), or
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
+#' * `"background_wait"`: the model has answered, and the run waits for the
+#'   background tasks it started (see [background_tools()]). `task_ids`,
+#'   `agents`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
-#'   `fallback_index`, `condition`, `usage`.
+#'   `fallback_index`, `provider`, `model`, `condition`, `usage`,
+#'   `tools_left_out`, the names of provider tools it can't use, and
+#'   `files_left_out`, the uploaded files it can't open, or `NULL`.
 #' * `"structured_attempt"`: one attempt at structured output, with the
 #'   `value`, whether it was `valid` and any `feedback`. It may hold sensitive
 #'   data.
@@ -188,17 +197,19 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #'
 #' `finish_reason` is the provider's finish reason for the run's final
 #' response, such as `"success"` or `"max_tokens"`, or `NULL` if there was none.
-#' `cut_off` is `TRUE` when the provider cut that response short (the output
-#' token limit, the context window or a content filter). Without another stop
-#' reason, the result has a [RunEndingCutOff] ending, its `stop_reason` is
-#' `"complete"`, and `result_is_success()` is `TRUE`. A truncated wrap-up answer
-#' keeps its [RunEndingLimit] ending and also has `cut_off = TRUE`. Check
-#' `cut_off` whenever you need a whole answer.
+#' `cut_off` is `TRUE` when the provider ended that response before the answer
+#' was finished: it reached a length limit, was refused, paused or broke off.
+#' [RunEnding] lists the reasons and what to do about each. Without another
+#' stop reason, the result has a [RunEndingCutOff] ending, its `stop_reason` is
+#' `"complete"`, since the run wasn't stopped, and [result_is_success()] is
+#' `FALSE`. A cut-off wrap-up answer keeps its [RunEndingLimit] ending and also
+#' has `cut_off = TRUE`.
 #'
 #' `gathered` is set when the run ended without an answer: it was stopped,
-#' hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+#' hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+#' ended its last response before any text of an answer. It is what
 #' the run had gathered, unsummarised, as one text for whoever asked for the
-#' work: a line saying it was stopped before it wrote its answer, what it
+#' work: a line saying why there is no answer, what it
 #' wrote as it worked (and any wrap-up answer cut off part way), then the
 #' results of its tool calls that finished, the latest first, each labelled
 #' with its tool and arguments, and the calls that returned nothing. Results a
@@ -221,9 +232,9 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #'   `NA` if some responses had no cost.
 #' @param events List of [AgentEvent] objects.
 #' @param duration Run time in seconds, or `NULL`.
-#' @param stop_reason Why the run stopped: `"complete"` if the model finished,
-#'   otherwise a reason such as `"request_limit"`, `"interrupted"` or
-#'   `"error"`.
+#' @param stop_reason Why the run stopped: `"complete"` if nothing stopped it
+#'   (see `cut_off`), otherwise a reason such as `"request_limit"`,
+#'   `"interrupted"` or `"error"`.
 #' @param structured_output Extracted structured data, if any.
 #' @param session_id,run_id,agent_id,agent_name,parent_agent_id,parent_run_id,delegation_id
 #'   Optional ID strings linking the run to its session and agent and, for a
@@ -394,6 +405,9 @@ AgentResult <- S7::new_class(
         },
       "finish_reason"
     )
+    if (!is.null(finish_reason)) {
+      finish_reason <- as.character(finish_reason)
+    }
     ending <- ending %||%
       run_ending_for(stop_reason, finish_reason = finish_reason)
     value <- S7::new_object(
@@ -416,7 +430,8 @@ AgentResult <- S7::new_class(
       run_context = run_context,
       ending = ending,
       finish_reason = finish_reason,
-      cut_off = is_cut_off_finish_reason(finish_reason),
+      cut_off = S7::S7_inherits(ending, RunEndingCutOff) ||
+        is_cut_off_finish_reason(finish_reason),
       gathered = gathered
     )
     freeze_value(value)
@@ -439,6 +454,10 @@ S7::method(result_n_turns, AgentResult) <- function(result) {
 }
 
 #' Get the tool calls from a result
+#'
+#' @description
+#' Web searches and page fetches that the provider ran itself aren't included.
+#' They are the `"provider_tool_call"` events in `result$events`.
 #'
 #' @param result An [AgentResult].
 #' @return A list of `"tool_start"` events.
@@ -498,9 +517,10 @@ S7::method(result_text_chunks, AgentResult) <- function(result) {
 #' Check whether a run completed
 #'
 #' @param result An [AgentResult].
-#' @return `TRUE` if the stop reason is `"complete"`, meaning the model
-#'   finished on its own. It doesn't check the answer, and it is `TRUE` for an
-#'   answer the provider cut short: the result's `ending` tells those apart.
+#' @return `TRUE` if the model finished its answer: the stop reason is
+#'   `"complete"` and the provider didn't refuse the answer or cut it short. It
+#'   doesn't check what the answer says. The result's `ending` says why a run
+#'   wasn't completed.
 #' @export
 result_is_success <- S7::new_generic(
   "result_is_success",
@@ -511,7 +531,7 @@ result_is_success <- S7::new_generic(
 )
 
 S7::method(result_is_success, AgentResult) <- function(result) {
-  result@stop_reason == "complete"
+  result@stop_reason == "complete" && !result@cut_off
 }
 
 S7::method(print, AgentResult) <- function(x, ...) {
@@ -519,8 +539,19 @@ S7::method(print, AgentResult) <- function(x, ...) {
     cli::cli_text("<AgentResult>")
     cli::cli_div(theme = list(div = list("margin-left" = 2)))
     cli::cli_text("status: {x@stop_reason}")
+    if (x@cut_off) {
+      cli::cli_text("cut off: {x@finish_reason}")
+    }
     cli::cli_text("turns: {result_n_turns(x)}")
     cli::cli_text("tool_calls: {length(result_tool_calls(x))}")
+    provider_calls <- sum(vapply(
+      x@events,
+      function(event) identical(event$type, "provider_tool_call"),
+      logical(1)
+    ))
+    if (provider_calls > 0L) {
+      cli::cli_text("provider_tool_calls: {provider_calls}")
+    }
 
     if (!is.null(x@duration)) {
       cli::cli_text("duration: {round(x@duration, 2)} seconds")

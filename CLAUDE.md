@@ -25,6 +25,8 @@ deputy/
 ├── R/                      # Source code (R6 classes and functions)
 │   ├── agent.R             # Public Agent API and runtime wiring
 │   ├── agent-context.R     # Context estimation and compaction orchestration
+│   ├── compaction-context.R # Where a compaction cuts, and the message that holds its summary
+│   ├── compaction-request.R # How the model is asked for a summary, and what counts as one
 │   ├── compaction-evidence.R # Compaction reference scanning, bounds and catalogs
 │   ├── conversation-state.R # Selected conversation reconstruction and transitions
 │   ├── agent-session.R     # Session payload construction and restoration
@@ -41,12 +43,13 @@ deputy/
 │   ├── agent-job-runtime.R  # Job manifests, graph snapshots and checkpoints
 │   ├── approval-record.R    # S7 approval inspection and portable control records
 │   ├── approval-store.R     # Locked immutable approval revisions
+│   ├── attached-files.R    # Files a host attached: labels, the list after compaction, upload access
 │   ├── approval-review.R    # Shiny module for reviewing a pending tool call
-│   ├── agent-requests.R    # Public ellmer callbacks and explicit fallback
+│   ├── agent-requests.R    # Public ellmer callbacks, explicit fallback and refused ellmer batch functions
 │   ├── agents-multi.R      # LeadAgent for multi-agent orchestration
 │   ├── agents-multi-helpers.R # LeadAgent internal prompt, child setup and policy helpers
 │   ├── owned-conversations.R # Retained specialist handles, leases and release
-│   ├── background-tasks.R  # Model-started tasks on retained agents and their run-end join
+│   ├── background-tasks.R  # Model-started tasks on retained agents, their hand-back and run-end join
 │   ├── chat-composition.R  # adopt_chat() and delegation_tool() composition
 │   ├── delegation-graph.R  # Atomic host-curated graph setup and release
 │   ├── delegation-tree-budget.R # Graph lifetime budgets and structural admission
@@ -55,6 +58,7 @@ deputy/
 │   ├── delegation-manifest.R # Initial receipts and context inspection
 │   ├── context-fork.R       # Authorized host-selected native history snapshots
 │   ├── delegation-binding.R # Host governance and child resource ownership
+│   ├── request-settings.R  # Lead chat settings a provider/model subagent keeps or is refused over
 │   ├── delegation-content-records.R # Portable content record/replay, duration and sizing
 │   ├── delegation-inspection.R # Compact outcomes, authorized history and disclosure
 │   ├── delegation-lifecycle.R # Shared live records and child settlement
@@ -77,15 +81,18 @@ deputy/
 │   ├── agent-definition.R # S7 AgentDefinition values and routing normalization
 │   ├── agent-definition-files.R # Portable YAML AgentDefinitions
 │   ├── agent-result.R      # AgentResult and AgentEvent objects
-│   ├── run-ending.R        # RunEnding values and the stop-reason mapping
+│   ├── run-ending.R        # RunEnding values, stop-reason mapping, finish reasons and refusals
 │   ├── run-usage.R         # Run accounting, usage enforcement and fail-closed limits
+│   ├── model-prices.R      # Host prices, the price check before a request, charges ellmer leaves out
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
-│   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling
+│   ├── provider-tools.R    # Provider-run tools: accepted types, Chat field check, call records
+│   ├── limit-wrap-up.R     # Answer request at a limit (the default) and cut-off answer handling
 │   ├── wrap-up-results.R   # Offloaded results given in full to the wrap-up answer request
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up
 │   ├── wrap-up-handback.R  # What a run stopped before it answered hands back
 │   ├── run-instruction.R   # ContentRunInstruction: user messages Deputy writes itself
-│   ├── stall-detection.R   # Canonical repeated-tool progress signal
+│   ├── hook-context.R      # Tool hooks' additional_context, sent after the round's results
+│   ├── stall-detection.R   # Repeated tool results: the note to the model, then the stop
 │   ├── permissions.R       # S7 permission configuration and public evaluation
 │   ├── permission-evaluation.R # Internal tool gating and capability evaluation
 │   ├── permission-policy.R # Permission modes, capability intersections and path policy
@@ -99,6 +106,7 @@ deputy/
 │   ├── tool-input-review.R # Typed per-field tables for input review
 │   ├── skill.R             # S7 Skill values and requirement inspection
 │   ├── skills.R            # Explicit Skill file and tool loading
+│   ├── skills-on-request.R # Offered skills and the model's load_skill tool
 │   ├── tools-files.R       # Native filesystem tools
 │   ├── file-checkpoints.R  # File checkpoint journal operations
 │   ├── file-checkpoint-paths.R # Checkpoint path and byte operations
@@ -118,9 +126,11 @@ deputy/
 │   ├── tool-result-store.R # Offloaded tool-result storage, manifests and validation
 │   ├── tool-result-reader.R # Offloaded tool-result references, previews and chunk reader
 │   ├── tool-request-validation.R # Provider tool request validation
+│   ├── tool-argument-schema.R # Tool argument JSON Schema, checks and conversion
 │   ├── tools-execution.R   # Trusted one-shot R and shell tools
 │   ├── subprocess-env.R    # Allow-listed environment for model-code subprocesses
 │   ├── tools-bundles.R     # Tool presets (minimal, standard, dev, data, full)
+│   ├── tools-on-request.R  # Tools the model looks up: search_tools and call_tool
 │   ├── tools-commons.R     # Opt-in Commons 0.2.0 public search/measure adapter
 │   ├── tools-interactive.R # tool_ask_user for human-in-the-loop
 │   ├── tools-mcp.R         # MCP tool discovery through mcptools
@@ -339,6 +349,11 @@ dependencies have been qualified.
   version-1 YAML serialization through explicit host registries. ADR-0014
   records frozen Skill configuration, standalone requirement checks, and
   explicit source loading. Tools nested in Skills retain caller-owned state.
+  `skills_on_request()` offers loaded skills through one `load_skill` tool
+  (amended ADR-0014): the host still loads every file, and the text arrives as
+  a tool result, never in the system prompt. Which skills are loaded is read
+  from the model's context, not stored. A private marker, not the name, admits
+  the tool in readonly mode and exempts its result from offloading.
   ADR-0015 records callback result validation, S7 family membership, and
   lifecycle interpretation. Nested tool-output payloads retain their identity.
   ADR-0036 records run endings (`RunEnding` values on `AgentResult`), hooks
@@ -516,9 +531,41 @@ observed-limit semantics, and the boundary with future background agents.
 Tests use httpuv (Suggests) in a separate local R process for a real ellmer
 streaming fixture; no external API or credentials are required.
 
+Once a conversation has started, Deputy only adds to its end (ADR-0039):
+current models tie reasoning to the exact system prompt, tools and turns before
+it. Never change those from inside a run; put what Deputy has to say in a
+`ContentRunInstruction` at the end. A tool hook's `additional_context` waits in
+`.hook_context` and goes after the round's results: `request_start_async()`
+ends ellmer's stream before the request and `governed_run_stream()` goes on in
+a new one. `install_tools()` is the only way to set an Agent's tools: it adds
+`deputy_read_tool_result` last when the tools and policy, a retained agent or
+the conversation call for it, so no tool call adds it. A wrap-up's answer
+request keeps the tools: `handle_tool_request()` refuses its calls first of
+all, and only a third request (`limit_wrap_up_ask()`) goes without them. Large
+results are filled in only in the turn not yet sent; the others follow as
+`"full_results"` instructions. Test such paths with `local_wire_model()` and
+`expect_only_grows()`
+(`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
+the Claude, OpenAI Responses and Gemini formats. Compaction, structured extraction and
+host-made changes are the exceptions.
+
 Automatic compaction runs after SessionStart/UserPromptSubmit and between tool
-rounds at ellmer's request-start boundary. Its isolated summary streams share
-the run's budget and cancellation controller. ContextPolicy's explicit summary
+rounds at ellmer's request-start boundary. It leaves the system prompt and tools
+alone (ADR-0040): the context becomes one user message, with the summary as a
+`ContentRunInstruction` of kind `"compaction_summary"` and the user's latest
+request from the removed turns, then the most recent rounds from a cut that
+`compaction_cuts()` allows. Text that Deputy writes for the model must be a
+`ContentRunInstruction`, or it is taken for that request. Signed Claude thinking
+leaves the kept turns and stays in `get_turns()`. Files attached to removed
+messages are listed in that message (`removed_file_lines()`). An uploaded file is
+only readable with the same provider class, base URL and credentials
+(`shares_uploads()`); a fallback or `set_chat()` to another account puts a note
+in its place, also in the turns compaction set aside, and `fork_agent()` keeps
+only files that are in the parent's own conversation (`fork_uploads_kept()`,
+`R/attached-files.R`). The summary request goes on with
+the conversation, with stand-in tools that refuse, and falls back to the turns
+quoted as text (`compaction_steps()`, `compaction_next_step()`). Summary streams
+share the run's budget and cancellation controller. ContextPolicy's explicit summary
 fallback Chats never select the task provider or inherit executable tools and
 callbacks. Installing a compacted window preserves prior usage and completed
 tool effects. Manual `compact()` remains synchronous. When the provider cannot
@@ -526,6 +573,10 @@ count tokens, `ContextPolicy(estimator = "auto")` estimates locally from the
 latest reported usage plus characters (`R/context-estimation.R`); kept-turn
 subsets and usage reported before a compaction use characters only. Evaluation cases and the
 future history-retrieval comparison are described in `dev/compaction-evaluation.md`.
+`fallback_chats` on another provider get history without reasoning
+(`portable_turns()`) and the new provider's plain web tools; a provider tool
+with settings or no equivalent is dropped with a warning and listed in the
+`"fallback"` event's `tools_left_out` (`fallback_tools()`).
 `Agent$get_turns()` and `turns()` expose the complete selected conversation;
 `get_context_turns()` exposes the compacted model input. `get_turns()` returns
 tool errors as plain conditions (message; base, `ellmer_tool_reject` and
@@ -534,8 +585,7 @@ writes turns with `serializeJSON()` and drops any it can't read back, which
 Shiny's `deep.stack.trace` calls caused (`portable_tool_errors()`). Accepted compaction
 retains removed turns as a portable in-memory prefix, without executable tool
 references. `set_turns()` replaces both views and clears the installed summary.
-`set_system_prompt()` keeps it (`conversation_state_prompt_with_summary()`)
-unless `keep_summary = FALSE`.
+`set_system_prompt()` doesn't touch it.
 Snapshot schema 3 preserves the prefix and context separately. Hosts still own
 durable storage and branch identity; native shinychat history can use its normal
 Chat protocol without disabling compaction. See ADR-0017. Context/usage logic
@@ -566,7 +616,11 @@ every subagent's Chat (parallel responders included); the result is treated
 like a clone and refused if it is the lead's or owned by a live Agent.
 `AgentDefinition(params = )` holds standard `ellmer::params()`; clone-form
 definitions with params need that factory. Manifests (schema 2) record
-`provider` and `params` (ADR-0037).
+`provider` and `params` (ADR-0037). Without that factory, a `provider/model`
+definition on the lead's provider reuses the lead's `Provider` and its
+`account_request_fields`; on another provider it is refused when the lead has a
+residency field or a non-public endpoint (`R/request-settings.R`). Settings left
+out are reported by name, never by value.
 
 ### Child inspection
 
@@ -681,6 +735,29 @@ tool call is rechecked against the caller's current policy, and in a graph
 every ancestor's. Each is identified by a private marker, not its name. See
 ADR-0031.
 
+ellmer's `parallel_chat*()` and `batch_chat*()` take a Chat's provider, turns
+and tools and run their own loop. `Agent$get_provider()` refuses when one of
+them was given that Agent (`refuse_ellmer_batch_helper()`, matched on ellmer's
+exported functions and their `chat` argument). The backstop doesn't depend on
+the caller: `handle_tool_request()` records each request it allows, and a
+wrapped tool that is answering a model's request (`ellmer::tool_context()`)
+must claim one (`claim_allowed_request()`) or it doesn't run. A tool host code
+calls itself has no such request and runs as an ordinary function.
+
+### Provider-run tools
+
+`R/provider-tools.R` decides which tools may run on the provider's side.
+`check_provider_tool()` accepts a `ToolBuiltIn` by its JSON type, not its name
+(web search and fetch only; newer Claude types need `allowed_callers` to be
+`"direct"`). `validate_chat()` refuses a Chat whose `api_args` or `params()`
+carry `tools`, `mcp_servers`, `container` or another field in
+`provider_action_fields`, so call it wherever an Agent takes a Chat. Calls are
+known only from the response: `record_provider_tool_calls()` counts request
+contents toward `max_tool_calls` in `current_provider_tool_calls`, kept apart
+from `current_tool_calls` because no result callback follows, and records
+`provider_tool_call` events. Traces export the tool name, never the query or
+URL. See ADR-0031 and ADR-0011.
+
 ### AgentDefinition Routing
 
 `agent_definition()` canonicalizes names to lowercase routing keys. A
@@ -779,14 +856,26 @@ ordinary retained continuation through `continue_conversation_queued()`; the
 only new behaviour is that the tool call returns before the delegation
 settles. There is no second run engine, scheduler or store: the file keeps the
 owner's private task registry (`.background`), decides when each tool call
-resolves, and joins the tasks when the owner's pass ends.
+resolves, and says what becomes of the tasks when the owner's pass ends.
 
-- Tasks belong to the owner run that started them. At pass end, for any
-  reason, `background_join()` cancels queued tasks, interrupts running ones
-  with `parent_completed` and waits for settlement before `Stop` and
-  `SessionEnd`, so no lease or reservation outlives the run. Task IDs are
-  locators in the current run's registry and carry no authority; settled rows
-  stay readable through `Agent$background_tasks()` until the next run.
+- When the owner's model answers with tasks it hasn't seen the end of,
+  `background_hand_back()` waits for them (`background_await()`, which records
+  the `background_wait` event and notification) and starts another pass with
+  every result in one `"background_tasks"` instruction (#331). Failed and
+  rejected tasks count; ones the model cancelled (`task$dropped`) don't. An
+  interrupt, wrap-up or limit ends the wait. Reservations don't:
+  `background_next_status()` ignores them, because a waiting owner makes no
+  request. A structured run with one request left puts the results in its
+  extraction request. A new pass needs a task not yet handed back, so
+  `max_tasks` bounds them.
+- Tasks belong to the owner run that started them. When it wraps up, at a limit
+  (the default) or on request, `background_wrap_up_join()` first asks running
+  tasks to wrap up, and the answer request carries every result. When it goes
+  no further, `background_join()` cancels queued tasks, interrupts running ones
+  and waits for settlement before `Stop` and `SessionEnd`, so no lease or
+  reservation outlives the run. Task IDs are locators in the current run's
+  registry and carry no authority; settled rows stay readable through
+  `Agent$background_tasks()` until the next run.
 - One lease per retained agent: starts and follow-ups for a busy agent wait in
   the existing queue. `task_wait` is one tool call resolved on settlement (no
   model request while waiting) and returns every settled, uncollected task in
@@ -794,7 +883,8 @@ resolves, and joins the tasks when the owner's pass ends.
 - Accounting: a task's allocation is reserved in full before `task_start`
   returns, and the owner's own limit checks subtract unsettled reservations
   (`background_limit_status()`), so requests and tool calls are exact across
-  owner plus tasks. `background_admission()` refuses a start that would leave
+  owner plus tasks, but for up to two requests of a task that wraps up while
+  its model goes on asking for tools. `background_admission()` refuses a start that would leave
   the owner nothing in a limited dimension. Token and cost limits stay
   observed, one response of overshoot per concurrent producer.
 - Governance is unchanged and checked per subagent tool call: the agent's
@@ -910,6 +1000,12 @@ backlog stages.
 - `tools_preset("data")` - read_file, read_markdown, list_files, read_csv, run_r_code
 - `tools_preset("full")` - all built-in tools
 
+Built-in tools bound their own output, and a result that was cut says what is
+missing and how to continue. The limits are constants at the top of
+`R/tools-files.R` and `R/tools-execution.R`. A command that ran and failed or
+was stopped returns `ContentToolResult(error = <string>)`, which is offloaded
+like any long result; `tool_reject()` tells the model that nothing ran.
+
 Registration uses ellmer tool definitions for local functions, package exports,
 and service tools. Names must be unique; `register_tool(..., replace = TRUE)`
 and `register_tools(..., replace = TRUE)` explicitly replace existing names.
@@ -942,6 +1038,33 @@ replaces a worker. The live tests in `test-mcp-console-tools.R` run when
 Python for the R-only one.
 Inherited child Chats retain provider configuration but clear parent tools;
 the AgentDefinition supplies the child's executable registry.
+
+### Tools on request
+
+`tools_on_request(tools)` returns `search_tools` and `call_tool` for a list of
+tools the model isn't shown (ADR-0041, `R/tools-on-request.R`). The tool list
+never changes, so prompt caches stay valid. There is no nested call: Deputy
+reads a `call_tool` request as a request for the tool it names.
+
+- `on_request_view()` does the reading, at the top of `handle_tool_request()`,
+  `handle_tool_result()` and `extract_tool_request_data()`. From there one
+  request is one record under the real name, arguments, annotations and native
+  marker, with `called_through = "call_tool"` in the record, events and hook
+  context. A call it can't read (unknown name, not JSON) stays `call_tool` and
+  is rejected by `on_request_problem()` before any policy or hook sees it.
+- Execution: `adapt_on_request_call()` wraps `call_tool`; it finds the checked
+  record, converts the arguments with `typed_arguments()` (ellmer's own
+  converter is internal, so its rules are repeated in
+  `R/tool-argument-schema.R`) and runs the tool through the ordinary
+  `adapt_tool()`.
+- What a host sees is viewed (`on_request_view_content()`,
+  `on_request_view_turns()`): streams, observers, `get_turns()`, `last_turn()`,
+  results. What the model sees is raw: the wrapped Chat, `get_context_turns()`,
+  saved sessions. `set_turns()` and `add_turn()` restore `call_tool`, marked by
+  `extra$deputy_on_request`.
+- Code that looks a tool up by a request's name uses `callable_tools(tools)`,
+  not `get_tools()` alone. `check_on_request_tools()` runs beside
+  `check_trusted_tools()` wherever the complete registry changes.
 
 ### Hook Events
 
@@ -1218,8 +1341,18 @@ receive reviewer credentials and need maintainer review; keep this workflow on
 `claude.yml` workflow is separate. To review a later commit on an
 already-reviewed PR, comment `@claude review` or run `/code-review` locally.
 
+Read `dev/model-facing-text.md` before writing or changing any text Deputy
+sends to a model: tool descriptions, instructions during a run and refusals.
+
 See `dev/runtime-modules.md` for internal module boundaries and the documented
 size exception for the public Agent facade.
+
+`dev/model-features.md` lists what current models offer, what ellmer lets a host
+use, and Deputy's level for each feature (offered, checked, carried, broken or
+no) with its ticket. Update the row in the pull request that changes it. Users
+read `vignettes/model-settings.Rmd`; `tests/testthat/test-model-settings.R` runs
+that article's own code chunks against local servers that stream in each
+provider's format, so change the article and its test together.
 
 `dev/subagent-context-research.md` records the 2026-09-17 source review of btw,
 Trusted Mini-Agents, and recent delegation guidance, with the implementation

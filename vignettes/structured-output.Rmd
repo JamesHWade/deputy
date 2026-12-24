@@ -51,6 +51,18 @@ status_type <- ellmer::type_from_schema(
 )
 ```
 
+List every property you want back. Claude Opus and Sonnet from 5.5, and Fable
+and Mythos from 5.1, can't return properties the type doesn't list. If the type
+allows others, Deputy stops with an error before it sends anything. When you
+can't know the names in advance, ask for an array of name and value pairs:
+
+```{r pairs}
+readings_type <- ellmer::type_array(ellmer::type_object(
+  name = ellmer::type_string(),
+  value = ellmer::type_string()
+))
+```
+
 ## Do the work, then extract
 
 Pass `type` to `run_sync()`, `run_async()` or `run()` and the agent works in
@@ -68,23 +80,26 @@ agent <- Agent$new(
 
 result <- agent$run_sync("Review the README.", type = status_type)
 
-if (!result_is_success(result)) {
-  cli::cli_abort("The review stopped early: {result$stop_reason}.")
+if (is.null(result$structured_output)) {
+  cli::cli_abort("The review has no result: {class(result$ending)[[1]]}.")
 }
 result$structured_output
 ```
 
 `result$response` holds the model's text from the first step, and
-`result$structured_output` holds the extracted value. Check
-`result_is_success()` first: a run that hit a limit has no structured value.
+`result$structured_output` holds the extracted value. Check that it isn't
+`NULL` first: a run that hit a limit, or whose answer the provider refused or
+cut off, has no structured value. `result$ending` says which
+(`?RunEnding`).
 
 ## Check the value yourself
 
-ellmer makes sure the value has the right shape. Rules about its content are
-yours to check. Pass a `validate` function that returns `TRUE` when the value
-is acceptable, and `FALSE` or a string explaining the problem when it isn't.
-With `max_corrections` above zero, Deputy sends the explanation back to the
-model and asks again:
+Most providers hold the model to the type, so the value has the right shape.
+They can't enforce your own rules about its content. For those, pass a
+`validate` function that returns `TRUE` when the value is acceptable, and
+`FALSE` or a string explaining the problem when it isn't. With
+`max_corrections` above zero, Deputy sends the explanation back to the model
+and asks again:
 
 ```{r validation}
 data <- agent$chat_structured(

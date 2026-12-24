@@ -60,7 +60,7 @@
       owner$continue_agent_async(handle, "overlap", UsageLimits())
     Condition
       Error in `conversation_abort()`:
-      ! The conversation is busy.
+      ! Not sent: this agent is busy with another task. Try again later, or do without it.
 
 ---
 
@@ -76,7 +76,7 @@
       owner$continue_agent(handle, "twice", UsageLimits())
     Condition
       Error in `conversation_abort()`:
-      ! The conversation has reached max_runs; release it.
+      ! Not sent: this agent has done as many tasks as it may be given (max_runs).
 
 ---
 

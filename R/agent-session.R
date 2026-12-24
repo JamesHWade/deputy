@@ -24,7 +24,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
             private$.session_id
           ),
           run_context = private$snapshot_run_context(),
-          appended_hook_context_hashes = private$appended_hook_context_hashes,
           file_checkpoint_state = if (is.null(private$.file_checkpoints)) {
             NULL
           } else {
@@ -44,6 +43,11 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       # model reads; a conversation that showed none has no field.
       session$activity <- activity_saved_entries(self)
       session$notes <- overlay_session_entries(private$.note_overlay)
+      # Hooks' text no request has carried yet; usually there is none.
+      settle_hook_context(self)
+      if (length(private$.hook_context)) {
+        session$hook_context <- private$.hook_context
+      }
       session
     },
 
@@ -76,7 +80,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       required_fields <- c(
         "tool_result_envelopes",
         "run_context",
-        "appended_hook_context_hashes",
         "file_checkpoint_state",
         "metadata"
       )
@@ -137,21 +140,15 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
         }
       )
 
-      restored_hashes <- tryCatch(
-        {
-          as.character(session$appended_hook_context_hashes)
-        },
-        error = function(error) {
-          abort_session_load(
-            c(
-              "Invalid session file - hook context hashes are malformed",
-              "x" = "{conditionMessage(error)}"
-            ),
-            path = source,
-            parent = error
-          )
-        }
-      )
+      restored_hook_context <- session$hook_context %||% character()
+      if (
+        !is.character(restored_hook_context) || anyNA(restored_hook_context)
+      ) {
+        abort_session_load(
+          "Invalid session file - hook context must be text",
+          path = source
+        )
+      }
       # Checked against the turns being restored, before anything changes.
       restored_activity <- activity_session_overlay(session, source)
       restored_notes <- note_session_overlay(session, source)
@@ -167,7 +164,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       }
 
       previous_tools <- private$.chat$get_tools()
-      previous_reader_registered <- private$.tool_result_reader_registered
       tool_result_replacement <- NULL
       tryCatch(
         {
@@ -181,9 +177,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
             private$.chat,
             prepared,
             install = function() {
-              if (length(restored_tool_results) > 0L) {
-                private$ensure_tool_result_reader()
-              }
+              private$install_tools(private$.chat$get_tools())
               commit_tool_result_envelope_replacement(
                 tool_result_replacement
               )
@@ -193,7 +187,6 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
         },
         error = function(error) {
           try(private$.chat$set_tools(previous_tools), silent = TRUE)
-          private$.tool_result_reader_registered <- previous_reader_registered
           if (!is.null(tool_result_replacement)) {
             try(
               rollback_tool_result_envelope_replacement(
@@ -224,7 +217,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
 
       private$.run_context <- restored_run_context
       private$last_run_context <- clone_run_context(restored_run_context)
-      private$appended_hook_context_hashes <- restored_hashes
+      private$.hook_context <- restored_hook_context
       # Saved usage describes the saving Agent's prompt, tools and any later
       # rewrite, none of which a load restores, so none of it is reused.
       private$.usage_stale_turns <- length(private$.chat$get_turns())
@@ -243,6 +236,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
 portable_session_turns <- function(turns) {
   strip_tool <- function(content) {
     if (inherits(content, "ellmer::ContentToolRequest")) {
+      content <- on_request_note(content)
       content@tool <- NULL
     } else if (inherits(content, "ellmer::ContentToolResult")) {
       if (!is.null(content@request)) {
@@ -269,6 +263,14 @@ portable_error_classes <- c(
   "condition"
 )
 
+# An error with only its message, or another one, and the classes above.
+plain_condition <- function(error, message = conditionMessage(error)) {
+  structure(
+    list(message = message, call = NULL),
+    class = union(intersect(class(error), portable_error_classes), "condition")
+  )
+}
+
 # Tool errors as plain conditions with their message. An error raised inside
 # Shiny carries its call stacks as attributes, and rlang errors carry a
 # backtrace; chat history stores turns as JSON and can't read those calls back,
@@ -280,14 +282,7 @@ portable_tool_errors <- function(turns) {
       inherits(content@error, "condition")
   }
   plain <- function(content) {
-    error <- content@error
-    content@error <- structure(
-      list(message = conditionMessage(error), call = NULL),
-      class = union(
-        intersect(class(error), portable_error_classes),
-        "condition"
-      )
-    )
+    content@error <- plain_condition(content@error)
     content
   }
   lapply(turns, function(turn) {

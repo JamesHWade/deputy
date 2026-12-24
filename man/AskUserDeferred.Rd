@@ -5,10 +5,10 @@
 \title{Defer answers to a later user turn}
 \usage{
 AskUserDeferred(
-  instructions = paste("The questions are now displayed to the person.",
-    "End your turn with at most one short sentence.",
-    "Do not answer the questions for them or assume a choice;",
-    "their answers will arrive in their next message."),
+  instructions =
+    paste("The user can see the questions and will answer in their next message.",
+    "End your turn now, with one short sentence at most,",
+    "and leave the answers to them."),
   extra = list()
 )
 }

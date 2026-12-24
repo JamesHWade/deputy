@@ -218,6 +218,16 @@ S7::method(permissions_check, Permissions) <- function(
   if (!is.null(gating_result)) {
     return(gating_result)
   }
+  # Denying call_tool denies every tool the model can only call through it.
+  if (
+    !is.null(context$called_through) &&
+      permission_tool_name_in_list(
+        context$called_through,
+        permissions@tool_denylist
+      )
+  ) {
+    return(permission_check_tool_gating(permissions, context$called_through))
+  }
 
   # Allow the configured prompt tool so gated workflows can request
   # explicit human approval, provided it passed explicit tool gating. A
@@ -298,7 +308,9 @@ permissions_from_mode <- function(mode, working_dir = getwd(), ...) {
 #' Creates a `"readonly"` policy. The agent can use the built-in file-reading
 #' tools such as `read_file`, `list_files` and `grep_files`, and can delegate
 #' to its subagents and retained agents, which are held to read-only mode too.
-#' Writes, code execution, web access and custom tools are denied.
+#' Writes, code execution, web access and custom tools are denied. `load_skill`
+#' from [skills_on_request()] and `search_tools` from [tools_on_request()] still
+#' work.
 #'
 #' @return A [Permissions] object.
 #'

@@ -393,7 +393,11 @@ test_that("tool-call limits reject execution and return a typed stop", {
   expect_identical(result$usage$tool_calls, 1L)
   expect_length(result_tool_calls(result), 1L)
   expect_length(result_tool_results(result), 1L)
-  expect_match(result_tool_results(result)[[1]]$tool_error, "Run limit reached")
+  expect_match(
+    result_tool_results(result)[[1]]$tool_error,
+    "Not run: the limit on tool calls was reached.",
+    fixed = TRUE
+  )
 })
 
 test_that("error mode signals structured limit conditions", {
@@ -439,7 +443,7 @@ test_that("run-level usage overrides keep unspecified agent defaults", {
   expect_identical(start$usage_limits$max_tool_calls, 2L)
   expect_identical(start$usage_limits$max_output_tokens, 200L)
   expect_equal(start$usage_limits$max_cost_usd, 0.25)
-  expect_identical(start$usage_limits$on_exceed, "stop")
+  expect_identical(start$usage_limits$on_exceed, "wrap_up")
 
   collect_agent_events(generator)
 })
@@ -700,7 +704,15 @@ test_that("pre-tool effects are applied before a real hook rejection", {
     agent$.__enclos_env__$private$stop_reason,
     "hook_policy_stop"
   )
-  expect_match(mock$chat$get_system_prompt(), "Persist this hook context")
+  # The text waits for the next message; the system prompt stays as it was.
+  expect_no_match(
+    paste(mock$chat$get_system_prompt(), collapse = ""),
+    "Persist this hook context"
+  )
+  expect_match(
+    waiting_hook_context(agent)[[1]]@text,
+    "Persist this hook context"
+  )
 })
 
 test_that("malformed tool identity is rejected before permission checks", {

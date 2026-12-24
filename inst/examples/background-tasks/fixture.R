@@ -73,7 +73,11 @@ background_local_fixture <- function() {
             )
           ))
         },
-        function(ids) calls(call("task_wait", list(until = "all"))),
+        # Answering with the follow-up still open: the run waits for it and
+        # gives the model its result.
+        function(ids) {
+          text("LEAD: I am waiting for the analyst's check of the mean.")
+        },
         function(ids) {
           text(paste(
             "LEAD: batch 12 has a mean viscosity of 4.2 Pa.s, inside the",

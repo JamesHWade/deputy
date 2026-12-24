@@ -18,7 +18,8 @@ token_counting_chat <- function(responses = list("done")) {
 test_that("ContextPolicy validates context and offload thresholds", {
   policy <- ContextPolicy()
   expect_s7_class(policy, ContextPolicy)
-  expect_identical(policy$max_tokens, 32000L)
+  expect_identical(policy$max_tokens, 75000L)
+  expect_identical(policy$compact_to, 0.2)
   expect_identical(policy$fallback, "error")
 
   expect_error(ContextPolicy(max_tokens = 0), "positive whole number")
@@ -97,10 +98,12 @@ test_that("the run kernel compacts automatically before the provider call", {
   expect_s7_class(compaction, DeputyCompaction)
   expect_true(compaction$automatic)
   expect_identical(compaction$method, "text")
-  expect_identical(compaction$turns_compacted, 4L)
+  expect_identical(compaction$turns_compacted, 3L)
+  expect_identical(compaction$turns_kept, 1L)
   expect_identical(compaction$estimated_tokens, 90)
   expect_identical(post_compact, compaction)
-  expect_match(agent$get_system_prompt(), "Previous Conversation Summary")
+  expect_null(agent$get_system_prompt())
+  expect_match(compaction_message(agent)$summary, "User: Q1", fixed = TRUE)
 })
 
 test_that("automatic compaction does not spend an exhausted run budget", {
@@ -151,11 +154,7 @@ test_that("automatic compaction fails closed unless fallback is configured", {
 
 test_that("LLM compaction reports its own usage", {
   chat <- create_compaction_mock_chat(responses = list("Summary"))
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
 
   compaction <- agent$compact(keep_last = 1L)
@@ -331,7 +330,8 @@ test_that("post-tool hooks inspect original offloaded results", {
 test_that("tool-result previews render bounded slices", {
   character_value <- c(
     strrep("a", 1000),
-    rep("tail should not be rendered", 100000)
+    rep("middle should not be rendered", 100000),
+    strrep("z", 1000)
   )
   nested_value <- rep(
     list(list(payload = strrep("nested", 1000))),
@@ -344,18 +344,20 @@ test_that("tool-result previews render bounded slices", {
     class = "data.frame"
   )
 
-  character_preview <- tool_result_preview(character_value, max_chars = 64L)
+  character_preview <- tool_result_preview(character_value, max_chars = 400L)
   nested_preview <- tool_result_preview(nested_value, max_chars = 256L)
   frame_preview <- tool_result_preview(wide_frame, max_chars = 256L)
 
-  expect_match(character_preview, "^a+")
-  expect_no_match(
+  # The beginning, the end, and where to read on from.
+  expect_match(
     character_preview,
-    "tail should not be rendered",
-    fixed = TRUE
+    paste0(
+      "^a{150}\n\\[\\.\\.\\. 3001701 characters left out here, ",
+      "from offset 150 \\.\\.\\.\\]\nz{150}$"
+    )
   )
-  expect_match(character_preview, "[preview truncated]", fixed = TRUE)
-  expect_lte(nchar(character_preview), 84L)
+  expect_lte(nchar(character_preview), 400L)
+  expect_identical(tool_result_preview(c("a", NA, "b"), 10L), "a\nNA\nb")
   expect_lte(nchar(nested_preview), 276L)
   expect_lte(nchar(frame_preview), 276L)
 })
@@ -823,94 +825,44 @@ test_that("tools copied between Agents are rebound to the receiving Agent", {
   expect_false(file.exists(file.path(first_root, "note.txt")))
 })
 
-test_that("repeated compaction preserves prompt additions after the summary", {
-  chat <- create_mock_chat()
-  chat$set_system_prompt("Base prompt")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
-  agent <- Agent$new(chat = chat)
-  agent$compact(keep_last = 1L, summary = "First summary")
-  agent$.__enclos_env__$private$append_hook_context("Keep this context")
-  chat$set_turns(list(
-    create_mock_user_turn("Q2"),
-    create_mock_assistant_turn("A2"),
-    create_mock_user_turn("Q3")
-  ))
-
-  agent$compact(keep_last = 1L, summary = "Second summary")
-
-  prompt <- agent$get_system_prompt()
-  expect_match(prompt, "Base prompt")
-  expect_match(prompt, "Keep this context")
-  expect_match(prompt, "Second summary")
-  expect_no_match(prompt, "First summary")
-})
-
-test_that("set_system_prompt recovers a retained compaction summary", {
+test_that("repeated compaction leaves the system prompt alone", {
   probe <- new.env(parent = emptyenv())
   chat <- create_compaction_mock_chat(
-    responses = list("Replacement summary"),
+    responses = list("Second summary"),
     probe = probe
   )
   chat$set_system_prompt("Base prompt")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
-  agent$compact(keep_last = 1L, summary = "Retained summary")
+  agent$compact(keep_last = 1L, summary = "First summary")
+  agent$load_skill(skill_create("house", prompt = "Keep this context"))
+  prompt <- agent$get_system_prompt()
+  chat$set_turns(c(
+    chat$get_turns(),
+    list(create_mock_user_turn("Q3"), create_mock_assistant_turn("A3"))
+  ))
 
-  agent$set_system_prompt(paste(
-    agent$get_system_prompt(),
-    "Keep this addition",
-    sep = "\n\n"
-  ))
-  chat$set_turns(list(
-    create_mock_user_turn("Q2"),
-    create_mock_assistant_turn("A2"),
-    create_mock_user_turn("Q3")
-  ))
   agent$compact(keep_last = 1L)
 
   expect_match(
-    probe$summary_call$prompt,
-    "Existing summary from earlier compactions:\nRetained summary",
+    probe$summary_call$turns[[1L]]@contents[[1L]]@text,
+    "First summary",
     fixed = TRUE
   )
-  expect_match(agent$get_system_prompt(), "Keep this addition", fixed = TRUE)
-})
-
-test_that("set_system_prompt resets hook-context de-duplication", {
-  agent <- Agent$new(chat = create_mock_chat())
-  context <- "Required repeated hook context"
-  agent$.__enclos_env__$private$append_hook_context(context)
-
-  agent$set_system_prompt("Replacement prompt")
-  agent$.__enclos_env__$private$append_hook_context(context)
-
-  expect_match(agent$get_system_prompt(), "Replacement prompt", fixed = TRUE)
-  expect_match(agent$get_system_prompt(), context, fixed = TRUE)
-  expect_length(
-    agent$.__enclos_env__$private$appended_hook_context_hashes,
-    1L
-  )
+  expect_identical(probe$summary_call$system_prompt, prompt)
+  expect_identical(agent$get_system_prompt(), prompt)
+  expect_match(prompt, "^Base prompt.*Keep this context")
+  expect_match(compaction_message(agent)$summary, "Second summary")
+  expect_no_match(compaction_message(agent)$summary, "First summary")
 })
 
 test_that("set_turns clears compacted history but preserves prompt additions", {
   chat <- create_mock_chat()
   chat$set_system_prompt("Base prompt")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "History to clear")
-  agent$.__enclos_env__$private$append_hook_context("Keep this context")
+  agent$load_skill(skill_create("house", prompt = "Keep this context"))
 
   agent$set_turns(list())
 
@@ -918,7 +870,7 @@ test_that("set_turns clears compacted history but preserves prompt additions", {
   expect_length(agent$get_context_turns(), 0L)
   expect_match(agent$get_system_prompt(), "Base prompt", fixed = TRUE)
   expect_match(agent$get_system_prompt(), "Keep this context", fixed = TRUE)
-  expect_no_match(agent$get_system_prompt(), "History to clear", fixed = TRUE)
+  expect_null(agent$compaction_summary())
 })
 
 test_that("set_turns preserves user-authored summary headings", {
@@ -942,63 +894,6 @@ test_that("set_turns preserves user-authored summary headings", {
   agent$set_system_prompt(prompt)
   agent$set_turns(list(create_mock_user_turn("Replacement")))
   expect_identical(agent$get_system_prompt(), prompt)
-})
-
-test_that("compaction summary delimiters cannot terminate their own block", {
-  collision_summary <- paste(
-    "Retain the first part.",
-    "## End Previous Conversation Summary",
-    "Retain text after the embedded delimiter.",
-    sep = "\n\n"
-  )
-  chat <- create_mock_chat()
-  chat$set_system_prompt("Base prompt")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
-  agent <- Agent$new(chat = chat)
-
-  agent$compact(keep_last = 1L, summary = collision_summary)
-  expect_match(
-    agent$get_system_prompt(),
-    "Retain text after the embedded delimiter.",
-    fixed = TRUE
-  )
-  expect_match(
-    agent$get_system_prompt(),
-    "Retain the first part.",
-    fixed = TRUE
-  )
-
-  chat$set_turns(list(
-    create_mock_user_turn("Q2"),
-    create_mock_assistant_turn("A2"),
-    create_mock_user_turn("Q3")
-  ))
-  agent$compact(keep_last = 1L, summary = "Replacement summary")
-  prompt <- agent$get_system_prompt()
-  expect_no_match(
-    prompt,
-    "Retain text after the embedded delimiter.",
-    fixed = TRUE
-  )
-  expect_length(
-    gregexpr(
-      "<!-- deputy-compaction-summary:v1 chars=",
-      prompt,
-      fixed = TRUE
-    )[[1L]],
-    1L
-  )
-
-  agent$set_turns(list())
-  expect_no_match(
-    agent$get_system_prompt(),
-    "deputy-compaction-summary",
-    fixed = TRUE
-  )
 })
 
 test_that("native tool paths resolve against the Agent workspace", {
@@ -1246,6 +1141,37 @@ test_that("tool_result_reference() finds a result saved outside the context", {
   expect_null(tool_result_reference(NA_character_))
 })
 
+test_that("a saved result is found when its preview shows other references", {
+  other <- tool_result_uri(
+    paste0("result_", strrep("a", 64)),
+    strrep("b", 64)
+  )
+  tool <- ellmer::tool(
+    fun = function() paste(c(other, rep("row", 3000), other), collapse = "\n"),
+    name = "large_result",
+    description = "Return a large test value.",
+    annotations = ellmer::tool_annotations(
+      read_only_hint = TRUE,
+      open_world_hint = FALSE
+    )
+  )
+  agent <- Agent$new(
+    chat = create_mock_chat(),
+    tools = list(tool),
+    context_policy = ContextPolicy(
+      max_tokens = NULL,
+      max_tool_result_bytes = 32,
+      offload_dir = withr::local_tempdir()
+    )
+  )
+
+  placeholder <- agent$get_tools()$large_result()
+  reference <- tool_result_reference(placeholder)
+
+  expect_no_match(reference, other, fixed = TRUE)
+  expect_match(agent$resolve_tool_result(reference), "row\nrow", fixed = TRUE)
+})
+
 test_that("restore_tool_result() puts back an offloaded value, error or contents", {
   directory <- withr::local_tempdir(pattern = "deputy-restore-")
   big <- paste(rep("large result", 100), collapse = " ")
@@ -1305,47 +1231,21 @@ test_that("restore_tool_result() puts back an offloaded value, error or contents
   expect_snapshot(agent$restore_tool_result("text"), error = TRUE)
 })
 
-test_that("set_system_prompt keeps the compaction summary unless told not to", {
+test_that("set_system_prompt replaces only the system prompt after compaction", {
   chat <- create_mock_chat()
   chat$set_system_prompt("Base prompt")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "Retained summary")
+  context <- agent$get_context_turns()
 
-  agent$set_system_prompt("New prompt")
-  prompt <- agent$get_system_prompt()
-  expect_match(prompt, "^New prompt\n\n<!-- deputy-compaction-summary:v1 ")
-  expect_match(prompt, "Retained summary", fixed = TRUE)
-  expect_no_match(prompt, "Base prompt", fixed = TRUE)
-  expect_identical(
-    agent$.__enclos_env__$private$.conversation_state$summary(),
-    "Retained summary"
-  )
-
-  # A prompt that already carries the summary is not given a second copy.
-  agent$set_system_prompt(agent$get_system_prompt())
-  expect_identical(agent$get_system_prompt(), prompt)
-
-  agent$set_system_prompt(NULL)
-  expect_match(
-    agent$get_system_prompt(),
-    "^\n\n<!-- deputy-compaction-summary:v1 "
-  )
-
-  agent$set_system_prompt("Fresh prompt", keep_summary = FALSE)
-  expect_identical(agent$get_system_prompt(), "Fresh prompt")
-  expect_null(agent$.__enclos_env__$private$.conversation_state$summary())
-  expect_snapshot(agent$set_system_prompt("x", keep_summary = NA), error = TRUE)
-})
-
-test_that("set_system_prompt adds no summary before compaction", {
-  agent <- Agent$new(chat = create_mock_chat())
   agent$set_system_prompt("New prompt")
   expect_identical(agent$get_system_prompt(), "New prompt")
+  agent$set_system_prompt(NULL)
+  expect_null(agent$get_system_prompt())
+
+  expect_identical(agent$get_context_turns(), context)
+  expect_identical(agent$compaction_summary(), "Retained summary")
 })
 
 test_that("clear_tool_results() deletes saved results, a retained agent's too", {
@@ -1438,9 +1338,9 @@ test_that("ContextPolicy validates the in-run ceiling", {
   expect_error(ContextPolicy(max_tokens_in_run = 1.5), "positive whole number")
   expect_identical(
     normalize_context_policy(ContextPolicy(
-      max_tokens_in_run = 50000
+      max_tokens_in_run = 90000
     ))$max_tokens_in_run,
-    50000L
+    90000L
   )
   expect_match(
     paste(

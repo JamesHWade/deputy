@@ -487,7 +487,10 @@ test_that("owned MCP construction keeps selection and cleanup with the host", {
   expect_identical(connection$status()$state, "closed")
   expect_match(jsonlite::toJSON(server$requests()[[2L]]$body), "empty")
   expect_identical(sum(readLines(config$log) == "initialize "), 1L)
-  expect_identical(lead$get_subagent_contexts()[[1L]]$tools, "state")
+  expect_identical(
+    lead$get_subagent_contexts()[[1L]]$tools,
+    c("state", "deputy_read_tool_result")
+  )
 })
 
 test_that("pending approval in a child cannot execute from supplied approval text", {

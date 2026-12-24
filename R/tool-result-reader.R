@@ -34,11 +34,14 @@ tool_result_reference_in_text <- function(value) {
   ) {
     return(NULL)
   }
-  references <- compaction_tool_result_references(value)
-  if (length(references) != 1L) {
+  # Its own reference is on the line under the marker. The preview may show
+  # others, such as those of a subagent's outcome.
+  header <- strsplit(substr(value, 1L, 1024L), "\n", fixed = TRUE)[[1L]][2L]
+  if (is.na(header) || !startsWith(header, "reference: ")) {
     return(NULL)
   }
-  references
+  references <- compaction_tool_result_references(header)
+  if (length(references) == 1L) references
 }
 
 # Where an offloaded result keeps its reference, as bound_rich_tool_result()
@@ -66,10 +69,22 @@ tool_result_reference_slot <- function(content) {
   list(reference = NULL, slot = NULL)
 }
 
+# What the tool returned, from a saved result. Results saved before #329 hold a
+# list of content objects inside a list with `kind` and `content`.
+saved_tool_value <- function(envelope) {
+  value <- envelope$value
+  if (
+    identical(names(value), c("kind", "content")) &&
+      identical(value[["kind"]], "deputy_native_content")
+  ) {
+    return(value[["content"]])
+  }
+  value
+}
+
 # `content` with what its tool returned put back, read with `resolve`, or
 # `content` unchanged when it holds no reference or the result can't be read.
-# Errors and lists of contents are saved inside an envelope of their own
-# (bound_rich_tool_result()).
+# Errors are saved inside an envelope of their own (bound_rich_tool_result()).
 restore_tool_result_content <- function(
   content,
   resolve,
@@ -103,14 +118,10 @@ restore_tool_result_content <- function(
     }
     content@error <- stored$error
   } else if (identical(found$slot, "contents")) {
-    if (
-      !is.list(stored) ||
-        !identical(stored$kind, "deputy_native_content") ||
-        !is.list(stored$content)
-    ) {
+    if (!is_native_content(stored)) {
       return(content)
     }
-    content@value <- stored$content
+    content@value <- stored
   } else {
     content@value <- stored
   }
@@ -122,63 +133,54 @@ tool_result_reference_text <- function(record) {
     "[Tool result offloaded by Deputy]",
     paste0("reference: ", record$uri),
     paste0("bytes: ", record$bytes),
-    paste0("sha256: ", record$sha256),
     paste0("preview:\n", record$preview),
-    paste0(
-      "Call deputy_read_tool_result(reference, offset) for bounded chunks; ",
-      "the host can recover the R value with Agent$resolve_tool_result()."
-    ),
+    "Call deputy_read_tool_result(reference, offset) to read more of it.",
     sep = "\n"
   )
 }
 
+# A failed call's message, as bound_rich_tool_result() saves it.
+is_tool_error_evidence <- function(value) {
+  is.list(value) &&
+    identical(names(value), "error") &&
+    is.character(value$error)
+}
+
+# The beginning and the end of a long text, with a note between them giving
+# the offset to read on from. The whole preview is at most `max_chars`, so a
+# text that is longer is never taken for one shown in full.
 tool_result_character_preview <- function(value, max_chars) {
-  if (length(value) == 0L) {
-    return("")
+  value[is.na(value)] <- "NA"
+  chars <- nchar(value, type = "chars")
+  total <- sum(chars) + max(0L, length(value) - 1L)
+  if (total <= max_chars) {
+    return(paste(value, collapse = "\n"))
   }
-
-  max_elements <- min(length(value), max(1L, max_chars + 1L))
-  pieces <- character(max_elements)
-  used <- 0L
-  count <- 0L
-  truncated <- FALSE
-  for (index in seq_len(max_elements)) {
-    separator <- if (index == 1L) "" else "\n"
-    available <- max_chars - used - nchar(separator, type = "chars")
-    if (available <= 0L) {
-      truncated <- TRUE
-      break
-    }
-
-    piece <- value[[index]]
-    if (is.na(piece)) {
-      piece <- "NA"
-    }
-    piece_chars <- nchar(piece, type = "chars")
-    if (piece_chars > available) {
-      piece <- substr(piece, 1L, available)
-      truncated <- TRUE
-    }
-    count <- count + 1L
-    pieces[[count]] <- paste0(separator, piece)
-    used <- used + nchar(pieces[[count]], type = "chars")
-    if (truncated) {
-      break
-    }
-  }
-  if (count < length(value)) {
-    truncated <- TRUE
-  }
-
-  text <- paste0(pieces[seq_len(count)], collapse = "")
-  if (truncated) {
-    paste0(text, "\n[preview truncated]")
-  } else {
-    text
-  }
+  # Room for the note.
+  edge <- max(1L, (max_chars - 100L) %/% 2L)
+  # Only the elements the preview can show are cut and joined.
+  first <- substr(utils::head(value, edge), 1L, edge)
+  last <- utils::tail(value, edge)
+  last_chars <- utils::tail(chars, edge)
+  last <- substr(last, last_chars - edge + 1L, last_chars)
+  first <- paste(first, collapse = "\n")
+  last <- paste(last, collapse = "\n")
+  last_chars <- nchar(last, type = "chars")
+  paste0(
+    substr(first, 1L, edge),
+    sprintf(
+      "\n[... %.0f characters left out here, from offset %d ...]\n",
+      total - 2 * edge,
+      edge
+    ),
+    substr(last, last_chars - edge + 1L, last_chars)
+  )
 }
 
 tool_result_preview <- function(value, max_chars = 4000L) {
+  if (is_tool_error_evidence(value)) {
+    value <- value$error
+  }
   if (is.character(value)) {
     return(tool_result_character_preview(value, max_chars))
   }
@@ -281,6 +283,47 @@ read_tool_result_chunk <- function(
   )
 }
 
+# Whether a call to one of `tools` can leave `agent`'s model a reference to a
+# saved result. Deputy sees the results of function tools only, not those of
+# the provider's own. The policy that saves one is the agent's, or that of an
+# agent it sends tasks to, whose report can cite what it saved.
+saves_tool_results <- function(agent, tools) {
+  own <- function(agent, tools) {
+    tools[["deputy_read_tool_result"]] <- NULL
+    provided <- vapply(tools, inherits, logical(1), "ellmer::ToolBuiltIn")
+    !all(provided) && policy_saves_tool_results(agent$context_policy)
+  }
+  private <- agent$.__enclos_env__$private
+  retained <- lapply(private$owned_conversations, function(entry) entry$agent)
+  routed <- do.call(
+    c,
+    lapply(unname(tools), function(tool) {
+      attr(tool, "deputy_graph_route_tree", exact = TRUE)$agents
+    })
+  )
+  own(agent, tools) ||
+    any(vapply(
+      c(retained, routed),
+      function(agent) own(agent, agent$get_tools()),
+      logical(1)
+    ))
+}
+
+# Whether the model works from a reference to a saved result.
+cites_tool_results <- function(chat) {
+  length(compaction_tool_result_references(chat$get_system_prompt())) > 0L ||
+    length(compaction_embedded_references(
+      lapply(chat$get_turns(), function(turn) turn@contents)
+    )) >
+      0L
+}
+
+policy_saves_tool_results <- function(policy) {
+  !is.null(policy$max_tool_result_bytes) ||
+    !is.null(policy$max_tool_result_image_bytes) ||
+    !is.null(policy$max_tool_result_images)
+}
+
 tool_result_reader_tool <- function(read_chunk) {
   tool <- ellmer::tool(
     fun = function(reference, offset = 0L, max_chars = 8192L) {
@@ -288,22 +331,23 @@ tool_result_reader_tool <- function(read_chunk) {
     },
     name = "deputy_read_tool_result",
     description = paste(
-      "Read a bounded chunk of a large tool result offloaded by Deputy.",
-      "Use next_offset to continue until complete is true."
+      "Read part of a tool result that was too long to show in full.",
+      "Read on from `next_offset` only as far as you need;",
+      "`complete` is TRUE at the end of the result."
     ),
     arguments = list(
       reference = ellmer::type_string(
         paste(
-          "The deputy://tool-result reference returned by a tool",
-          "or cited by a subagent's report."
+          "The deputy://tool-result reference, as a tool result or a",
+          "subagent's report gave it."
         )
       ),
       offset = ellmer::type_integer(
-        "Zero-based character offset.",
+        "How many characters to skip. Defaults to 0.",
         required = FALSE
       ),
       max_chars = ellmer::type_integer(
-        "Maximum characters to return, up to 16384.",
+        "How many characters to return, up to 16384. Defaults to 8192.",
         required = FALSE
       )
     ),
@@ -356,9 +400,10 @@ parse_tool_result_text_reference <- function(reference) {
   )
   captured <- regmatches(reference, match)[[1]]
   if (length(captured) != 3L) {
-    cli_abort(
-      "{.arg reference} is not a chunkable Deputy tool-result reference"
-    )
+    cli_abort(paste(
+      "{.arg reference} must be a {.code deputy://tool-result/...} reference,",
+      "exactly as a tool result gave it."
+    ))
   }
   list(
     id = captured[[2]],
@@ -374,24 +419,23 @@ is_tool_result_reference_text <- function(value, policy, session_id) {
       length(value) != 1L ||
       is.na(value) ||
       !is.null(names(value)) ||
-      nchar(value, "bytes") > 32768L ||
-      !startsWith(value, "[Tool result offloaded by Deputy]\n")
+      nchar(value, "bytes") > 32768L
   ) {
     return(FALSE)
   }
-  references <- compaction_tool_result_references(value)
-  if (length(references) != 1L) {
+  reference <- tool_result_reference_in_text(value)
+  if (is.null(reference)) {
     return(FALSE)
   }
   envelope <- tryCatch(
-    read_tool_result_envelope(references, policy, session_id),
+    read_tool_result_envelope(reference, policy, session_id),
     error = function(e) NULL
   )
   if (is.null(envelope)) {
     return(FALSE)
   }
   evidence <- if (identical(envelope$text_format, "public-content-v1")) {
-    project_tool_content(envelope$value)
+    saved_content_text(envelope$value)
   } else {
     envelope$value
   }
@@ -400,7 +444,6 @@ is_tool_result_reference_text <- function(value, policy, session_id) {
     tool_result_reference_text(list(
       uri = tool_result_uri(envelope$id, envelope$text_sha256),
       bytes = envelope$bytes,
-      sha256 = envelope$sha256,
       preview = tool_result_preview(evidence)
     ))
   )

@@ -67,7 +67,10 @@ tool_result_text_stats <- function(path) {
 
 write_tool_result_text <- function(value, path, public_content = FALSE) {
   if (public_content) {
-    value <- project_tool_content(value)
+    value <- saved_content_text(value)
+  }
+  if (is_tool_error_evidence(value)) {
+    value <- value$error
   }
   if (is.character(value)) {
     connection <- file(path, open = "wb")
@@ -224,6 +227,8 @@ read_tool_result_manifest <- function(reference, policy, session_id) {
   list(manifest = manifest, text_path = text_path)
 }
 
+# Saves a value over the text limit. A tool's ellmer content is left alone
+# unless forced: bound_rich_tool_result() bounds it item by item.
 offload_tool_result <- function(
   value,
   tool_name,
@@ -234,10 +239,7 @@ offload_tool_result <- function(
   public_content = FALSE
 ) {
   threshold <- policy$max_tool_result_bytes
-  if (
-    (is.null(threshold) && !force) ||
-      inherits(value, "ellmer::ContentToolResult")
-  ) {
+  if (!force && (is.null(threshold) || is_native_content(value))) {
     return(NULL)
   }
 
@@ -315,7 +317,7 @@ offload_tool_result <- function(
     sha256 = sha256,
     preview = tool_result_preview(
       if (identical(envelope$text_format, "public-content-v1")) {
-        project_tool_content(value)
+        saved_content_text(value)
       } else {
         value
       }

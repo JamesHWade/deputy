@@ -99,6 +99,7 @@ r_session_tool_context <- function() {
 
 r_session_tool_record_context <- function(record) {
   fields <- list(
+    called_through = record$called_through,
     parent_tool_call_id = record$parent_tool_call_id,
     r_session_execution_id = record$r_session_execution_id,
     r_session_generation = record$r_session_generation
@@ -351,10 +352,7 @@ r_session_tool_dispatcher <- function(
 
     selected_current(name)
     if (!is.null(private$.approval_dir)) {
-      r_session_tool_dispatch_abort(c(
-        "Nested tools cannot suspend for durable approval.",
-        "i" = "The running code has no resumable stack; deny the nested request before its effect."
-      ))
+      r_session_tool_dispatch_abort("{nested_approval_refusal}")
     }
 
     request <- ellmer::ContentToolRequest(

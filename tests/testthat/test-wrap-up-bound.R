@@ -6,7 +6,7 @@
 # A lead that asks two specialists at once, as a host's own subagent tools
 # do: the analyst fetches a page, then answers; the scout starts a search that
 # takes `search` seconds. The lead is asked to wrap up as the tool `ask_when`
-# starts. A specialist's request without tools takes `answer` seconds; every
+# starts. A specialist's answer request takes `answer` seconds; every
 # other request takes a moment.
 paced_wrap_up_fixture <- function(
   answer = 30,
@@ -22,14 +22,14 @@ paced_wrap_up_fixture <- function(
   fixture$log <- local_paced_models(
     list(
       lead = function(body, n) {
-        if (length(body$tools)) {
+        if (!asks_for_answer(body)) {
           list(delay = 0.05, reply = runtime_tool_calls_reply(calls))
         } else {
           list(delay = 0.05, reply = runtime_reply("Lead answer."))
         }
       },
       analyst = function(body, n) {
-        if (!length(body$tools)) {
+        if (asks_for_answer(body)) {
           list(delay = answer, reply = runtime_reply("Analyst answer."))
         } else {
           list(
@@ -43,7 +43,7 @@ paced_wrap_up_fixture <- function(
         }
       },
       scout = function(body, n) {
-        if (!length(body$tools)) {
+        if (asks_for_answer(body)) {
           list(delay = answer, reply = runtime_reply("Scout answer."))
         } else {
           list(
@@ -142,7 +142,7 @@ paced_wrap_up_fixture <- function(
 # Seconds from the wrap-up request to the lead's answer request.
 paced_lead_answer_wait <- function(fixture) {
   answers <- Filter(
-    function(request) !request$tools,
+    function(request) request$answer,
     fixture$log$requests_of("lead")
   )
   expect_length(answers, 1L)
@@ -186,7 +186,7 @@ test_that("a subagent already answering gets one more grace period, then hands b
   # on to the end of the second; it was stopped there.
   analyst_requests <- fixture$log$requests_of("analyst")
   expect_length(analyst_requests, 2L)
-  expect_false(analyst_requests[[2]]$tools)
+  expect_true(analyst_requests[[2]]$answer)
   expect_lt(analyst_requests[[2]]$started, fixture$asked_at + grace)
   expect_true(analyst_requests[[2]]$cancelled)
   # Its answer was cut off, so it hands back what it gathered, as a

@@ -84,7 +84,7 @@
     Condition
       Warning:
       Failed to evaluate 1 tool call.
-      x [write_file (call_fixture)]: Tool call rejected. Permission denied: readonly mode active
+      x [write_file (call_fixture)]: Tool call rejected. `write_file` is not allowed: this agent is in readonly mode and can only read.
     Output
       [1] "done\n"
 

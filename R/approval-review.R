@@ -135,7 +135,7 @@ approval_review_server <- function(
         }
         request <- record$request
         tool_name <- request$tool_name %||% request$name
-        tool <- agent$get_tools()[[tool_name]]
+        tool <- callable_tools(agent$get_tools())[[tool_name]]
         arguments <- if (inherits(tool, "ellmer::ToolDef")) {
           runtime_source_tool(tool)@arguments
         }

@@ -28,8 +28,9 @@ LeadAgent <- R6::R6Class(
     #' @param chat An ellmer `Chat` for the lead.
     #' @param sub_agents A list of [agent_definition()] objects.
     #' @param tools Tools for the lead, in addition to `delegate_to_agent`.
-    #' @param system_prompt System prompt for the lead; a list of the
-    #'   subagents is appended.
+    #' @param system_prompt Optional system prompt for the lead. Replaces the
+    #'   Chat's system prompt when supplied. A list of the subagents is appended
+    #'   to either.
     #' @param permissions [Permissions] for the lead and, by default, its
     #'   subagents. A definition can only narrow them.
     #' @param usage_limits [UsageLimits] for each lead run, shared with the
@@ -82,6 +83,8 @@ LeadAgent <- R6::R6Class(
     #'   fails before any model request.
     #' @param notes Optional function that recognizes the notes you add to
     #'   turns with `$add_note()`; see [Agent].
+    #' @param prices Optional model prices, used for the lead and its subagents;
+    #'   see [Agent].
     #' @return A new `LeadAgent` object
     initialize = function(
       chat,
@@ -108,7 +111,8 @@ LeadAgent <- R6::R6Class(
       delegation_observation = DelegationObservation(),
       approval_dir = NULL,
       trusted_results = NULL,
-      notes = NULL
+      notes = NULL,
+      prices = list()
     ) {
       if (!is.null(private$.chat)) {
         check_conversation_initialization(self)
@@ -154,14 +158,15 @@ LeadAgent <- R6::R6Class(
       }
       private$.sub_agent_defs <- normalize_agent_definitions(sub_agents)
       for (definition in private$.sub_agent_defs) {
-        private$check_definition_params(definition)
+        private$check_definition_chat(definition, chat, left = list())
       }
 
-      # Build enhanced system prompt
-      enhanced_prompt <- private$build_lead_prompt(
-        system_prompt,
-        private$.sub_agent_defs
-      )
+      enhanced_prompt <- if (is.null(system_prompt)) {
+        validate_chat(chat)
+        lead_keep_prompt(chat$get_system_prompt(), private$.sub_agent_defs)
+      } else {
+        private$build_lead_prompt(system_prompt, private$.sub_agent_defs)
+      }
 
       # Create the delegate tool
       delegate_tool <- private$create_delegate_tool()
@@ -191,27 +196,26 @@ LeadAgent <- R6::R6Class(
         fallback_chats = fallback_chats,
         approval_dir = approval_dir,
         trusted_results = trusted_results,
-        notes = notes
+        notes = notes,
+        prices = prices
       )
       completed <- TRUE
       invisible(self)
     },
 
     #' @description Replace the lead's system prompt while keeping its
-    #'   generated subagent routing section. Loaded skills and the compaction
-    #'   summary follow [Agent] `$set_system_prompt()` behavior.
+    #'   generated subagent routing section. Loaded skills follow [Agent]
+    #'   `$set_system_prompt()` behavior.
     #' @param value The new system prompt, as one or more strings, or `NULL`.
-    #' @param keep_summary Keep the compaction summary. With `FALSE`, the
-    #'   summary is dropped unless `value` contains it.
     #' @return The lead, invisibly.
-    set_system_prompt = function(value, keep_summary = TRUE) {
+    set_system_prompt = function(value) {
       if (!(is.null(value) || is.character(value))) {
-        return(super$set_system_prompt(value, keep_summary))
+        return(super$set_system_prompt(value))
       }
 
       definitions <- private$.sub_agent_defs
       if (is.null(value) && length(definitions) == 0L) {
-        return(super$set_system_prompt(NULL, keep_summary))
+        return(super$set_system_prompt(NULL))
       }
 
       prompt <- if (is.null(value)) {
@@ -224,14 +228,14 @@ LeadAgent <- R6::R6Class(
           (is.null(prompt) ||
             !grepl(deputy_lead_routing_start_marker, prompt, fixed = TRUE))
       ) {
-        return(super$set_system_prompt(value, keep_summary))
+        return(super$set_system_prompt(value))
       }
 
       if (!is.null(prompt) && !nzchar(trimws(prompt))) {
         prompt <- NULL
       }
       prompt <- private$replace_lead_prompt(prompt, definitions)
-      super$set_system_prompt(prompt, keep_summary)
+      super$set_system_prompt(prompt)
     },
 
     #' @description
@@ -342,7 +346,7 @@ LeadAgent <- R6::R6Class(
       }
 
       definition <- copy_agent_definition(definition)
-      private$check_definition_params(definition)
+      private$check_definition_chat(definition)
       name <- definition$name
       previous <- private$.sub_agent_defs[[name]]
       if (!is.null(previous) && !replace) {
@@ -354,8 +358,8 @@ LeadAgent <- R6::R6Class(
       current_prompt <- private$.chat$get_system_prompt()
       private$.sub_agent_defs[[name]] <- definition
       # The registry and the lead's routing prompt change together or not at
-      # all. Only the generated routing section is replaced, so compaction
-      # summaries, skills, and hook-provided context remain intact.
+      # all. Only the generated routing section is replaced, so
+      # skills remain intact.
       tryCatch(
         {
           private$check_trusted_tools(private$.chat$get_tools())
@@ -364,8 +368,7 @@ LeadAgent <- R6::R6Class(
             private$replace_lead_prompt(
               current_prompt,
               private$.sub_agent_defs
-            ),
-            reconcile = FALSE
+            )
           )
         },
         error = function(error) {
@@ -377,8 +380,7 @@ LeadAgent <- R6::R6Class(
           try(
             private$.conversation_state$set_prompt(
               private$.chat,
-              current_prompt,
-              reconcile = FALSE
+              current_prompt
             ),
             silent = TRUE
           )
@@ -513,8 +515,13 @@ LeadAgent <- R6::R6Class(
   ),
 
   private = list(
-    check_definition_params = function(definition) {
+    check_definition_chat = function(
+      definition,
+      chat = private$.chat,
+      left = private$.fallback_settings
+    ) {
       lead_check_definition_params(private, definition)
+      lead_check_definition_boundary(private, definition, chat, left)
     },
 
     build_lead_prompt = function(base_prompt, sub_agents) {

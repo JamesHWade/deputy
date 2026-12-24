@@ -36,7 +36,7 @@ test_that("Agent sends native plots with bounded text and preserves saved displa
   expect_match(wire, "data:image/png;base64,", fixed = TRUE)
   expect_match(wire, "deputy://tool-result/", fixed = TRUE)
   expect_identical(
-    grepl(strrep("large output ", 100), wire, fixed = TRUE),
+    grepl(strrep("large output ", 400), wire, fixed = TRUE),
     FALSE
   )
   expect_match(

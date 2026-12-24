@@ -38,7 +38,7 @@ test_that("AgentEvent prints structured usage fields readably", {
 
   output <- paste(capture.output(print(event)), collapse = "\n")
   expect_match(output, "usage: requests=2, tool_calls=1")
-  expect_match(output, "limits: max_requests=3, on_exceed=stop")
+  expect_match(output, "limits: max_requests=3, on_exceed=wrap_up")
   expect_false(grepl("0000000", output, fixed = TRUE))
 })
 
@@ -69,6 +69,15 @@ test_that("AgentResult detects non-success states", {
 
   result_hook <- AgentResult(stop_reason = "hook_requested_stop")
   expect_false(result_is_success(result_hook))
+})
+
+test_that("an answer the provider cut off is not a success", {
+  whole <- AgentResult(stop_reason = "complete", finish_reason = "success")
+  expect_true(result_is_success(whole))
+  for (reason in c("content_filter", "max_tokens", "pause_turn")) {
+    result <- AgentResult(stop_reason = "complete", finish_reason = reason)
+    expect_false(result_is_success(result), info = reason)
+  }
 })
 
 test_that("AgentResult tool_calls extracts correct events", {

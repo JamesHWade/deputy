@@ -4,9 +4,10 @@
 #' later calls, for example through a [delegation_tool()]. The copy keeps the
 #' provider, model settings, system prompt, tools and, optionally, turns, but
 #' drops callbacks such as `on_tool_request()`; the new agent's permissions
-#' and hooks apply instead. The original chat is unchanged but shares its
-#' tools, and any state they hold, with the copy. To keep an existing `Agent`,
-#' use `owner$retain_agent()`. See `vignette("retained-agents")`.
+#' and hooks apply instead. The new agent uses the owner's `prices`. The
+#' original chat is unchanged but shares its tools, and any state they hold,
+#' with the copy. To keep an existing `Agent`, use `owner$retain_agent()`. See
+#' `vignette("retained-agents")`.
 #'
 #' @param chat A configured ellmer `Chat`.
 #' @param owner The [Agent] that will own and call the new agent.
@@ -64,7 +65,8 @@ adopt_chat <- function(
     permissions = permissions,
     usage_limits = usage_limits,
     agent_name = name,
-    working_dir = owner$working_dir
+    working_dir = owner$working_dir,
+    prices = agent_private(owner)$.prices
   )
   owner$retain_agent(child, usage_limits, max_runs)
 }
@@ -166,7 +168,10 @@ make_delegation_tool <- function(
     name = name,
     description = description,
     arguments = list(
-      task = ellmer::type_string("New brief for this specialist")
+      task = ellmer::type_string(paste(
+        "The task, with everything the agent needs to know.",
+        "It sees this and its own earlier conversation, not yours."
+      ))
     ),
     annotations = ellmer::tool_annotations(
       read_only_hint = FALSE,

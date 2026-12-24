@@ -73,7 +73,8 @@ what was said, not who is saying it. The host owns durable storage and branches.
 _Avoid_: session, session file, saved session, conversation state
 
 **Compaction**:
-Replacing older turns in model context with a summary to reduce input size.
+Replacing older turns in model context with one user message that holds a
+summary and the user's latest request from those turns, to reduce input size.
 The complete selected conversation remains available through `get_turns()`;
 `get_context_turns()` exposes only the current model context.
 _Avoid_: truncation, pruning, summarization
@@ -87,6 +88,12 @@ _Avoid_: snapshot, save point
 **Tool**:
 A function exposed to the model, carrying a description and annotations that declare its effects.
 _Avoid_: function, capability, action
+
+**Tool on request**:
+A tool the model isn't shown until it searches for it, given to
+`tools_on_request()`. The model calls it through `call_tool`; everyone else sees
+a call to the tool itself (ADR-0041).
+_Avoid_: deferred tool, hidden tool, dynamic tool, catalog
 
 **Tool annotation**:
 A declaration of a tool's effects — whether it reads only, destroys, reaches outside the workspace, or is safe to retry. Annotations are what permissions reason about; they describe the tool, not the caller.
@@ -146,15 +153,16 @@ _Avoid_: trigger, lifecycle stage
 
 **Skill**:
 A read-only configuration value bundling prompt text, tools, and metadata that
-can be loaded into an Agent to specialize it. Executable tools retain their
-caller-owned state.
+can be loaded into an Agent to specialize it, or offered for the Agent's model
+to load when a task needs it. Executable tools retain their caller-owned state.
 _Avoid_: plugin, extension, module, capability pack
 
 **Background task**:
 A delegation to a retained agent that the owner's model starts and whose tool
 call returns before the delegation finishes. The model collects, follows up on
-or cancels it by task ID. It belongs to the run that started it and ends with
-that run; it is not a job and does not survive the process (ADR-0038).
+or cancels it by task ID. It belongs to the run that started it: a model that
+answers first is given its result and goes on, and no task outlives the run. It
+is not a job and does not survive the process (ADR-0038).
 _Avoid_: background job, async delegation, detached task
 
 **DelegationInput**:

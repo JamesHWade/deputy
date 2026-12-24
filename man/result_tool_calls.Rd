@@ -13,5 +13,6 @@ result_tool_calls(result)
 A list of \code{"tool_start"} events.
 }
 \description{
-Get the tool calls from a result
+Web searches and page fetches that the provider ran itself aren't included.
+They are the \code{"provider_tool_call"} events in \code{result$events}.
 }

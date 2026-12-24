@@ -26,6 +26,9 @@ NULL
 #' @param tools Names of the subagent's tools.
 #' @param policies A summary of the permission, context and [DelegationPolicy]
 #'   settings, with hashes that identify them. Callbacks are not recorded.
+#'   `binding$chat_settings` names the settings of the lead's chat that the
+#'   subagent has (`carried`) and runs without (`left_out`), never their
+#'   values.
 #' @param size `text_bytes`, `manifest_bytes` and `estimated_tokens` (`NULL`
 #'   when unknown). The token count is an estimate, not a billed count.
 #' @param schema_version Format version; must be `2L`.
@@ -148,7 +151,11 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
   if (text_bytes > private$delegation_max_bytes) {
     delegation_input_abort(
       "oversized",
-      "Initial instructions exceed the host admission ceiling."
+      paste(
+        "The agent's instructions and this task are over the limit of",
+        "{private$delegation_max_bytes} bytes (delegation_max_bytes).",
+        "Send a shorter task."
+      )
     )
   }
   estimated <- tryCatch(
@@ -162,7 +169,10 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
   ) {
     delegation_input_abort(
       "oversized",
-      "Initial context exceeds ContextPolicy$max_tokens."
+      paste(
+        "The agent's instructions and this task do not fit its context of",
+        "{context$max_tokens} tokens (max_tokens). Send a shorter task."
+      )
     )
   }
   fields <- list(
@@ -183,7 +193,7 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
     system_prompt = system_prompt,
     message = prepared$message,
     model = child$get_model() %||% "",
-    tools = unname(names(child$get_tools()) %||% character()),
+    tools = names(callable_tools(child$get_tools())) %||% character(),
     policies = policy,
     size = list(text_bytes = text_bytes, estimated_tokens = estimated),
     provider = delegation_chat_provider(child),
@@ -205,7 +215,11 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
     abort_fn = function() {
       delegation_input_abort(
         "oversized",
-        "Initial manifest exceeds the host admission ceiling."
+        paste(
+          "The agent's instructions, this task and its evidence are over the",
+          "limit of {private$delegation_max_bytes} bytes",
+          "(delegation_max_bytes). Send less."
+        )
       )
     }
   )
@@ -279,6 +293,7 @@ redact_delegation_manifest <- function(manifest) {
           "approval",
           "human_input",
           "chat",
+          "chat_settings",
           "cleanup"
         )]
       )

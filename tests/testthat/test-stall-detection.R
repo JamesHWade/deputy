@@ -45,10 +45,9 @@ test_that("near-identical responses cannot hide identical tool cycles", {
     permissions = permissions_full()
   )
   private <- agent$.__enclos_env__$private
-  response_text <- c(
-    "I will inspect the file now.",
-    "I will inspect the file now!",
-    "I will inspect the file now..."
+  response_text <- paste0(
+    "I will inspect the file now",
+    c(".", "!", "...", "?", ";")
   )
 
   for (index in seq_along(response_text)) {
@@ -114,6 +113,55 @@ test_that("changing tool results reset loop detection for polling", {
   }
 
   expect_identical(private$stop_reason, NULL)
+})
+
+test_that("a run of identical results counts model requests, not calls", {
+  calls <- function(signatures, requests) {
+    loop <- NULL
+    for (index in seq_along(signatures)) {
+      loop <- advance_tool_loop(loop, signatures[[index]], requests[[index]])
+    }
+    loop$calls
+  }
+  expect_identical(calls(list("a", "a", "a"), list(1L, 2L, 3L)), 3L)
+  expect_identical(calls(list("a", "a", "a"), list(1L, 1L, 2L)), 2L)
+  expect_identical(calls(list("a", "b", "a"), list(1L, 2L, 3L)), 1L)
+  expect_identical(calls(list("a", NULL, "a"), list(1L, 2L, 3L)), 1L)
+  expect_identical(calls(list("a", "a"), list(NULL, NULL)), 2L)
+})
+
+test_that("the note follows what the model reads of a result", {
+  text <- function(x) ellmer::ContentText(x)
+  image <- ellmer::ContentImageRemote("https://example.com/a.png")
+  expect_identical(append_tool_note(c("a", "b"), "note"), "a\nb\n\nnote")
+  expect_identical(append_tool_note(NULL, "note"), "note")
+  expect_identical(append_tool_note(3L, "note"), "3\n\nnote")
+  expect_identical(
+    append_tool_note(jsonlite::toJSON(list(a = 1)), "note"),
+    "{\"a\":[1]}\n\nnote"
+  )
+  expect_identical(
+    append_tool_note(list(text("a"), text("b"), image), "note"),
+    list(text("a"), text("b\n\nnote"), image)
+  )
+  expect_identical(
+    append_tool_note(image, "note"),
+    list(image, text("note"))
+  )
+  # A value ellmer cannot send either is left for ellmer to report.
+  expect_identical(append_tool_note(emptyenv(), "note"), emptyenv())
+
+  noted <- append_tool_note(
+    ellmer::ContentToolResult("a", extra = list(display = "shown")),
+    "note"
+  )
+  expect_identical(noted@value, "a\n\nnote")
+  expect_identical(noted@extra, list(display = "shown"))
+  failed <- append_tool_note(
+    ellmer::ContentToolResult(error = simpleError("broken")),
+    "note"
+  )
+  expect_identical(conditionMessage(failed@error), "broken\n\nnote")
 })
 
 test_that("equivalent tool errors ignore trace and environment identity", {

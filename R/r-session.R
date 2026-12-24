@@ -225,6 +225,11 @@ RSession <- R6::R6Class(
               "Visible supported htmlwidgets and rich tables can be saved for the user. Review their text or static previews."
             },
             "Perform follow-up calculations and revisions yourself.",
+            paste0(
+              "A call that runs longer than ",
+              format(private$settings$timeout),
+              " seconds is stopped, which resets the session."
+            ),
             "After a reported reset, rerun required setup; old variables are gone.",
             "The session uses the local account's files and network access; it is not an OS sandbox.",
             r_session_tool_description(private$tool_specs)

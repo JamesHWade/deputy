@@ -258,6 +258,19 @@ test_that("the event walker consumes callable generators through stop", {
   expect_identical(stop_event, events[[3L]])
 })
 
+test_that("a failed command shows the start of its output, not all of it", {
+  event <- list(
+    type = "tool_end",
+    tool_name = "run_bash",
+    tool_error = paste0("The command exited with status 1.\n", strrep("x", 1e5))
+  )
+
+  shown <- cli::ansi_strip(cli::cli_fmt(cli_render_event(event)))
+
+  expect_match(paste(shown, collapse = " "), "exited with status 1")
+  expect_lt(sum(nchar(shown)), 700)
+})
+
 test_that("the event walker does not swallow generator failures", {
   agent <- list(
     run = function(task) {
@@ -356,6 +369,41 @@ test_that("task mode fails when the agent does not complete", {
     suppressMessages(cli_run_task(agent, "summarize")),
     class = "deputy_cli_task_failed"
   )
+})
+
+test_that("task mode at a limit prints the answer and still fails", {
+  withr::local_options(cli.num_colors = 1)
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "look"),
+    runtime_reply("I looked at one of the files.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() "one file",
+      name = "look",
+      description = "Look"
+    )),
+    permissions = permissions_full(),
+    usage_limits = cli_get_usage_limits(max_requests = 1L)
+  )
+
+  error <- NULL
+  output <- capture.output(
+    error <- tryCatch(
+      suppressMessages(cli_run_task(agent, "Look at the files")),
+      deputy_cli_task_failed = identity
+    )
+  )
+
+  expect_match(
+    paste(output, collapse = "\n"),
+    "I looked at one of the files.",
+    fixed = TRUE
+  )
+  expect_s3_class(error, "deputy_cli_task_failed")
+  expect_match(conditionMessage(error), "request_limit", fixed = TRUE)
+  expect_match(conditionMessage(error), "The answer above", fixed = TRUE)
 })
 
 test_that("interactive mode runs prompts until a quit command", {

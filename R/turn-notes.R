@@ -126,7 +126,7 @@ overlay_session_overlay <- function(session, field, accepts, malformed, path) {
     return(list())
   }
   turns <- if (is.list(session$turns) && is.list(session$compacted_turns)) {
-    c(session$compacted_turns, session$turns)
+    snapshot_transcript(session)
   } else {
     list()
   }

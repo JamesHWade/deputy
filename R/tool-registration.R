@@ -44,7 +44,8 @@ validate_tool_annotations <- function(annotations, tool_name) {
     "read_only_hint",
     "destructive_hint",
     "idempotent_hint",
-    "open_world_hint"
+    "open_world_hint",
+    "polling_hint"
   )) {
     value <- annotations[[field]]
     if (!is.null(value) && !rlang::is_bool(value)) {
@@ -65,8 +66,7 @@ validate_tool_annotations <- function(annotations, tool_name) {
 validate_tool_batch <- function(
   tools,
   existing = list(),
-  replace = FALSE,
-  preserve_reader = FALSE
+  replace = FALSE
 ) {
   if (!rlang::is_bool(replace)) {
     tool_registration_error("{.arg replace} must be TRUE or FALSE.")
@@ -93,12 +93,12 @@ validate_tool_batch <- function(
       )
     }
     if (identical(name, "deputy_read_tool_result")) {
+      # Another Agent's `$get_tools()` holds its reader; this one has its own.
       if (
-        isTRUE(preserve_reader) &&
-          identical(
-            attr(tool, "deputy_internal_tool", exact = TRUE),
-            deputy_tool_result_reader_marker
-          )
+        identical(
+          attr(tool, "deputy_internal_tool", exact = TRUE),
+          deputy_tool_result_reader_marker
+        )
       ) {
         next
       }

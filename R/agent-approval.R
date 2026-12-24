@@ -87,7 +87,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         },
         session = session,
         tools = private$.approval_tools %||%
-          lapply(private$.chat$get_tools(), approval_tool_fingerprint),
+          lapply(
+            callable_tools(private$.chat$get_tools()),
+            approval_tool_fingerprint
+          ),
         working_dir = private$.working_dir,
         decision = NULL
       )
@@ -137,13 +140,17 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
       )
       if (any(executed) || signature %in% denied) {
         ellmer::tool_reject(
-          "This operation was already executed or denied in the continuation; it will not be replayed."
+          if (any(executed)) {
+            "Not run: this same call has already run."
+          } else {
+            "Not run: this same call was denied."
+          }
         )
       }
       expected <- private$.approval_tools[[request@name]]
-      # Offloading a newly approved result can install this session-bound
-      # reader after suspension. Only Deputy's private producer marker admits
-      # it into the saved registry; ordinary newly registered tools stay out.
+      # The reader follows from this Agent's tools and policy, so the saved
+      # registry may not have it. Only Deputy's private producer marker admits
+      # it; ordinary newly registered tools stay out.
       registered <- private$.chat$get_tools()[[request@name]]
       if (
         is.null(expected) &&
@@ -163,7 +170,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
           !identical(expected, approval_tool_fingerprint(request@tool))
       ) {
         ellmer::tool_reject(
-          "Tool is outside the saved continuation registry or its definition changed."
+          paste(
+            "Not run: this tool was added or changed after the run paused for",
+            "approval, so this run cannot use it."
+          )
         )
       }
       invisible(NULL)
@@ -184,7 +194,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         tool_name,
         tool_input,
         context,
-        fallback_reason = "Outside the continuation authority ceiling."
+        fallback_reason = "This call is not allowed."
       )
       invisible(NULL)
     },
@@ -284,9 +294,13 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         class = "ellmer::AssistantTurn",
         props = list(contents = list(pending))
       )
+      registered <- private$.chat$get_tools()
       request <- ellmer::contents_replay(
         turn_record,
-        tools = private$.chat$get_tools()
+        tools = c(
+          registered,
+          lapply(on_request_tools(registered), private$adapt_tool)
+        )
       )@contents[[1L]]
       private$.approval_grant <- tool_request_signature(
         request@name,
@@ -383,7 +397,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         }
       })
       turns[[length(turns)]] <- last
-      private$.chat$set_turns(c(turns, list(result_turn)))
+      private$.chat$set_turns(on_request_restore_turns(
+        c(turns, list(result_turn)),
+        registered
+      ))
       private$commit_approval_state("continuing")
       invisible(NULL)
     }
@@ -449,7 +466,9 @@ approval_resume <- function(
       "Reattach a permission callback before resuming this approval."
     )
   }
-  tool <- private$.chat$get_tools()[[record$pending$request$props$name]]
+  tool <- callable_tools(private$.chat$get_tools())[[
+    record$pending$request$props$name
+  ]]
   if (
     is.null(tool) ||
       isTRUE(tool@convert) ||
@@ -529,7 +548,13 @@ approval_resume <- function(
     add = TRUE
   )
   agent$run_sync(
-    "Continue from the recorded tool result. Do not repeat completed or denied operations.",
+    run_instruction(
+      paste(
+        "Continue from the recorded tool result.",
+        "Do not repeat completed or denied operations."
+      ),
+      "approval_continuation"
+    ),
     usage_limits = limits,
     run_context = record$context
   )

@@ -303,7 +303,7 @@ trusted_tree_sources <- function(policy, registries) {
 # A tool that shares a designated name must be that name's producer, so the
 # name refers to one executable wherever the tree reaches it.
 trusted_check_names <- function(sources, registries) {
-  for (tools in registries) {
+  for (tools in lapply(registries, callable_tools)) {
     for (name in intersect(names(tools), names(sources))) {
       if (!identical(runtime_source_tool(tools[[name]]), sources[[name]])) {
         trusted_registry_abort(
@@ -333,6 +333,19 @@ check_trusted_registry <- function(
 ) {
   if (is.null(policy)) {
     return(invisible(NULL))
+  }
+  # Tools on request are checked as if each were registered, but a trusted tool
+  # has to be in the model's own tool list.
+  on_request <- on_request_tools(tools)
+  hidden <- intersect(policy@results, names(on_request))
+  if (length(hidden)) {
+    trusted_registry_abort(
+      "Trusted tool {.val {hidden}} must be registered directly, not given to {.fn tools_on_request}.",
+      tool_name = hidden[[1L]]
+    )
+  }
+  if (length(on_request)) {
+    tools <- c(tools[names(tools) != on_request_names[["call"]]], on_request)
   }
   explicit <- trusted_policy_sources(policy)
   for (name in intersect(names(sources), names(explicit))) {

@@ -109,6 +109,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
+    # `turns` asks for the size with those turns in place of the Chat's own.
     context_token_count = function(messages, turns = NULL) {
       chat <- private$.chat
       if (!is.null(turns)) {
@@ -151,63 +152,49 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
     },
 
     # The context size for automatic compaction, with its source: the
-    # provider's count, or (for the "auto" estimator) a local estimate. A
-    # subset of `turns` is estimated by characters: reported usage covers
-    # the turns it omits.
-    context_estimate = function(messages, turns = NULL, local = FALSE) {
+    # provider's count, or (for the "auto" estimator) a local estimate.
+    context_estimate = function(messages) {
       policy <- private$.context_policy
-      count <- if (
-        !isTRUE(local) &&
-          (is.null(turns) || !ellmer_token_count_unsupported(private$.chat))
-      ) {
-        private$context_token_count(messages, turns = turns)
-      }
+      count <- private$context_token_count(messages)
       estimate_locally <- is.null(count) && identical(policy$estimator, "auto")
       if (is.null(count) && !estimate_locally) {
         return(NULL)
       }
-      # A subset needs no frame record.
-      if (!is.null(count) && !is.null(turns)) {
-        return(list(tokens = count, source = "provider"))
-      }
       tools <- tryCatch(private$.chat$get_tools(), error = function(e) list())
       system_prompt <- private$.chat$get_system_prompt()
-      current <- turns %||% private$.chat$get_turns()
+      turns <- private$.chat$get_turns()
       tokens <- if (estimate_locally) {
         local_context_estimate(
           system_prompt = system_prompt,
           tools = tools,
-          turns = current,
+          turns = turns,
           messages = messages,
-          use_usage = is.null(turns),
           usage_after = private$.usage_stale_turns,
           frame_snapshots = private$.frame_snapshots
         )
       }
-      if (is.null(turns)) {
-        # The frame the upcoming request carries, recorded whether the
-        # provider counted or not; a later local estimate compares the
-        # current frame with it (see frame_growth()).
-        snapshots <- c(
-          private$.frame_snapshots,
-          list(list(
-            turns = length(current),
-            frame = estimate_frame_tokens(system_prompt, tools)
-          ))
+      # The frame the upcoming request carries, recorded whether the
+      # provider counted or not; a later local estimate compares the
+      # current frame with it (see frame_growth()).
+      snapshots <- c(
+        private$.frame_snapshots,
+        list(list(
+          turns = length(turns),
+          frame = estimate_frame_tokens(system_prompt, tools)
+        ))
+      )
+      # Keep the oldest record (the baseline for installed turns) and
+      # merge the next two when there are too many. The merged record
+      # covers both ranges with the smaller frame, so growth measured
+      # against it can only be over-estimated.
+      while (length(snapshots) > 8L) {
+        merged <- list(
+          turns = snapshots[[2L]]$turns,
+          frame = min(snapshots[[2L]]$frame, snapshots[[3L]]$frame)
         )
-        # Keep the oldest record (the baseline for installed turns) and
-        # merge the next two when there are too many. The merged record
-        # covers both ranges with the smaller frame, so growth measured
-        # against it can only be over-estimated.
-        while (length(snapshots) > 8L) {
-          merged <- list(
-            turns = snapshots[[2L]]$turns,
-            frame = min(snapshots[[2L]]$frame, snapshots[[3L]]$frame)
-          )
-          snapshots <- c(snapshots[1L], list(merged), snapshots[-(1:3)])
-        }
-        private$.frame_snapshots <- snapshots
+        snapshots <- c(snapshots[1L], list(merged), snapshots[-(1:3)])
       }
+      private$.frame_snapshots <- snapshots
       if (!is.null(count)) {
         return(list(tokens = count, source = "provider"))
       }
@@ -242,94 +229,14 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
-    is_human_turn = function(turn) {
-      if (!inherits(turn, "ellmer::UserTurn")) {
-        return(FALSE)
-      }
-      contents <- tryCatch(turn@contents, error = function(e) list())
-      !any(vapply(
-        contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolResult"
-      ))
-    },
-
-    has_tool_request = function(turn) {
-      if (!inherits(turn, "ellmer::AssistantTurn")) {
-        return(FALSE)
-      }
-      contents <- tryCatch(turn@contents, error = function(e) list())
-      any(vapply(
-        contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolRequest"
-      ))
-    },
-
-    compaction_keep_last = function(
-      messages,
-      target_tokens,
-      estimate = FALSE
-    ) {
-      turns <- private$.chat$get_turns()
-      if (length(turns) == 0L) {
-        return(0L)
-      }
-
-      starts <- which(vapply(turns, private$is_human_turn, logical(1)))
-      minimum_keep <- 0L
-      if (
-        isTRUE(private$run_active) &&
-          private$has_tool_request(tail(turns, 1L)[[1L]])
-      ) {
-        recent_human <- tail(starts, 1L)
-        minimum_keep <- if (length(recent_human) == 0L) {
-          1L
-        } else {
-          length(turns) - recent_human + 1L
-        }
-      }
-      candidates <- unique(c(starts, length(turns) + 1L))
-      for (start in candidates) {
-        kept <- if (start > length(turns)) {
-          list()
-        } else {
-          turns[start:length(turns)]
-        }
-        if (length(kept) < minimum_keep) {
-          next
-        }
-        count <- if (estimate) {
-          # The full estimate was already local; asking the provider again
-          # for each candidate would repeat a failing request.
-          private$context_estimate(messages, turns = kept, local = TRUE)$tokens
-        } else {
-          private$context_token_count(messages, turns = kept)
-        }
-        if (!is.null(count) && count <= target_tokens) {
-          return(as.integer(length(kept)))
-        }
-      }
-
-      # A conservative fallback for providers that cannot estimate cloned
-      # contexts. Keep a complete recent user/assistant exchange when possible.
-      recent <- tail(starts, 1L)
-      if (length(recent) == 0L) {
-        return(as.integer(minimum_keep))
-      }
-      as.integer(max(minimum_keep, length(turns) - recent + 1L))
-    },
-
     maybe_auto_compact = function(messages, mid_run = FALSE) {
       governed_compaction(self, messages, mid_run = mid_run)
     },
 
+    # `first` is the first context turn to keep, or NULL to remove none.
     prepare_compaction = function(
-      keep_last,
+      first,
       summary,
-      fallback,
       automatic,
       estimated_tokens,
       wait = FALSE
@@ -340,35 +247,19 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         "estimated_tokens",
         integer = FALSE
       )
-      fallback <- match.arg(fallback, c("error", "text"))
-      turns <- private$.chat$get_turns()
-
-      if (is.null(keep_last)) {
-        max_tokens <- self$context_policy$max_tokens
-        keep_last <- if (is.null(max_tokens)) {
-          min(4L, length(turns))
-        } else {
-          private$compaction_keep_last(
-            messages = list(),
-            target_tokens = floor(
-              max_tokens * self$context_policy$compact_to
-            )
-          )
-        }
-      }
       # Capture the complete conversational replacement before hooks run.
       # Hooks may inspect or append state, but automatic compaction must only
       # install this coherent plan if the selected Chat is still unchanged.
       plan <- private$.conversation_state$prepare_compaction(
         private$.chat,
-        keep_last
+        first
       )
       if (!length(plan$turns_to_compact)) {
         result <- DeputyCompaction(
           method = "none",
           automatic = automatic,
           turns_compacted = 0L,
-          turns_kept = length(turns),
+          turns_kept = length(plan$turns),
           run_id = private$active_run_id(),
           estimated_tokens = estimated_tokens
         )
@@ -496,16 +387,14 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       old_prompt <- private$.chat$get_system_prompt()
       old_turns <- private$.chat$get_turns()
       old_tools <- if (needs_reader) private$.chat$get_tools()
-      had_reader <- private$.tool_result_reader_registered
       install <- function() {
         if (!needs_reader) {
           return(invisible(NULL))
         }
         tryCatch(
-          private$ensure_tool_result_reader(),
+          private$install_tools(old_tools),
           error = function(error) {
             try(private$.chat$set_tools(old_tools), silent = TRUE)
-            private$.tool_result_reader_registered <- had_reader
             rlang::cnd_signal(error)
           }
         )
@@ -526,8 +415,9 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
           rlang::cnd_signal(error)
         }
       )
-      # Retained turns report usage for the context before compaction.
-      private$.usage_stale_turns <- length(plan$turns_to_keep)
+      # The kept turns report usage for the context before compaction. They
+      # follow the message that holds the summary.
+      private$.usage_stale_turns <- 1L + length(plan$turns_to_keep)
       private$reset_frame_snapshots()
       if (!is.null(private$.compaction_artifacts)) {
         private$.compaction_artifacts$installed <- TRUE
@@ -539,10 +429,8 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       if (!is.null(usage)) {
         preserve_run_usage(self, usage)
         state <- private$current_run_state
-        state$turns_before <- max(
-          0L,
-          state$turns_before - length(plan$turns_to_compact)
-        )
+        state$turns_before <- 1L +
+          max(0L, state$turns_before - length(plan$turns_to_compact))
         if (!isTRUE(state$response_seen) && private$current_tool_calls == 0L) {
           state$dispatch_turns <- private$.chat$get_turns()
           state$request_turns_before <- length(state$dispatch_turns)
@@ -615,6 +503,11 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
           ))
         }
       }
+      if (
+        is_attached_file(content) && !inherits(content, "ellmer::ContentImage")
+      ) {
+        return(paste0("[Attached file: ", attached_file_label(content), "]"))
+      }
       if (!inherits(content, "ellmer::ContentToolResult")) {
         return(public_content_text(content))
       }
@@ -664,7 +557,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         tool_name = if (is.null(content@request)) {
           "compaction_evidence"
         } else {
-          content@request@name
+          on_request_view_past(content@request)@name
         }
       )
       if (!is.null(record)) {
@@ -697,9 +590,26 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       ))
     },
 
-    # Generate a summary of turns using the LLM
+    # `turns` as an excerpt to quote: without the message that holds the last
+    # summary, which is given apart, but with the request it carried.
+    compaction_excerpt = function(turns) {
+      if (
+        is.null(private$.conversation_state$summary()) ||
+          !length(turns) ||
+          !is_compaction_head(turns[[1L]])
+      ) {
+        return(turns)
+      }
+      request <- turn_request(turns[[1L]])
+      c(
+        if (length(request)) list(ellmer::UserTurn(contents = request)),
+        turns[-1L]
+      )
+    },
+
+    # The request for a summary that quotes the turns as text.
     compaction_summary_prompt = function(turns) {
-      # Format turns for compaction
+      turns <- private$compaction_excerpt(turns)
       turn_texts <- vapply(
         turns,
         function(turn) {
@@ -711,77 +621,52 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       )
 
       conversation_text <- paste(turn_texts, collapse = "\n\n")
-      prior_summary <- private$.conversation_state$summary()
-      prior_summary_text <- if (is.null(prior_summary)) {
-        ""
-      } else {
-        paste0(
-          "Existing summary from earlier compactions:\n",
-          prior_summary,
-          "\n\n"
-        )
-      }
-
-      # Create the compaction prompt
-      paste0(
-        "Summarize the following conversation excerpt concisely. ",
-        "Focus on:\n",
-        "1. Key decisions made\n",
-        "2. Important findings or results\n",
-        "3. Files created, modified, or discussed\n",
-        "4. Any errors encountered and how they were resolved\n",
-        "5. Current state/progress of the task\n\n",
-        "Keep the summary under 500 words. Be factual and specific.\n\n",
-        prior_summary_text,
-        "Conversation excerpt to merge into the summary:\n",
-        "---\n",
+      compaction_text_prompt(
         conversation_text,
-        "\n---\n\n",
-        "Summary:"
+        private$.conversation_state$summary()
       )
     },
 
+    # The summary for `$compact()`, which can't wait for a stream. Automatic
+    # compaction asks in compaction_summary_requests().
     generate_compaction_summary = function(turns, fallback = "error") {
       fallback <- match.arg(fallback, c("error", "text"))
-      compaction_prompt <- private$compaction_summary_prompt(turns)
-      temp_chat <- tryCatch(
-        {
-          chat <- clone_compaction_chat(private$.chat)
-          # The clone carries the host's conversation id. A summary request
-          # is not part of that conversation: filed under it, it would be the
-          # latest model span a trajectory reader keeps.
-          chat$conversation_id <- private$.session_id
-          chat
-        },
-        error = function(e) e
-      )
-      response <- if (inherits(temp_chat, "error")) {
-        temp_chat
-      } else {
-        tryCatch(
-          temp_chat$chat(compaction_prompt, echo = "none"),
-          error = function(e) e
+      steps <- compaction_steps(private$.chat)
+      usage <- AgentUsage()
+      attempts <- list()
+      index <- 1L
+      while (!is.null(index)) {
+        attempt <- compaction_attempt_now(private, steps[[index]], turns)
+        usage <- agent_usage_add(usage, attempt$usage)
+        attempts <- c(attempts, list(compaction_attempt_record(attempt)))
+        if (is.null(attempt$condition)) {
+          return(list(
+            summary = attempt$summary,
+            method = "llm",
+            usage = usage,
+            attempts = attempts
+          ))
+        }
+        index <- compaction_next_step(
+          steps,
+          index,
+          attempt$condition,
+          unreachable = FALSE
         )
       }
-
-      if (!inherits(response, "error")) {
-        return(list(
-          summary = response,
-          method = "llm",
-          usage = agent_usage_snapshot(temp_chat)
-        ))
-      }
-
       compaction_handle_failure(
         private = private,
         turns = turns,
         fallback = fallback,
-        condition = response
+        condition = attempt$condition,
+        usage = usage,
+        attempts = attempts
       )
     },
 
     # Fallback summary when LLM is unavailable
     generate_fallback_summary = function(turns) {
+      turns <- private$compaction_excerpt(turns)
       summary_parts <- vapply(
         turns,
         function(turn) {
@@ -843,5 +728,6 @@ replace_context_policy <- function(agent, policy) {
     ))
   }
   private$.context_policy <- policy
+  private$install_tools(private$.chat$get_tools())
   invisible(agent)
 }

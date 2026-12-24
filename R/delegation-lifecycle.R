@@ -59,6 +59,7 @@ lead_admit_delegation <- function(lead, definition, task, correlation) {
     stop_reason = NULL,
     finish_reason = NULL,
     cut_off = FALSE,
+    refusal = NULL,
     error = NULL,
     hook_error = NULL,
     result = NULL,
@@ -169,6 +170,7 @@ lead_settle_delegation <- function(
     }
   record$finish_reason <- response_result$finish_reason
   record$cut_off <- isTRUE(response_result$cut_off)
+  record$refusal <- response_result$ending$refusal
   record$error <- if (!is.null(error)) conditionMessage(error)
   record$input_error <- if (inherits(error, "deputy_delegation_input_error")) {
     error$reason

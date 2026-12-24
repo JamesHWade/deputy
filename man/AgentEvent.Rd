@@ -37,21 +37,30 @@ retries are not separate requests.
 \code{tool_name}, \code{tool_input}.
 \item \code{"tool_end"}: a tool call finished. \code{tool_call_id}, \code{tool_name},
 \code{tool_result}, \code{tool_error}.
+\item \code{"provider_tool_call"}: the provider ran one web search or page fetch
+itself. The event is recorded once the response is in, after the call
+ran. \code{tool_name} (\code{"web_search"} or \code{"web_fetch"}), \code{query} or \code{url},
+\code{provider}, \code{request_number}.
 \item \code{"turn"}: a turn finished. \code{turn}, \code{turn_number}.
 \item \code{"permission"}, \code{"hook"}: a permission decision or hook result.
 \item \code{"approval"}: a tool call is waiting for approval. \code{approval_id}, \code{path},
 \code{tool_name}, \code{tool_input}, \code{reason}.
 \item \code{"trusted_result"}: a trusted tool returned a value (see
 \link{TrustedResults}). \code{result_id}, \code{result_type}, \code{tool_name}, \code{value}.
-\item \code{"compaction_start"}, \code{"compaction"}, \code{"compaction_error"}: automatic
-compaction started, finished or failed.
-\item \code{"limit_wrap_up"}: the model is given one more request, without tools,
-to answer with what it has: a request, tool-call or time limit or a tool
-loop was reached in the middle of a run with \code{on_exceed = "wrap_up"}, or
+\item \code{"compaction_start"}, \code{"compaction"}: automatic compaction started or
+finished. \code{"compaction_error"}: one of its attempts gave no summary.
+\item \code{"limit_wrap_up"}: the model is given one more request to answer with
+what it has: a request, tool-call or time limit or a tool loop was
+reached in the middle of a run (see \link{UsageLimits}), or
 \verb{$request_wrap_up()} was called. \code{reason} is the run's stop reason, and
 \code{request_number}.
+\item \code{"background_wait"}: the model has answered, and the run waits for the
+background tasks it started (see \code{\link[=background_tools]{background_tools()}}). \code{task_ids},
+\code{agents}.
 \item \code{"fallback"}: a fallback Chat took over after a transient error.
-\code{fallback_index}, \code{condition}, \code{usage}.
+\code{fallback_index}, \code{provider}, \code{model}, \code{condition}, \code{usage},
+\code{tools_left_out}, the names of provider tools it can't use, and
+\code{files_left_out}, the uploaded files it can't open, or \code{NULL}.
 \item \code{"structured_attempt"}: one attempt at structured output, with the
 \code{value}, whether it was \code{valid} and any \code{feedback}. It may hold sensitive
 data.

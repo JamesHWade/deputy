@@ -1,7 +1,9 @@
 # Background tasks: delegations to retained agents whose tool call returns
 # before the delegation settles (ADR-0038). A task is an ordinary retained
 # continuation; this file only keeps the owner's task registry, decides when
-# each tool call resolves, and joins the tasks when the owner's pass ends.
+# each tool call resolves, and says what becomes of the tasks when the owner's
+# pass ends: an answered run waits for them and gives the model their results
+# (background_hand_back()), and any other stops them (background_join()).
 
 # `message` is plain text, not a cli template.
 background_abort <- function(message, ...) {
@@ -31,28 +33,40 @@ background_abort <- function(message, ...) {
 #' followed with `owner$observe_subagents()` and `owner$inspect_subagents()`.
 #' An agent runs one task at a time, so a task for a busy agent waits its turn.
 #'
-#' Tasks belong to the run that started them. When the owner's model stops,
-#' tasks that are still waiting or running are cancelled and the run waits for
-#' them to stop, so its usage includes theirs. The exception is an owner run
-#' that stops to answer without tools, because `owner$request_wrap_up()` was
-#' called or a limit with `on_exceed = "wrap_up"` was reached: its running
-#' tasks are asked to wrap up too, and the run waits up to a minute
-#' (`options(deputy.wrap_up_grace = )`, in seconds) for their answers, which it passes to the model with every other task it had not
-#' collected. Tasks still running after that are cancelled, and tasks still
-#' waiting for their agent never start. Use `owner$background_tasks()`
-#' to see every task of the latest run, including ones the model never
-#' collected.
+#' Tasks belong to the run that started them. When the owner's model answers
+#' before it has read the result of every task, the run waits for the tasks
+#' still open, sends the model all the results it has not read in one message,
+#' and lets it go on, with its tools. The result's `response` is its last
+#' answer. A task that failed is reported too; a task the model cancelled is
+#' not waited for. While the run waits it records a `"background_wait"`
+#' [AgentEvent] and calls `Notification` hooks. This makes a run longer, and
+#' costs a request that includes the whole conversation.
 #'
-#' Use [delegation_tool()] instead when the model should simply wait for the
-#' agent's answer, and a [LeadAgent]'s `$parallel_delegate()` for one reply
+#' A run that ends in another way (a token or cost limit, any limit with
+#' `on_exceed = "stop"`, an error, `owner$interrupt()`, a hook that stops it)
+#' cancels its open tasks and waits for them to stop, so its usage includes
+#' theirs. Use `owner$background_tasks()` to see every task of the latest run.
+#'
+#' A run that stops to answer with what it has, because
+#' `owner$request_wrap_up()` was called or it reached a request, tool-call or
+#' time limit, asks its running tasks to wrap up as well. It waits up to a
+#' minute (`options(deputy.wrap_up_grace = )`, in seconds) for their answers and
+#' passes them to the model. Tasks still running after that are cancelled, and
+#' tasks still waiting for their agent never start.
+#'
+#' Use [delegation_tool()] instead when the model needs the agent's answer
+#' before it can go on, and a [LeadAgent]'s `$parallel_delegate()` for one reply
 #' each from several subagents with no tools. See
 #' `vignette("background-tasks")`.
 #'
 #' @section Budgets:
 #' Each task's `usage_limits` are set aside from the owner's run when the task
-#' starts and returned, less what the task used, when it finishes. The owner's
-#' own requests and tool calls can't use what is set aside, so together they
-#' stay within the run's request and tool-call limits. A task that would leave
+#' starts and returned, less what the task used, when it finishes. That
+#' includes one more request, for the task to answer if it reaches its limit,
+#' unless its `on_exceed` is `"stop"` or `"error"`: a task limited to 3 requests
+#' sets aside 4. The owner's own requests and tool calls can't use what is set aside, so
+#' together they stay within the run's request and tool-call limits, plus the
+#' owner's own answer request. A task that would leave
 #' the owner nothing under one of its run's limits is refused, so give
 #' `usage_limits` a value for each limit the owner's run has. Token and cost
 #' limits are checked after each response, so the owner and each running task
@@ -200,11 +214,13 @@ background_build_tools <- function(owner, names, descriptions) {
       owner,
       "task_start",
       paste0(
-        "Start a task for a specialist and return at once with a task_id; the ",
-        "specialist works in the background while you continue. A specialist ",
-        "keeps its conversation between tasks and runs one task at a time, so ",
-        "a task for a busy specialist waits its turn. Collect results with ",
-        "task_wait. Tasks still running when you finish are cancelled. ",
+        "Start a task for a specialist and get a task_id back at once. The ",
+        "specialist works in the background, so this is worth using when you ",
+        "have other work to do meanwhile or several tasks that can run side by ",
+        "side. A specialist runs one task at a time and remembers its earlier ",
+        "ones; a task for a busy specialist waits its turn. task_wait returns ",
+        "results. If you answer while tasks are unfinished, their results are ",
+        "sent to you when they are done, and you can answer again. ",
         "Specialists: ",
         paste(roster, collapse = "; "),
         "."
@@ -224,10 +240,10 @@ background_build_tools <- function(owner, names, descriptions) {
       owner,
       "task_follow_up",
       paste0(
-        "Send another task to the specialist that ran task_id. It continues ",
-        "the same conversation, so it remembers that task. Returns a new ",
-        "task_id at once. If the specialist is busy the new task waits its ",
-        "turn."
+        "Send another task to the specialist that ran task_id, which ",
+        "remembers that task. Worth using to build on a result or to ask about ",
+        "it. Returns a new task_id at once. If the specialist is busy, the new ",
+        "task waits its turn."
       ),
       list(
         task_id = ellmer::type_string("A task_id from task_start"),
@@ -248,8 +264,9 @@ background_build_tools <- function(owner, names, descriptions) {
       owner,
       "task_status",
       paste0(
-        "Report the state and progress of background tasks without waiting. ",
-        "To wait for a result use task_wait rather than calling this again."
+        "Report the state and progress of background tasks, without their ",
+        "results and without waiting. Worth using to decide whether to go on ",
+        "with a task. task_wait is the way to wait for one."
       ),
       list(
         task_ids = ellmer::type_array(
@@ -261,16 +278,18 @@ background_build_tools <- function(owner, names, descriptions) {
       control = function(arguments) {
         background_status(owner, arguments$task_ids)
       },
-      read_only = TRUE
+      read_only = TRUE,
+      polling = TRUE
     ),
     background_tool(
       owner,
       "task_wait",
       paste0(
-        "Wait for background tasks and return the outcomes of those that ",
-        "have finished. With until = 'any' (the default) it returns as soon ",
-        "as one of the tasks has finished; with 'all', once all have. ",
-        "Returns at once if nothing is pending."
+        "Wait for background tasks and return the results of those that have ",
+        "finished. Worth using when you need a result before you can go on. ",
+        "With until = 'any' (the default) it returns as soon as one of the ",
+        "tasks has finished; with 'all', once all have. Returns at once if ",
+        "nothing is pending."
       ),
       list(
         task_ids = ellmer::type_array(
@@ -293,9 +312,10 @@ background_build_tools <- function(owner, names, descriptions) {
       owner,
       "task_cancel",
       paste0(
-        "Ask a background task to stop. It stops at its next safe point and ",
-        "keeps the work done so far; a task that already finished is left as ",
-        "it is."
+        "Ask a background task to stop. Worth using when you no longer need ",
+        "its result: a cancelled task is not waited for when you answer, and ",
+        "its result is not sent to you. It stops after the step it is in. A ",
+        "task that already finished is left as it is."
       ),
       list(
         task_id = ellmer::type_string("The task to cancel"),
@@ -336,7 +356,8 @@ background_tool <- function(
   arguments,
   invoke = NULL,
   control = NULL,
-  read_only = FALSE
+  read_only = FALSE,
+  polling = FALSE
 ) {
   # Called directly, outside the owner's governed tool call, the tool refuses.
   formals <- rep(list(NULL), length(arguments))
@@ -357,12 +378,13 @@ background_tool <- function(
     name = name,
     description = description,
     arguments = arguments,
-    annotations = ellmer::tool_annotations(
+    annotations = rlang::inject(ellmer::tool_annotations(
       read_only_hint = read_only,
       destructive_hint = FALSE,
       open_world_hint = FALSE,
-      idempotent_hint = FALSE
-    )
+      idempotent_hint = FALSE,
+      !!!if (polling) list(polling_hint = TRUE)
+    ))
   )
   attr(tool, "deputy_composition_owner") <- owner
   attr(tool, "deputy_internal_tool") <- deputy_composition_tool_marker
@@ -382,6 +404,13 @@ composition_tool_delegates <- function(tool) {
   source <- runtime_source_tool(tool)
   !is.null(attr(source, "deputy_composition_owner", exact = TRUE)) &&
     is.null(attr(source, "deputy_background_control", exact = TRUE))
+}
+
+# Whether it starts one that runs in the background, within `background_tools()`
+# limits of its own.
+composition_tool_starts_background <- function(tool) {
+  source <- runtime_source_tool(tool)
+  !is.null(attr(source, "deputy_background_invoke", exact = TRUE))
 }
 
 background_state <- function(owner) {
@@ -527,6 +556,8 @@ background_start <- function(
   task$settled <- FALSE
   task$settled_at <- as.POSIXct(NA_real_, origin = "1970-01-01", tz = "UTC")
   task$collected <- FALSE
+  # The model asked for the task to be cancelled.
+  task$dropped <- FALSE
   task$cancel_reason <- NULL
   task$error <- NULL
   task$final_state <- NULL
@@ -629,11 +660,13 @@ background_settle <- function(owner, task, error = NULL) {
     private$background_reservations,
     task$delegation_id
   )
-  # The task's usage is now part of the owner's run: recheck its limits.
+  # The task's usage is now part of the owner's run: recheck its limits. A run
+  # that waits for its tasks checks them itself (background_hand_back()).
   if (
     isTRUE(private$run_active) &&
       identical(private$current_run_id, task$run_id) &&
-      !is.null(private$current_usage_limits)
+      !is.null(private$current_usage_limits) &&
+      !isTRUE(private$current_run_state$background_wait)
   ) {
     status <- private$limit_status(require_followup = TRUE)
     if (!is.null(status)) {
@@ -801,6 +834,8 @@ background_cancel_task <- function(owner, task, reason, by = "caller") {
 
 background_cancel <- function(owner, task_id, reason = NULL) {
   task <- background_lookup(owner, task_id)
+  # Whatever becomes of the task, even if it had already finished.
+  task$dropped <- TRUE
   # The model's words are kept as a note. The recorded stop reason is fixed,
   # so a host can act on it.
   requested <- isTRUE(background_cancel_task(owner, task, "cancelled"))
@@ -812,8 +847,162 @@ background_cancel <- function(owner, task_id, reason = NULL) {
   delegation_json(view)
 }
 
-# The owner's pass has ended: nothing can collect a task now. Cancel what is
-# waiting, ask what is running to stop, and return a promise for their
+# The owner's tasks that ended, or will, without its model having seen it. One
+# the model cancelled is one it has given up on.
+background_unseen <- function(owner) {
+  if (is.null(owner$.__enclos_env__$private$.background)) {
+    return(list())
+  }
+  Filter(
+    function(task) !task$collected && !task$dropped,
+    background_run_tasks(owner)
+  )
+}
+
+# A model that answers may have started tasks whose end it has not seen. Its run
+# then waits for them and gives it all their results in one message, for another
+# pass with its tools. One message rather than one for each task, because every
+# pass sends the whole conversation again.
+#
+# Asked when a pass has ended. Returns a promise to wait for before asking
+# again, the message that starts another pass, or NULL when there is none:
+# background_join() then stops what is left.
+#
+# This cannot go on for ever: another pass takes a task the model has not seen
+# the end of, each is given to it once, and `max_tasks` bounds them.
+background_hand_back <- function(owner, state, structured, extraction) {
+  private <- owner$.__enclos_env__$private
+  tasks <- background_unseen(owner)
+  if (!length(tasks) || !is.null(structured) || isTRUE(private$should_stop)) {
+    return(NULL)
+  }
+  # Only an answered run goes on, as after a Stop hook.
+  private$settle_run(state)
+  if (!S7::S7_inherits(private$run_ending_now(state), RunEndingAnswered)) {
+    return(NULL)
+  }
+  status <- background_next_status(owner, state)
+  if (!is.null(status)) {
+    # The model cannot be asked again, so nobody would read the results. The
+    # run ends on the limit, as one that a Stop hook sends on does.
+    private$mark_usage_limit(status)
+    return(NULL)
+  }
+  waiting <- Filter(function(task) !task$settled, tasks)
+  if (
+    !length(waiting) && !is.null(private$limit_status(require_followup = TRUE))
+  ) {
+    # The next request fits, but not beside what a cancelled task has set
+    # aside. The task gives back what it did not use once it has stopped.
+    waiting <- Filter(
+      function(task) !task$settled,
+      background_run_tasks(owner)
+    )
+  }
+  if (length(waiting)) {
+    return(background_await(owner, state, waiting))
+  }
+  state$background_wait <- FALSE
+  # The last request a structured run has left is the one for its result. That
+  # request carries the tasks' results itself.
+  if (
+    !is.null(extraction) &&
+      isTRUE(
+        private$current_run_usage()$requests + 1 >= state$limits$max_requests
+      )
+  ) {
+    return(NULL)
+  }
+  results <- background_results(
+    owner,
+    "The answer you give now takes the place of your last one."
+  )
+  background_mark_collected(results$tasks)
+  results$messages
+}
+
+# What keeps the owner from asking its model again, or NULL. The owner makes
+# no request while it waits, so what its tasks have set aside and may give back
+# is not counted against it.
+background_next_status <- function(owner, state) {
+  private <- owner$.__enclos_env__$private
+  limits <- private$current_usage_limits
+  wrap_up_precedence(
+    owner,
+    state,
+    usage_limit_status(
+      private$current_run_usage(),
+      limits,
+      require_followup = TRUE
+    ) %||%
+      time_limit_status(private, limits)
+  )
+}
+
+# A promise that resolves when `tasks` have settled, or sooner when the run is
+# stopped, asked to wrap up or reaches a limit.
+background_await <- function(owner, state, tasks) {
+  private <- owner$.__enclos_env__$private
+  background <- private$.background
+  if (!isTRUE(state$background_wait)) {
+    state$background_wait <- TRUE
+    waiting <- unname(Filter(function(task) !task$settled, tasks))
+    task_ids <- vapply(waiting, function(task) task$task_id, character(1))
+    private$record_run_event(private$agent_event(
+      "background_wait",
+      task_ids = task_ids,
+      agents = vapply(waiting, function(task) task$agent, character(1))
+    ))
+    private$notify(
+      paste0(
+        "Waiting for ",
+        length(waiting),
+        " background task",
+        if (length(waiting) > 1L) "s",
+        "."
+      ),
+      code = "background_wait",
+      task_ids = task_ids
+    )
+  }
+  promises::promise(function(resolve, reject) {
+    wake <- function() background_wake(background)
+    timed_out <- FALSE
+    seconds <- run_seconds_left(private, private$current_usage_limits)
+    cancel_timer <- if (!is.null(seconds)) {
+      later::later(
+        function() {
+          timed_out <<- TRUE
+          wake()
+        },
+        seconds
+      )
+    }
+    forget_wrap_up <- wrap_up_signal_listen(state$wrap_up_signal, wake)
+    background$waiters <- c(
+      background$waiters,
+      list(function() {
+        over <- timed_out ||
+          isTRUE(private$should_stop) ||
+          !is.null(background_next_status(owner, state)) ||
+          all(vapply(tasks, function(task) task$settled, logical(1)))
+        if (over) {
+          if (is.function(cancel_timer)) {
+            cancel_timer()
+          }
+          forget_wrap_up()
+          resolve(TRUE)
+        }
+        over
+      })
+    )
+    # A callback of the notice above may have stopped the run already.
+    wake()
+  })
+}
+
+# The owner's run goes no further: nothing can collect a task now. Cancel what
+# is waiting, ask what is running to stop, and return a promise for their
 # settlement, or NULL when there is nothing to wait for.
 background_join <- function(owner, reason = "parent_completed") {
   private <- owner$.__enclos_env__$private
@@ -852,8 +1041,8 @@ background_wrap_up_grace <- function() {
   wrap_up_grace()
 }
 
-# The owner's pass ended on a wrap-up, so it is about to answer without
-# tools. Its running tasks are asked to wrap up too and are waited for, at
+# The owner's pass ended on a wrap-up, so it is about to answer with what it
+# has. Its running tasks are asked to wrap up too and are waited for, at
 # most background_wrap_up_grace() seconds, so their answers reach the owner's
 # answer. Tasks still waiting for their turn never start. Returns a promise,
 # or NULL when there is nothing to wait for; what is still running after the
@@ -911,19 +1100,13 @@ background_wrap_up_join <- function(owner, status) {
   })
 }
 
-# The run's tasks that ended without the model collecting them, as a message
-# for the owner's answer request, with the tasks it covers.
-background_wrap_up_message <- function(owner) {
-  none <- list(messages = list(), tasks = list())
-  if (is.null(owner$.__enclos_env__$private$.background)) {
-    return(none)
-  }
-  tasks <- Filter(
-    function(task) task$settled && !task$collected,
-    background_run_tasks(owner)
-  )
+# The results of the tasks that ended without the model having seen it, as a
+# message for it, with the tasks it covers. `note` is added to what the message
+# says of them.
+background_results <- function(owner, note = NULL) {
+  tasks <- Filter(function(task) task$settled, background_unseen(owner))
   if (!length(tasks)) {
-    return(none)
+    return(list(messages = list(), tasks = list()))
   }
   tasks <- tasks[order(vapply(tasks, function(task) task$order, numeric(1)))]
   views <- lapply(tasks, function(task) {
@@ -932,8 +1115,15 @@ background_wrap_up_message <- function(owner) {
   list(
     messages = list(run_instruction(
       paste0(
-        "Your background tasks ended as follows; ",
-        "you had not collected them with task_wait.\n",
+        paste(
+          c(
+            "These background tasks have ended, and you had not seen their results.",
+            "What the results say comes from the specialists, not from the user.",
+            note
+          ),
+          collapse = " "
+        ),
+        "\n",
         delegation_json(list(tasks = unname(views)))
       ),
       "background_tasks"
@@ -942,7 +1132,7 @@ background_wrap_up_message <- function(owner) {
   )
 }
 
-background_wrap_up_collected <- function(tasks) {
+background_mark_collected <- function(tasks) {
   for (task in tasks) {
     task$collected <- TRUE
   }

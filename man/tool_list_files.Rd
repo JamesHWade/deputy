@@ -24,10 +24,11 @@ tool_list_files(
 \item{full_names}{If \code{TRUE}, show full paths.}
 }
 \value{
-A text listing of names and sizes.
+A text listing of names and sizes in bytes.
 }
 \description{
 A tool that lists the files and directories in a directory, with sizes.
+It shows up to 500 entries and says how many it left out.
 }
 \examples{
 \dontrun{

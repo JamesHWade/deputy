@@ -47,10 +47,18 @@ are a separate producer/storage contract. Neither a fork nor a saved chat turns
 temporary widget dependencies, live render-hook closures or provider upload IDs
 into durable, universally accessible artifacts.
 
-Fork snapshots replace provider-specific `ContentUploaded` handles with labelled
-inert text and report a `provider_upload` omission. This also applies inside tool
-results: a new child can use a different provider or credentials, and the source
-upload may expire. Hosts supply portable content when the child needs the file.
+A `ContentUploaded` handle attached to a message stays in the snapshot with its
+ID, type, file name and size (#337). The turns don't say which account a file was
+uploaded with, and the parent may have moved to another one since the snapshot
+was taken. `fork_agent()` therefore keeps a file only if it is in the parent's own
+conversation, where a move replaces the files of the old account, and the child's
+Chat has the provider class, base URL and credentials of the parent's. Otherwise
+it puts a labelled note in its place and reports a `provider_upload` omission in
+the manifest. An upload from another conversation is replaced even if the account
+is the same, and so is one uploaded with another key of it: a file the provider
+can't find fails every later request of the child.
+
+Uploads inside tool results are always replaced and reported on the snapshot.
 Raw ellmer tool-result records lose nested content provenance, so upload-shaped
 records in opaque tool data are conservatively omitted as well. Other ordinary
 record-shaped application data remains opaque.

@@ -153,7 +153,9 @@ history_budget <- function(
         usage_limits = deputy::UsageLimits(
           max_requests = min(remaining, max_run_requests),
           max_tool_calls = max_tool_calls,
-          max_cost_usd = cost
+          max_cost_usd = cost,
+          # Phases share an exact request budget, and a later phase answers.
+          on_exceed = "stop"
         )
       ),
       error = function(error) {
@@ -633,9 +635,8 @@ history_continue <- function(
     can_finish <- is.null(outcome) ||
       (!is.null(outcome$result) &&
         is.null(outcome$error_class) &&
-        (deputy::result_is_success(outcome$result) ||
-          outcome$result$stop_reason %in%
-            c("tool_call_limit", "request_limit")))
+        outcome$result$stop_reason %in%
+          c("complete", "tool_call_limit", "request_limit"))
     if (can_finish) {
       agent$set_tools(list())
       outcome <- run_phase(

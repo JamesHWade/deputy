@@ -16,6 +16,39 @@ runtime_compaction_chat <- function(server, model = "gpt-4o-mini", ...) {
   chat
 }
 
+# The message that holds the summary in the model's context, or NULL before
+# any compaction: its summary part as the model reads it, and what follows it.
+compaction_message <- function(agent) {
+  first <- utils::head(agent$get_context_turns(), 1L)
+  if (!length(first) || !is_compaction_head(first[[1L]])) {
+    return(NULL)
+  }
+  contents <- first[[1L]]@contents
+  list(summary = contents[[1L]]@text, request = contents[-1L])
+}
+
+# Whether a request body asks for a compaction summary, in either form.
+asks_for_summary <- function(body) {
+  last <- utils::tail(body$messages %||% body$input, 1L)
+  grepl(
+    "a summary that (you write now )?will replace",
+    jsonlite::toJSON(last, auto_unbox = TRUE)
+  )
+}
+
+# `n` questions and their answers.
+compaction_exchanges <- function(n) {
+  unlist(
+    lapply(seq_len(n), function(i) {
+      list(
+        create_mock_user_turn(paste0("Q", i)),
+        create_mock_assistant_turn(paste0("A", i))
+      )
+    }),
+    recursive = FALSE
+  )
+}
+
 compaction_hook_log <- function(agent) {
   seen <- new.env(parent = emptyenv())
   seen$events <- character()

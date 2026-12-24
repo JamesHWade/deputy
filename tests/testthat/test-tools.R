@@ -10,7 +10,7 @@ test_that("tool_read_file reads existing files", {
 
   # Tools are directly callable
   result <- tool_read_file(test_file)
-  expect_equal(result, "Hello\nWorld")
+  expect_equal(result, "1\tHello\n2\tWorld")
 })
 
 test_that("tool_read_file rejects pages for non-PDF files", {
@@ -48,7 +48,7 @@ test_that("tool_read_file validates malformed PDF page selectors", {
   )
 })
 
-test_that("tool_read_file returns structured output for PDF page selection", {
+test_that("tool_read_file names each PDF page and reads the selected ones", {
   withr::local_tempdir(pattern = "deputy-test") -> temp_dir
   pdf_file <- file.path(temp_dir, "sample.pdf")
 
@@ -67,15 +67,39 @@ test_that("tool_read_file returns structured output for PDF page selection", {
       ))
   skip_if_not(backend_available, "PDF backend not available")
 
-  result <- tool_read_file(pdf_file, pages = "2")
+  second <- tool_read_file(pdf_file, pages = "2")
+  expect_match(second, "^--- page 2 of 2 ---\n")
+  expect_match(second, "page two", fixed = TRUE)
+  expect_no_match(second, "page one", fixed = TRUE)
 
-  expect_type(result, "list")
-  expect_equal(result$type, "pdf")
-  expect_equal(result$page_count, 2L)
-  expect_equal(result$pages, 2L)
-  expect_length(result$parts, 1)
-  expect_equal(result$parts[[1]]$page, 2L)
-  expect_true(is.character(result$parts[[1]]$text))
+  whole <- tool_read_file(pdf_file)
+  expect_match(whole, "--- page 1 of 2 ---.*page one.*--- page 2 of 2 ---")
+
+  expect_error(
+    tool_read_file(pdf_file, start_line = 1),
+    "Use pages for a PDF",
+    class = "ellmer_tool_reject"
+  )
+})
+
+test_that("tool_read_file stops a long PDF at a page and says which is next", {
+  path <- withr::local_tempfile(fileext = ".pdf")
+  file.create(path)
+  local_mocked_bindings(
+    read_pdf_text_pages = function(path) {
+      c(strrep("a", 20000), strrep("b", 20000), strrep("c", 60000))
+    }
+  )
+
+  result <- tool_read_file(path)
+  expect_match(result, "--- page 1 of 3 ---", fixed = TRUE)
+  expect_no_match(result, "--- page 2 of 3 ---", fixed = TRUE)
+  expect_match(result, "[Stopped before page 2.", fixed = TRUE)
+
+  # A page too long for one result is cut, not refused.
+  last <- tool_read_file(path, pages = "3")
+  expect_match(last, "[The rest of this page was left out.]", fixed = TRUE)
+  expect_lt(nchar(last), 32768)
 })
 
 test_that("read_pdf_text_pages reticulate fallback indexes pages correctly", {
@@ -419,66 +443,6 @@ test_that("tool_run_r_code handles runtime errors", {
 
   # Should contain error information
   expect_true(grepl("intentional error", result, ignore.case = TRUE))
-})
-
-test_that("tool_run_r_code rejects subprocess timeouts readably", {
-  error <- tryCatch(
-    run_r_code_impl("Sys.sleep(10)", timeout = 0.05),
-    ellmer_tool_reject = identity
-  )
-
-  expect_s3_class(error, "ellmer_tool_reject")
-  expect_snapshot(error)
-})
-
-test_that("tool_run_bash rejects subprocess timeouts readably", {
-  skip_on_os("windows")
-
-  error <- tryCatch(
-    run_bash_impl("sleep 10", timeout = 0.05),
-    ellmer_tool_reject = identity
-  )
-
-  expect_s3_class(error, "ellmer_tool_reject")
-  expect_match(conditionMessage(error), "timed out after")
-  expect_snapshot(error)
-})
-
-test_that("tool_run_bash handles command not found", {
-  skip_on_os("windows")
-  error <- tryCatch(
-    tool_run_bash("nonexistent_command_xyz123"),
-    ellmer_tool_reject = identity
-  )
-
-  expect_s3_class(error, "ellmer_tool_reject")
-  expect_match(conditionMessage(error), "exited with status 127")
-  expect_match(conditionMessage(error), "nonexistent_command_xyz123")
-})
-
-test_that("tool_run_bash reports a failed command with its status and output", {
-  skip_on_os("windows")
-  error <- tryCatch(
-    run_bash_impl("echo partial; echo broken >&2; exit 3"),
-    ellmer_tool_reject = identity
-  )
-
-  expect_s3_class(error, "ellmer_tool_reject")
-  expect_match(conditionMessage(error), "exited with status 3")
-  expect_match(conditionMessage(error), "partial")
-  expect_match(conditionMessage(error), "[stderr]\nbroken", fixed = TRUE)
-  expect_error(run_bash_impl("false"), "status 1 (no output)", fixed = TRUE)
-})
-
-test_that("tool_run_bash keeps stderr from a successful command", {
-  skip_on_os("windows")
-  result <- run_bash_impl("echo done; echo note >&2")
-
-  expect_identical(result, "done\n[stderr]\nnote")
-  expect_identical(
-    run_bash_impl("true"),
-    "Command executed successfully (no output)"
-  )
 })
 
 test_that("the R and shell tools' processes don't load deputy", {

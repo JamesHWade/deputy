@@ -17,7 +17,8 @@ AgentUsage(
 \arguments{
 \item{requests}{Number of model requests.}
 
-\item{tool_calls}{Number of tool calls requested, including denied calls.}
+\item{tool_calls}{Number of tool calls requested, including denied calls and
+calls the provider ran.}
 
 \item{input_tokens}{Input tokens reported by the provider.}
 
@@ -27,7 +28,8 @@ AgentUsage(
 aren't added to \code{total_tokens}.}
 
 \item{cost_usd}{Estimated cost in US dollars, or \code{NA_real_} if the cost of
-some responses is unknown.}
+some responses is unknown. It can be too low; see "Cost limits and prices"
+in \code{\link[=UsageLimits]{UsageLimits()}}.}
 
 \item{known_cost_usd}{The cost of the responses whose cost is known. When
 \code{cost_usd} is known this is ignored: the known cost is \code{cost_usd}. When

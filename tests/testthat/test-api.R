@@ -84,6 +84,7 @@ test_that("public API is deliberate", {
     "skill_create",
     "skill_load",
     "skills_list",
+    "skills_on_request",
     "is_deputy_error",
     "tool_read_file",
     "tool_read_markdown",
@@ -113,6 +114,7 @@ test_that("public API is deliberate", {
     "tools_interactive",
     "tools_commons",
     "tools_mcp",
+    "tools_on_request",
     "mcp_console_connection",
     "mcp_console_control",
     "set_ask_user_callback"

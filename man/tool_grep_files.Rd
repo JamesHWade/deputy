@@ -18,21 +18,25 @@ tool_grep_files(
 \arguments{
 \item{pattern}{Regular expression to search for.}
 
-\item{path}{Directory to search. Defaults to the working directory.}
+\item{path}{File or directory to search. Defaults to the working directory.}
 
 \item{recursive}{If \code{TRUE} (the default), search subdirectories.}
 
 \item{ignore_case}{If \code{TRUE}, ignore case.}
 
 \item{max_matches}{Maximum number of matching lines to return. Defaults to
-100.}
+100. One call returns at most 32 KB.}
 }
 \value{
-Matching lines formatted as \code{file:line: text}.
+Matching lines formatted as \code{file:line: text}, and a note when the
+search stopped before the last match. Lines over 500 characters are cut
+to the part around the match.
 }
 \description{
-A tool that searches the lines of files under a directory with a
-Perl-compatible regular expression.
+A tool that searches the lines of one file, or of the files under a
+directory, with a Perl-compatible regular expression. Files with NUL bytes
+near their start are skipped as not text, and so is a \code{.git} directory
+unless \code{path} names it.
 }
 \examples{
 directory <- tempfile()

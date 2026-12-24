@@ -5,8 +5,8 @@
 \title{Configure automatic context management}
 \usage{
 ContextPolicy(
-  max_tokens = 32000L,
-  compact_to = 0.5,
+  max_tokens = 75000L,
+  compact_to = 0.2,
   fallback = c("error", "text"),
   max_tool_result_bytes = 64 * 1024,
   offload_dir = NULL,
@@ -19,10 +19,17 @@ ContextPolicy(
 }
 \arguments{
 \item{max_tokens}{Estimated context size, in tokens, that triggers
-compaction. \code{NULL} turns automatic compaction off.}
+compaction. \code{NULL} turns automatic compaction off. The default is the
+same for every model. Lower it to well below the context window of a
+model with a small one, such as many local models: Deputy can't look the
+window up. Raise it for a large model when fewer compactions, and so more
+of the original conversation, matter more to you than cost.}
 
 \item{compact_to}{After compaction, the recent turns that are kept take up
-about this fraction of \code{max_tokens}. Must be between 0 and 1.}
+at most about this fraction of \code{max_tokens}, 0.2 by default. Must be
+between 0 and 1. The model's latest reply always stays, whatever its
+size. Every later request sends the kept turns again, so a larger
+fraction costs more.}
 
 \item{fallback}{What to do if the model can't write the summary. \code{"error"}
 (the default) stops with an error and leaves the conversation unchanged.
@@ -30,8 +37,9 @@ about this fraction of \code{max_tokens}. Must be between 0 and 1.}
 
 \item{max_tool_result_bytes}{Size, in bytes, above which a tool result is
 saved to disk and replaced in the model context by a preview and a
-reference. Compaction applies the same limit to tool results and tool
-call arguments in the turns it summarises, and a subagent answer longer
+reference. Images and files in a result don't count here; they have the
+limits below. Compaction applies the same limit to tool results and tool
+call arguments in the turns it summarizes, and a subagent answer longer
 than 8 KiB is saved the same way. \code{NULL} turns this off. With it and both
 image limits \code{NULL}, nothing is written to disk: use that when tool
 results hold data that must not be stored, and the model gets long
@@ -49,15 +57,16 @@ compaction with a transient error. Each must have no turns or tools.
 They are only used for summaries and don't change the agent's Chat;
 manual \verb{$compact()} doesn't use them.}
 
-\item{max_tool_result_image_bytes}{Maximum total size of the images kept in
-one tool result's model context, 2 MiB by default. Inline images count
-their encoded size; images given by URL count only the URL. Images over
-the limit stay in the saved result. \code{NULL} removes the limit.}
+\item{max_tool_result_image_bytes}{Maximum total size of the images, PDFs
+and other files kept in one tool result's model context, 2 MiB by
+default. They count their encoded size, about a third more than the size
+of the file; images given by URL count only the URL. Text files count as
+text instead. Images and files over the limit stay in the saved result,
+and a note tells the model what was left out. \code{NULL} removes the limit.}
 
 \item{max_tool_result_images}{Maximum number of images kept in one tool
 result's model context, 4 by default. \code{0} moves all images out; \code{NULL}
-removes the limit. Image limits are separate from
-\code{max_tool_result_bytes}.}
+removes the limit. PDFs and other files don't count as images.}
 
 \item{estimator}{How to measure the context when the provider can't count
 tokens (some gateways answer the counting request with HTTP 404).
@@ -72,9 +81,9 @@ provider can't count.}
 
 \item{max_tokens_in_run}{Estimated context size, in tokens, above which a
 run compacts between a tool call and the request that carries its result.
-Below it, compaction waits for the start of the next run, so the
-conversation between a user message and a tool result stays as the model
-saw it and the provider's prompt cache is not lost. It must be at least
+Below it, compaction waits for the start of the next run, so the model
+finishes the task with all of its earlier steps in view and the
+provider's prompt cache is not lost. It must be at least
 \code{max_tokens}. \code{NULL} (the default) uses 1.25 times \code{max_tokens}. Ignored
 when \code{max_tokens} is \code{NULL}. Read the policy's \verb{$max_tokens_in_run} for the
 value in effect; the property itself keeps \code{NULL} so the default follows
@@ -85,24 +94,46 @@ A \code{ContextPolicy} object.
 }
 \description{
 Sets when an \link{Agent} compacts its conversation and when large tool results
-are moved out of the model context. By default, the agent compacts before a
-request would exceed about 32,000 tokens and saves tool results larger than
-64 KiB to disk, leaving a short preview and a \verb{deputy://tool-result/...}
-reference in the context. The model can read the rest with the
-\code{deputy_read_tool_result} tool, and you can with
-\link{Agent}\verb{$resolve_tool_result()}.
+are moved out of the model context. By default, the agent compacts at the
+start of a run when the context exceeds about 75,000 tokens, or inside a run
+when it exceeds about 94,000. It saves tool results larger than 64 KiB to
+disk, leaving a preview (the beginning and end of a text) and a
+\verb{deputy://tool-result/...} reference in the context. The model can read the
+rest with the \code{deputy_read_tool_result} tool, and you can with
+\link{Agent}\verb{$resolve_tool_result()}. An agent with tools of its own has that
+tool from the start, unless its policy saves no results.
 }
 \details{
+After a compaction the model gets the same system prompt and tools, then one
+user message with the summary and the user's latest message from the removed
+turns, word for word and with its images and files, then the most recent
+turns as they were. The user's request stays in the context this way however
+often a run compacts. A tool call is never separated from its result.
+Claude's thinking is taken out of the turns that stay, because Claude
+accepts it only after the exact conversation it was written in. The removed
+turns stay available from \link{Agent}\verb{$get_turns()} and in saved sessions.
+
 Automatic compaction runs at the start of a run. Within a run it runs
 between rounds of tool calls only when the estimated context has passed
-\code{max_tokens_in_run}; otherwise it waits for the start of the next run, since
-compaction rewrites the system prompt and drops the turns the model was
-working from. Summary requests count toward the run's \link{UsageLimits}. The summary is
-appended to the system prompt and the model context keeps only the recent
-turns; the removed turns stay available from \link{Agent}\verb{$get_turns()} and in
-saved sessions. If summarising fails or is cancelled, the conversation is
-left as it was. \link{Agent}\verb{$last_compaction()} describes the latest compaction,
-including every summary attempt.
+\code{max_tokens_in_run}. It waits while there is less to remove than it would
+keep, for example when a long system prompt takes up most of the context.
+
+The model writes the summary at the end of the conversation, so the provider
+can read the rest from its prompt cache. That request counts toward the
+run's \link{UsageLimits}. It is only made when it leaves the run at least one
+more request to answer with; otherwise the run goes on without compacting,
+or uses the plain summary with \code{fallback = "text"}. If summarizing fails or
+is cancelled, the conversation is left as it was.
+\link{Agent}\verb{$last_compaction()} describes the latest compaction, including every
+summary attempt.
+
+The limits on tool results are the same whether a tool returns an ellmer
+content object such as \code{\link[ellmer:content_image_file]{ellmer::content_image_file()}}, a list of them, or an
+\link[ellmer:ContentToolResult]{ellmer::ContentToolResult}. When some items of a list are over a limit, the
+model still gets the others, and the whole list is saved. A
+\code{ContentToolResult} can also hold image or PDF blocks written in the
+provider's own format. They count toward the same limits, but the model gets
+either all of the blocks or only the reference.
 
 The \code{"compaction_start"} run event records \code{estimate_source},
 \code{"provider"} or \code{"estimate"}. Usage reported before a compaction or a

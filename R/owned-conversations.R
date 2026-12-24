@@ -274,6 +274,8 @@ retain_conversation <- function(
   cp$.conversation_owner <- entry$token
   hook_registry_set_locked(cp$.hooks, TRUE)
   op$owned_conversations[[handle]] <- entry
+  # Its reports may cite results the owner's model has to be able to read.
+  op$install_tools(op$.chat$get_tools())
   committed <- TRUE
   handle
 }
@@ -341,7 +343,8 @@ conversation_validate_continuation <- function(
   tree,
   task,
   usage_limits,
-  admission
+  admission,
+  tool_call_id
 ) {
   if (!identical(caller, owner)) {
     check_graph_caller(tree, caller)
@@ -351,12 +354,17 @@ conversation_validate_continuation <- function(
   # or stale source cannot consume a run slot or leave a sticky reservation.
   context_fork_reauthorize(entry)
   if (entry$busy || isTRUE(cp$run_active)) {
-    conversation_abort("The conversation is busy.")
+    conversation_abort(
+      "Not sent: this agent is busy with another task. Try again later, or do without it."
+    )
   }
   # After the busy check: a route's call runs under its own policy while busy.
   trusted_recheck_conversation(entry)
   if (length(entry$ids) >= entry$max_runs) {
-    conversation_abort("The conversation has reached max_runs; release it.")
+    conversation_abort(paste(
+      "Not sent: this agent has done as many tasks as it may be given",
+      "(max_runs)."
+    ))
   }
   if (!identical(entry$configuration, conversation_configuration(child))) {
     conversation_abort(
@@ -369,14 +377,23 @@ conversation_validate_continuation <- function(
   task <- delegation_text(task, "task")
   if (nchar(task, type = "bytes") > op$delegation_max_bytes) {
     conversation_abort(
-      "The continuation brief exceeds the admission byte limit."
+      paste0(
+        "The task is over the limit of ",
+        op$delegation_max_bytes,
+        " bytes (delegation_max_bytes). Send a shorter one."
+      )
     )
   }
   limits <- intersect_usage_limits(
     normalize_usage_limits(usage_limits),
     intersect_usage_limits(
       conversation_remaining(entry$limits, entry$usage),
-      caller_private$derive_subagent_usage_limits(list(max_requests = NULL))
+      caller_private$derive_subagent_usage_limits(
+        list(max_requests = NULL),
+        # A background task has limits of its own, and is refused when they
+        # leave its caller no room.
+        tool_call_id = if (is.null(admission)) tool_call_id
+      )
     )
   )
   limits <- intersect_usage_limits(limits, child$usage_limits)
@@ -434,7 +451,7 @@ conversation_install_child_state <- function(
       )
       if (!S7::S7_inherits(decision, PermissionResultAllow)) {
         ellmer::tool_reject(
-          decision$reason %||% "Denied by current caller policy."
+          decision$reason %||% "This call is not allowed."
         )
       }
     }
@@ -499,7 +516,8 @@ continue_conversation <- function(
     tree = tree,
     task = task,
     usage_limits = usage_limits,
-    admission = admission
+    admission = admission,
+    tool_call_id = correlation$tool_call_id
   )
   task <- validated$task
   limits <- validated$limits
@@ -837,9 +855,7 @@ conversation_remove_routes <- function(owner, handle) {
     },
     logical(1)
   )
-  if (any(dead)) {
-    op$.chat$set_tools(tools[!dead])
-  }
+  op$install_tools(tools[!dead])
   invisible(NULL)
 }
 

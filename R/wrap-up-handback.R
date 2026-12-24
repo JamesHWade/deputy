@@ -6,7 +6,7 @@
 # is that material as one text for the lead's model: what it wrote first, then
 # the results, the latest first, each labelled with its tool and arguments,
 # and results kept outside the context (see wrap-up-results.R) given as their
-# text, since the lead may have no tools left to read them with. It is bounded
+# text, since the lead may be past running a tool to read them. It is bounded
 # like the results a wrap-up answer request is given in full
 # (wrap_up_results_budget()). A lead's delegation outcome gives it in place
 # of the answer (lead_prepare_outcome()).
@@ -14,7 +14,7 @@
 #' @include wrap-up-results.R
 NULL
 
-# A call's result, as ellmer hands it to the run, kept by its call's ID.
+# A round's results, as ellmer hands them to the run.
 remember_settled_result <- function(state, result) {
   if (
     !is.environment(state) ||
@@ -24,10 +24,35 @@ remember_settled_result <- function(state, result) {
   ) {
     return(invisible(NULL))
   }
-  settled <- state$settled_results %||% list()
-  settled[[result@request@id]] <- result
-  state$settled_results <- settled
+  state$settled_results <- c(state$settled_results, list(result))
   invisible(NULL)
+}
+
+# The result of each of a round's calls, or NULL for one that has none. Vertex
+# AI gives all calls of a tool the same ID, so among those a result belongs to
+# the call with its arguments.
+match_settled_results <- function(requests, settled) {
+  ids <- vapply(requests, function(request) request@id %||% "", character(1))
+  results <- vector("list", length(requests))
+  for (index in seq_along(requests)) {
+    request <- requests[[index]]
+    shared <- sum(ids == ids[[index]]) > 1L
+    found <- Position(
+      function(result) {
+        nzchar(ids[[index]]) &&
+          identical(result@request@id, ids[[index]]) &&
+          (!shared ||
+            (identical(result@request@name, request@name) &&
+              identical(result@request@arguments, request@arguments)))
+      },
+      settled
+    )
+    if (!is.na(found)) {
+      results[[index]] <- settled[[found]]
+      settled <- settled[-found]
+    }
+  }
+  results
 }
 
 # A run stopped while its tool calls ran ends on the model's calls: ellmer
@@ -66,15 +91,17 @@ retain_settled_tool_results <- function(agent, state) {
     function(content) inherits(content, "ellmer::ContentToolRequest"),
     last@contents
   )
-  ids <- vapply(requests, function(request) request@id %||% "", character(1))
-  if (!length(requests) || !any(ids %in% names(settled))) {
+  returned <- match_settled_results(requests, settled)
+  if (all(vapply(returned, is.null, logical(1)))) {
     return(invisible(list()))
   }
   results <- lapply(seq_along(requests), function(index) {
-    found <- if (nzchar(ids[[index]])) settled[[ids[[index]]]]
-    found <- found %||%
+    found <- returned[[index]] %||%
       ellmer::ContentToolResult(
-        error = "Not finished: the run was stopped before this call returned.",
+        error = paste(
+          "Not finished: the run was stopped before this call returned.",
+          "It may still have taken effect."
+        ),
         request = requests[[index]],
         extra = list(deputy_interrupted = TRUE)
       )
@@ -108,13 +135,14 @@ stream_note_tool_content <- function(state, content) {
   if (is.null(id) || !is.environment(state)) {
     return(invisible(NULL))
   }
-  open <- state$unanswered_calls %||% character()
+  # Calls that share an ID are each in here once.
+  open <- state$unanswered_calls
   state$unanswered_calls <- if (
     inherits(content, "ellmer::ContentToolRequest")
   ) {
-    union(open, id)
+    c(open, id)
   } else {
-    setdiff(open, id)
+    open[-match(id, open, nomatch = length(open) + 1L)]
   }
   invisible(NULL)
 }
@@ -124,28 +152,36 @@ stream_note_tool_content <- function(state, content) {
 # for, once. The rest it either gave already or never showed the request of.
 stream_owed_tool_results <- function(state, kept) {
   open <- if (is.environment(state)) state$unanswered_calls
-  owed <- Filter(
-    function(result) {
-      id <- tool_content_call_id(result)
+  owed <- list()
+  # From the last call back: of calls that share an ID, the later ones have not
+  # had their result.
+  for (result in rev(kept)) {
+    id <- tool_content_call_id(result)
+    if (
       inherits(result, "ellmer::ContentToolResult") &&
         !is.null(id) &&
         id %in% open
-    },
-    kept
-  )
-  for (result in owed) {
-    stream_note_tool_content(state, result)
+    ) {
+      open <- open[-match(id, open)]
+      stream_note_tool_content(state, result)
+      owed <- c(list(result), owed)
+    }
   }
   owed
 }
 
 # Whether the run ended with an answer: it completed, its wrap-up answer
-# came, or its last turn is a whole reply that asks for nothing.
+# came, or its last turn is a whole reply that asks for nothing. A response
+# the provider cut off counts only when it has text and asks for nothing.
 run_answered <- function(agent, state) {
-  if (identical(state$reason, "complete") || isTRUE(state$wrap_up_answered)) {
+  private <- agent$.__enclos_env__$private
+  if (
+    (identical(state$reason, "complete") || isTRUE(state$wrap_up_answered)) &&
+      !is_cut_off_finish_reason(private$run_finish_reason(state))
+  ) {
     return(TRUE)
   }
-  turns <- agent$.__enclos_env__$private$.chat$get_turns()
+  turns <- private$.chat$get_turns()
   if (length(turns) <= (state$turns_before %||% 0L)) {
     return(FALSE)
   }
@@ -188,6 +224,7 @@ handback_call_label <- function(request) {
   if (!inherits(request, "ellmer::ContentToolRequest")) {
     return("a tool")
   }
+  request <- on_request_view(request)
   arguments <- request@arguments
   shown <- if (is.list(arguments) && length(arguments)) {
     values <- vapply(
@@ -422,9 +459,21 @@ run_handback <- function(agent, state, response) {
   }
 
   name <- agent$agent_name
+  ending <- state$ending
   header <- paste0(
     if (is_nonempty_string(name)) name else "The subagent",
-    " was stopped before it wrote its answer.",
+    if (S7::S7_inherits(ending, RunEndingCutOff)) {
+      paste0(
+        " did not write its answer: the provider ended its response (",
+        inspection_text(ending$finish_reason, 256L),
+        ").",
+        if (!is.null(ending$refusal)) {
+          paste0(" It said: ", inspection_text(ending$refusal, 1024L))
+        }
+      )
+    } else {
+      " was stopped before it wrote its answer."
+    },
     " What it had gathered, unsummarised:"
   )
   closing <- if (length(unfinished)) {

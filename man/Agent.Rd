@@ -134,6 +134,10 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-chat_structured_async}{\code{Agent$chat_structured_async()}}
     \item \href{#method-Agent-stream}{\code{Agent$stream()}}
     \item \href{#method-Agent-stream_async}{\code{Agent$stream_async()}}
+    \item \href{#method-Agent-file_upload}{\code{Agent$file_upload()}}
+    \item \href{#method-Agent-file_list}{\code{Agent$file_list()}}
+    \item \href{#method-Agent-file_get}{\code{Agent$file_get()}}
+    \item \href{#method-Agent-file_delete}{\code{Agent$file_delete()}}
     \item \href{#method-Agent-last_run}{\code{Agent$last_run()}}
     \item \href{#method-Agent-last_compaction}{\code{Agent$last_compaction()}}
     \item \href{#method-Agent-resolve_tool_result}{\code{Agent$resolve_tool_result()}}
@@ -222,14 +226,20 @@ hooks with \verb{$add_hook()}.}
   delegation_disclosure = DelegationDisclosure(),
   delegation_observation = DelegationObservation(),
   trusted_results = NULL,
-  notes = NULL
+  notes = NULL,
+  prices = list()
 )}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{chat}}{An ellmer Chat, for example from \code{ellmer::chat()}.}
+      \item{\code{chat}}{An ellmer Chat, for example from \code{ellmer::chat()}. A Chat
+whose \code{api_args} or \code{\link[ellmer:params]{ellmer::params()}} give the provider tools of its
+own, such as \code{tools}, \code{mcp_servers} or \code{container}, is an error,
+because the agent's permissions wouldn't apply to them. The same goes
+for every other Chat the agent or its subagents use. For the
+provider's web search, pass its tool in \code{tools}; see \code{\link[=tools_web]{tools_web()}}.}
       \item{\code{tools}}{A list of tools created with \code{ellmer::tool()}. See
 \code{\link[=tools_preset]{tools_preset()}}, \code{\link[=tools_file]{tools_file()}} and \code{\link[=tools_code]{tools_code()}} for built-in tools.}
       \item{\code{system_prompt}}{Optional system prompt. Replaces the Chat's system
@@ -237,10 +247,11 @@ prompt.}
       \item{\code{permissions}}{A \link{Permissions} policy. Defaults to
 \code{\link[=permissions_standard]{permissions_standard()}} for \code{working_dir}.}
       \item{\code{usage_limits}}{\link{UsageLimits} applied to each run separately.
-Defaults to 25 model requests per run. \code{UsageLimits()} sets no limits.}
+Defaults to 25 model requests per run, and one more to answer if the
+run reaches that. \code{UsageLimits()} sets no limits.}
       \item{\code{context_policy}}{A \link{ContextPolicy} controlling automatic compaction
 and where large tool results are stored. The default compacts the
-conversation once it passes about 32,000 tokens.}
+conversation once it passes about 75,000 tokens.}
       \item{\code{enable_file_checkpointing}}{If \code{TRUE}, record file changes so they
 can be undone with \verb{$rewind_files()}. See the "File checkpoints" section.}
       \item{\code{file_checkpoint_max_file_bytes}}{Largest file, in bytes, whose
@@ -261,8 +272,14 @@ request fails with a transient error (a network failure or HTTP 408,
 429, 500, 502, 503 or 504) before the run has received any response or
 called any tool. Each must have no turns or tools; the agent copies it
 and gives it the agent's system prompt, history and tools. Once used, a
-fallback stays in use for later runs. Compaction summaries don't use
-these; see \code{summary_fallback_chats} in \code{\link[=ContextPolicy]{ContextPolicy()}}.}
+fallback stays in use for later runs. A fallback on another provider
+doesn't get the reasoning in the history, which only the provider that
+wrote it can read. A provider's own web tool is replaced by the new
+provider's, or left out with a warning if it has settings such as
+allowed domains, or the new chat has no such tool. A file uploaded with
+another provider, address or credentials is replaced by a note that
+names it. Compaction summaries don't use these chats; see
+\code{summary_fallback_chats} in \code{\link[=ContextPolicy]{ContextPolicy()}}.}
       \item{\code{approval_dir}}{A directory, which must already exist, where tool
 calls waiting for approval are saved, so you can decide them later
 with \verb{$resume_approval()}, even after restarting R. Tools that can wait
@@ -287,6 +304,14 @@ them, but they are never sent to the model. \verb{$set_turns()} and
 give them, such as a restored conversation, so it must recognize every
 note you add. A note is usually an instance of your own subclass of
 \link[ellmer:ContentText]{ellmer::ContentText}.}
+      \item{\code{prices}}{Optional prices, in US dollars per million tokens, as a
+list named by model:
+\code{list("claude-opus-5-6" = c(input = 4, output = 20, cached_input = 0.2, cache_write = 5))}.
+Use it for models ellmer can't price, and for the prices of a gateway,
+a contract or a faster service tier. It replaces ellmer's price for
+the models it names. \code{cached_input} (tokens read from the cache) and
+\code{cache_write} (tokens Claude writes to it) default to the \code{input}
+price. See "Cost limits and prices" in \code{\link[=UsageLimits]{UsageLimits()}}.}
     }
     \if{html}{\out{</div>}}
   }
@@ -522,8 +547,9 @@ none is going. \code{state} is \code{"queued"}, \code{"running"}, \code{"cancell
 \code{"completed"}, \code{"failed"}, \code{"cancelled"}, \code{"stopped"} (a limit or a
 hook ended it) or \code{"rejected"} (refused when its turn came, with the
 reason in \code{error}). \code{"completed"} means the agent finished normally,
-not that it did the task well. \code{collected} says whether the model read
-the result with \code{task_wait}. A task the model cancelled has the
+not that it did the task well. \code{collected} says whether the model has
+been given the result, by \code{task_wait} or in a message after it answered.
+A task the model cancelled has the
 \code{stop_reason} \code{"cancelled"} and the model's own reason, if it gave one,
 in \code{cancel_note}. Pass \code{delegation_id} to
 \verb{$inspect_subagents()} or \verb{$read_subagent_result()} for the task's
@@ -902,7 +928,9 @@ then returns the \link{AgentResult}.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{include_partial_messages}}{If \code{TRUE} (the default), yield a \code{"text"}
@@ -914,14 +942,16 @@ that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
 into the result's \code{structured_output}. This counts toward the run's
-limits.}
+limits. An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -954,7 +984,9 @@ every event.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{include_partial_messages}}{Passed to \verb{$run()}. It doesn't change the
@@ -964,14 +996,17 @@ this run. It can't change or remove ID fields (keys ending in \code{id})
 that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
-into \code{result$structured_output}. This counts toward the run's limits.}
+into \code{result$structured_output}. This counts toward the run's limits.
+An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1073,9 +1108,11 @@ this run.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the usage limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the usage limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1117,9 +1154,11 @@ this run.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the usage limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the usage limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1217,6 +1256,115 @@ agent's limits.}
   \subsection{Returns}{
     An asynchronous generator suitable for \code{shinychat::chat_append()}.
 \code{\link[=stream_result]{stream_result()}} gives a promise of this run's \link{AgentResult}.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_upload"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_upload}{}}}
+\subsection{\code{Agent$file_upload()}}{
+  Upload a file to the provider of the agent's Chat. Put the result in a
+message: \code{agent$chat(file, "Summarize this report")} or
+\code{agent$run_sync(list(file, "Summarize this report"))}.
+
+The file is stored at the provider, under the account your credentials
+belong to, until it expires or you delete it. Later requests send only
+its ID, but the provider reads the whole file each time and bills it as
+input. A request fails if the model's context holds a file that is gone,
+so let the file live as long as the conversation needs it. Uploading is
+something your code does: there is no tool for it, and permissions and
+hooks don't apply.
+
+Works with \code{\link[ellmer:chat_openai]{ellmer::chat_openai()}}, \code{\link[ellmer:chat_anthropic]{ellmer::chat_anthropic()}} and
+\code{\link[ellmer:chat_google_gemini]{ellmer::chat_google_gemini()}}. With other providers, send the file in
+the message, for example with \code{\link[ellmer:content_pdf_file]{ellmer::content_pdf_file()}}. See
+\code{vignette("conversations")} for what happens to files in a long
+conversation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_upload(path, mime_type = NULL, expires_in_h = 48)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{Path of the file.}
+      \item{\code{mime_type}}{The file's MIME type. If \code{NULL}, it is guessed from the
+file extension.}
+      \item{\code{expires_in_h}}{Hours until the provider deletes the file. Claude
+accepts 1 to 2160 (90 days) and OpenAI 1 to 720 (30 days); \code{Inf} keeps
+the file until you delete it. Gemini always deletes files after 48
+hours.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_list"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_list}{}}}
+\subsection{\code{Agent$file_list()}}{
+  List the files uploaded to the provider under your account, including
+those your other programs uploaded.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_list()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data frame with one row per file, with its \code{id}, \code{filename},
+\code{mime_type}, \code{size_bytes}, \code{created_at}, \code{expires_at} and any columns
+specific to the provider.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_get"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_get}{}}}
+\subsection{\code{Agent$file_get()}}{
+  Get a file you uploaded earlier, to use it in a message again.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_get(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{A file ID, or an \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object. Its \code{extra} property has the
+file's name, size and expiry time.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_delete"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_delete}{}}}
+\subsection{\code{Agent$file_delete()}}{
+  Delete an uploaded file from the provider. A conversation whose context
+still holds the file can't go on, so start a new one or call \verb{$compact()}
+first.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_delete(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{A file ID, or an \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    \code{NULL}, invisibly.
   }
 }
 
@@ -1422,8 +1570,11 @@ model was given can leave them out.}
 \if{latex}{\out{\hypertarget{method-Agent-get_context_turns}{}}}
 \subsection{\code{Agent$get_context_turns()}}{
   Get the turns the model currently sees. After compaction
-this is shorter than \verb{$get_turns()}, and tool results cleared by
-\verb{$microcompact()} show their marker.
+this is shorter than \verb{$get_turns()}: it starts with a user message
+that holds the summary, as a \link{ContentRunInstruction} of kind
+\code{"compaction_summary"}, and the user's latest message from the
+removed turns. Tool results cleared by \verb{$microcompact()} show their
+marker.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_context_turns(include_system_prompt = FALSE)}
@@ -1432,8 +1583,7 @@ this is shorter than \verb{$get_turns()}, and tool results cleared by
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{include_system_prompt}}{Include the system prompt, with any
-compaction summary, as a turn.}
+      \item{\code{include_system_prompt}}{Include the system prompt as a turn.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1474,7 +1624,7 @@ model.
 \if{latex}{\out{\hypertarget{method-Agent-get_system_prompt}{}}}
 \subsection{\code{Agent$get_system_prompt()}}{
   Get the system prompt, as ellmer's \verb{$get_system_prompt()}
-does. After compaction it includes the conversation summary.
+does.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_system_prompt()}
@@ -1489,8 +1639,8 @@ does. After compaction it includes the conversation summary.
 \if{html}{\out{<a id="method-Agent-compaction_summary"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-compaction_summary}{}}}
 \subsection{\code{Agent$compaction_summary()}}{
-  Get the summary that compaction added to the system
-prompt.
+  Get the summary the model has in place of the turns that
+compaction removed.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$compaction_summary()}
@@ -1498,8 +1648,7 @@ prompt.
   }
   \subsection{Returns}{
     The summary text, or \code{NULL} if the conversation has not been
-compacted, or its summary was dropped by
-\verb{$set_system_prompt(keep_summary = FALSE)} or \verb{$set_turns()}.
+compacted since \verb{$set_turns()} last replaced it.
   }
 }
 
@@ -1512,24 +1661,18 @@ compacted, or its summary was dropped by
 
 Skills loaded with \verb{$load_skill()} stay loaded, so their prompts are
 added back after \code{value}, in the order they were loaded. A skill whose
-prompt \code{value} already contains is not added twice. After compaction,
-the summary of the turns it removed from the model's context stays at
-the end of the prompt, as compaction put it there, unless
-\code{keep_summary} is \code{FALSE}. With \code{value = NULL}, the system prompt holds
-only the loaded skills' prompts and the summary, or is \code{NULL} if there
-are none.
+prompt \code{value} already contains is not added twice. With
+\code{value = NULL}, the system prompt holds only the loaded skills' prompts,
+or is \code{NULL} if there are none.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{Agent$set_system_prompt(value, keep_summary = TRUE)}
+    \preformatted{Agent$set_system_prompt(value)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{value}}{The new system prompt or \code{NULL}.}
-      \item{\code{keep_summary}}{Keep the compaction summary. With \code{FALSE}, the
-model loses what the removed turns said unless \code{value} contains the
-summary.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1542,7 +1685,12 @@ summary.}
 \if{html}{\out{<a id="method-Agent-get_tools"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-get_tools}{}}}
 \subsection{\code{Agent$get_tools()}}{
-  Get the registered tools, as ellmer's \verb{$get_tools()} does.
+  Get the registered tools, as ellmer's \verb{$get_tools()} does. The list ends
+with Deputy's \code{deputy_read_tool_result} when the model can need it to
+read a large tool result (see \link{ContextPolicy}). Calling a tool from your
+own code runs it without the agent's permissions, hooks or limits. If
+you give the tools to another Chat, the calls its model makes are
+refused, because the agent can't check them.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_tools()}
@@ -1721,8 +1869,10 @@ conversation with a model from another provider. The conversation,
 system prompt and tools move to the new Chat, and the agent's
 permissions, hooks, tool observers and usage limits keep applying.
 Reasoning content (\link[ellmer:ContentThinking]{ellmer::ContentThinking}) is dropped from the
-history, because each provider accepts only its own. Subagents created
-after the change use the new Chat.
+history, because each provider accepts only its own. A file uploaded with
+\verb{$file_upload()} can only be opened with the same provider, address and
+credentials; with others, a note that names the file takes its place.
+Subagents created after the change use the new Chat.
 
 To change the model within one provider, use \verb{$set_model()}. The
 replaced Chat is left with no tools or tool callbacks. Callbacks you
@@ -1785,7 +1935,9 @@ hooks.
 Provider-native web search and fetch tools run on the provider's
 servers, not in R, so they are checked once, when you register them. The
 permissions must have \code{web = TRUE}, list the tool in \code{tool_allowlist} and
-have no \code{can_use_tool} callback.
+have no \code{can_use_tool} callback. Other provider-native tools, such as
+code execution, and Claude search tools that the provider's code can
+call are errors. See \code{\link[=tools_web]{tools_web()}}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$register_tool(tool, replace = FALSE)}
@@ -2046,9 +2198,9 @@ and \code{missing} (how many didn't). \code{total} is \code{NA} when \code{compl
 \subsection{\code{Agent$usage()}}{
   Get usage for the whole conversation, including turns that compaction
 removed from the model's context. \code{tool_calls} counts the tool calls the
-model asked for. Compaction summary requests aren't included; see
-\verb{$last_compaction()}. For one run's usage, use \verb{$usage} on its
-\link{AgentResult} or the \code{"usage"} event from \verb{$run()}.
+model asked for, including those the provider ran. Compaction summary
+requests aren't included; see \verb{$last_compaction()}. For one run's usage,
+use \verb{$usage} on its \link{AgentResult} or the \code{"usage"} event from \verb{$run()}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$usage()}
@@ -2117,14 +2269,16 @@ run rather than failed. A call whose \code{PreToolUse} or \code{PermissionReques
 hook is still waiting, for example for a person, is refused at once
 and the hook's later answer is ignored; the hook can learn of this
 through \code{context$on_wrap_up} (see \link{HookEvent}). Then, in place of its
-next request, the model gets one more request, without tools, telling
-it to answer now with what it has gathered and to say what it could not
-check or finish. That answer is the result's \code{response}. The run ends
+next request, the model gets one more request, telling it to answer now
+with what it has gathered and to say what it could not check or finish.
+It still sees its tools, but a call it makes is refused and it is asked
+once more; if it asks for tools again, it gets a last request without
+any. Its answer is the result's \code{response}. The run ends
 with \code{stop_reason} \code{"wrap_up_requested"} and a \link{RunEndingLimit}
 \code{ending} whose \code{wrapped_up} is \code{TRUE}. A run asked before the model's
 first response, or a stream made but not yet read, makes that one
-request in place of its first: the model gets the task with no tools
-and is told it was asked to answer before gathering anything.
+request in place of its first: the model gets the task and is told it
+was asked to answer before gathering anything.
 
 Subagents that are working for the run wrap up the same way, at the
 same time, and the lead gets their partial answers, marked as wrapped
@@ -2147,15 +2301,16 @@ them; the lead's answer request carries every task the model had not
 collected, with its answer. Tasks still running after that, and tasks
 still waiting for their turn, are stopped.
 
-The answer request has no tools, so the model cannot read the tool
-results a \link{ContextPolicy} keeps outside the conversation. For that
-request, the run's results the model has not read in full are given in
-full in their place, the latest first, up to four times the policy's
-\code{max_tool_result_bytes} (at least 64 KiB) and within its \code{max_tokens};
-the model is told which ones were shortened. The conversation keeps
-the references afterwards. The instruction to answer is a
-\link{ContentRunInstruction}, so a host can leave it out of the person's own
-messages.
+No tool runs for the answer, so the model cannot read the tool results
+a \link{ContextPolicy} keeps outside the conversation. The run's results the
+model has not read in full are given to it instead, the latest first,
+up to four times the policy's \code{max_tool_result_bytes} (at least 64 KiB)
+and within its \code{max_tokens}; the model is told which ones were
+shortened. Results of the last round are filled in where they are;
+those of earlier rounds follow as messages at the end, each naming its
+call. They stay in the conversation, so later requests are larger. These
+messages and the instruction to answer are \link{ContentRunInstruction}
+values, so a host can leave them out of the person's own messages.
 
 The host's request wins over request, tool-call and time limits,
 whatever the run's \code{on_exceed}: the answer request is made even when it
@@ -2167,7 +2322,9 @@ left of one for the request, ends without an answer, and with
 \code{on_exceed = "error"} it signals the error as usual. The same goes for a
 delegation graph's shared budget, structured-output runs and runs
 waiting for an approval. If the model has already answered, the run
-ends as it would have. Call it from anywhere, such as a timer or a
+ends as it would have, unless it is waiting for background tasks: then
+they wrap up and the model answers from what they have. Call it from
+anywhere, such as a timer or a
 Shiny observer, while the run streams.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
@@ -2179,8 +2336,8 @@ Shiny observer, while the run streams.
     \describe{
       \item{\code{reason}}{Optional text for the model, saying why it should stop,
 for example \code{"The time limit for this answer was reached."}. It is
-given with the instruction to answer and with each refused tool call,
-so the model can explain why its answer is incomplete.}
+given with the instruction to answer and with the calls refused before
+it, so the model can explain why its answer is incomplete.}
     }
     \if{html}{\out{</div>}}
   }
@@ -2469,9 +2626,11 @@ by the \link{ContextPolicy}.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{keep_last}}{Number of recent turns to keep. \code{NULL} keeps as many
-recent turns as fit in \code{max_tokens * compact_to} of the context policy,
-starting at a user turn, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
+      \item{\code{keep_last}}{Number of recent turns to keep. What is kept starts at
+a reply of the model and never separates a tool call from its result,
+so it can be a turn or more longer. The latest reply always stays.
+\code{NULL} keeps as many recent turns as fit in \code{max_tokens * compact_to}
+of the context policy, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
       \item{\code{summary}}{Optional summary to use. If \code{NULL}, a \code{PreCompact} hook
 can supply one; otherwise the model writes one covering decisions,
 findings, files, errors and progress.}
@@ -2490,11 +2649,24 @@ recorded in the result.}
 \item Fires the \code{PreCompact} hook, which can cancel compaction or supply a
 summary.
 \item Asks the model to summarise the older turns, unless a summary was
-supplied.
-\item Appends the summary to the system prompt under "Previous Conversation
-Summary".
-\item Keeps only the last \code{keep_last} turns in the model context.
+supplied. The request goes on from the conversation, so the provider
+can read the older turns from its prompt cache. Its tools are
+replaced by ones that do nothing. If the model asks for a tool,
+answers with nothing or is cut off, or the provider refuses the
+request, the model is asked once more, with the older turns as text.
+\item Replaces the older turns in the model's context with one user message:
+the summary, then the user's latest message from those turns, with
+its images and files. Files attached to earlier messages are named
+after the summary, so the model can ask for one again. The system
+prompt and tools stay as they were.
 }
+
+With Claude, the thinking in the turns that stay is taken out of the
+model's context, because Claude accepts it only after the exact
+conversation it was written in. \verb{$get_turns()} still returns it.
+
+There is nothing to compact, and the result's \code{method} is \code{"none"},
+when the older turns hold no reply of the model.
 
 If the model can't write a summary, \verb{$compact()} errors, unless
 \code{fallback = "text"}, which builds a plain summary from the first 200
@@ -2522,6 +2694,12 @@ Like compaction, this changes only what the model sees. \verb{$get_turns()},
 \verb{$last_turn()} and saved sessions keep the original results, so your
 app's conversation history is unchanged. \verb{$get_context_turns()} shows
 the markers.
+
+With current models, prefer \verb{$compact()}. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again
+without its prompt cache. Claude also refuses the thinking that came
+after it, or ignores it, depending on the model, and nothing takes the
+place of what was cleared.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$microcompact(
@@ -2565,6 +2743,12 @@ they are. \code{Inf} keeps every turn.}
   Load a \link{Skill}: register its tools and append its prompt to the system
 prompt. Warns if packages the skill needs are missing or it expects a
 different provider.
+
+Use it for skills that apply to every task, and call it before the first
+run. Later in a conversation it changes the system prompt and the tools,
+so the provider can't reuse its prompt cache and the model can lose its
+earlier reasoning. To let the model load a skill when a task needs it,
+use \code{\link[=skills_on_request]{skills_on_request()}}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$load_skill(skill, allow_conflicts = FALSE)}
@@ -2589,7 +2773,10 @@ name clash is an error.}
 \if{html}{\out{<a id="method-Agent-skills"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-skills}{}}}
 \subsection{\code{Agent$skills()}}{
-  Get the loaded skills, in the order they were last loaded.
+  Get the skills loaded with \verb{$load_skill()}, in the order they were last
+loaded. Skills the model loaded itself, offered with
+\code{\link[=skills_on_request]{skills_on_request()}}, aren't included; their \code{load_skill} calls are in
+the conversation.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$skills()}
@@ -2688,7 +2875,9 @@ tool that runs another agent while its own chat is streaming.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for
@@ -2696,14 +2885,17 @@ this run. It can't change or remove ID fields (keys ending in \code{id})
 that the agent already sets.}
       \item{\code{type}}{Optional ellmer type, such as \code{ellmer::type_object()}. After
 the task, the agent extracts data of this type from the conversation
-into \code{result$structured_output}. This counts toward the run's limits.}
+into \code{result$structured_output}. This counts toward the run's limits.
+An answer the provider cut off gives no data.}
       \item{\code{validate}}{Optional function that checks the extracted value. Return
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }

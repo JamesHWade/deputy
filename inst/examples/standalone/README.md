@@ -4,8 +4,9 @@ Short scripts that each show one part of Deputy. Every script runs on its own
 with `Rscript`, keeps any files it creates in a temporary directory, and
 doesn't depend on the working directory or the other scripts.
 
-You need Deputy and an OpenAI API key in `OPENAI_API_KEY`. `08-skills.R` and
-`09-debate.R` also need the yaml package. The scripts make real, billable
+You need Deputy and an OpenAI API key in `OPENAI_API_KEY`. `08-skills.R`,
+`09-debate.R` and `11-skills-on-request.R` also need the yaml package, and the
+last one dplyr and ggplot2. The scripts make real, billable
 requests to `gpt-6.2-sol`; set `DEPUTY_EXAMPLE_MODEL` to use another OpenAI
 model. Run `ellmer::models_update_prices()` once if you want cost reporting
 for models newer than your installed ellmer's bundled price table.
@@ -31,6 +32,7 @@ source(example)
 | 08-skills.R | Loading a skill from a `SKILL.md` file |
 | 09-debate.R | Two subagents arguing opposite sides, then a moderator |
 | 10-evaluation.R | Scoring an agent on fixed cases, with run IDs, usage and cost |
+| 11-skills-on-request.R | Offering both bundled skills and seeing which one the model loads |
 
 When you `source()` a file example, `workspace` holds its temporary directory
 so you can look at it afterwards. Wording and tool choices vary between live

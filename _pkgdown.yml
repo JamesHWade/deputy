@@ -64,6 +64,7 @@ articles:
   - approvals
   - structured-output
   - conversations
+  - model-settings
   - code-execution
   - mcp
 
@@ -122,6 +123,7 @@ reference:
   desc: Tools for files, data, the web and code, and presets that bundle them.
   contents:
   - tools_preset
+  - tools_on_request
   - tools_file
   - tools_code
   - tools_data
@@ -210,6 +212,7 @@ reference:
   - skill_create
   - skill_load
   - skills_list
+  - skills_on_request
   - skill_check_requirements
 
 - title: Subagents

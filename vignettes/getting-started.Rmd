@@ -62,7 +62,8 @@ agent <- Agent$new(
   `list_files`.
 - `permissions` allows reading and denies writing files, running code and
   using the web.
-- `usage_limits` ends the run after six model requests or eight tool calls.
+- `usage_limits` ends the work after six model requests or eight tool calls.
+  The agent then makes one last request to answer with what it has.
 - `working_dir` is where relative paths start. To explain a package somewhere
   else, use its path instead of `getwd()`.
 
@@ -90,10 +91,12 @@ result$stop_reason
 result$usage
 ```
 
-`"complete"` means the model finished. A limit stops the run with a reason such
-as `"request_limit"` or `"tool_call_limit"`, and the response may be partial.
-`result$usage` counts requests, tool calls and tokens, and the cost when ellmer
-can price the model.
+`"complete"` means no limit or error stopped the run. The provider can still
+have refused the answer or cut it off, so check `result_is_success(result)`
+too. A limit stops the run with a reason such as `"request_limit"` or
+`"tool_call_limit"`. The response is then the model's answer from the work it
+had done. `result$usage` counts requests, tool calls and tokens, and the cost
+when ellmer can price the model.
 
 To see which files the agent read, list its tool calls and their results:
 
@@ -179,13 +182,20 @@ A tool call is denied
 
 The run stops early
 : Look at `result$stop_reason` and `result$usage`, then give the agent a
-  smaller task or raise the limit it hit. `"tool_loop"` means the model made
-  the same tool call with the same result three times in a row.
+  smaller task or raise the limit it hit. `"tool_loop"` means the model kept
+  making the same tool call and getting the same result.
   `"cost_unavailable"` means you set a cost limit but ellmer couldn't price the
-  model, so Deputy stopped rather than guess. `?UsageLimits` lists every limit.
+  model, so Deputy stopped rather than guess. `?UsageLimits` lists every limit
+  and what to do about a missing price.
   `result$ending` says the same as a value: whether the run was answered,
   stopped, hit a limit, was cut off by the provider or failed, with the
   details of each (`?RunEnding`).
+
+The answer is empty or stops in the middle
+: Look at `result$cut_off`. `TRUE` means the provider ended the response early:
+  the model refused, reached its output limit, or paused. `stop_reason` is
+  still `"complete"`. `result$finish_reason` says why, `result$ending$refusal`
+  holds the words of a refusal, and `?RunEnding` says what you can do.
 
 ## Next steps
 

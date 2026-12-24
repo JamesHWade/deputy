@@ -355,12 +355,20 @@ fixture_server_main <- function(directory, token) {
   serve <- function(fixture, req, path) {
     fixture$count <- fixture$count + 1L
     count <- fixture$count
-    request <- jsonlite::fromJSON(
-      rawToChar(req$rook.input$read()),
-      simplifyVector = FALSE
-    )
+    text <- rawToChar(req$rook.input$read())
+    # A file upload is not JSON, and other file requests have no body.
+    request <- if (jsonlite::validate(text)) {
+      jsonlite::fromJSON(text, simplifyVector = FALSE)
+    } else {
+      text
+    }
     if (identical(fixture$record, "runtime")) {
-      entry <- list(body = request, path = path)
+      entry <- list(
+        body = request,
+        path = path,
+        method = req$REQUEST_METHOD,
+        headers = as.list(req$HEADERS)
+      )
       name <- sprintf("%04d.rds", count)
     } else {
       entry <- request
@@ -372,7 +380,11 @@ fixture_server_main <- function(directory, token) {
     file.rename(partial, file.path(fixture$directory, name))
     responses <- fixture$responses
     response <- if (is.function(responses)) {
-      responses(request, count)
+      if (length(formals(responses)) > 2L) {
+        responses(request, count, path)
+      } else {
+        responses(request, count)
+      }
     } else {
       responses[[min(count, length(responses))]]
     }

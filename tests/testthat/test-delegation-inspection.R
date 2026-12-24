@@ -277,6 +277,7 @@ test_that("disclosure is bounded and active histories cannot be restored", {
 test_that("inspection keeps full history separate after compaction", {
   server <- local_runtime_server(list(
     runtime_reply("answer"),
+    runtime_reply("second answer"),
     runtime_reply("COMPACTED", stream = FALSE)
   ))
   definition <- agent_definition("a", "A", "role")
@@ -295,20 +296,22 @@ test_that("inspection keeps full history separate after compaction", {
   manifest <- prepare_delegation_manifest(lead, definition, prepared, child)
   lead_bind_delegation(lead, id, child, manifest)
   result <- child$run_sync(manifest$message)
+  child$run_sync("second task")
   child$compact(keep_last = 0L)
   lead_settle_delegation(lead, id, child, result)
   before <- child$get_context_turns()
   view <- lead$inspect_subagents("owner", id, TRUE)[[1L]]
-  expect_length(view$turns, 2L)
+  expect_length(view$turns, 4L)
   expect_equal(child$get_context_turns(), before)
-  expect_length(before, 0L)
+  expect_length(before, 2L)
+  expect_match(compaction_message(child)$summary, "COMPACTED")
   expect_identical(view$manifest$message, manifest$message)
   history <- lead$export_subagents("owner", id)
   expect_length(
     delegation_history(history, "owner", inspection_policy(), history$scope)[[
       1L
     ]]$turns,
-    2L
+    4L
   )
 })
 

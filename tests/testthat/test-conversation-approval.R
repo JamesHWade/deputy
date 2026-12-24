@@ -50,6 +50,7 @@ test_that("compacted conversation evidence survives durable approval without rep
     keep_last = 0L,
     summary = "a is already complete; do not repeat it."
   )
+  expect_length(agent$get_context_turns(), 2L)
   prefix <- lapply(agent$get_turns(), ellmer::contents_record)
   paused <- agent$run_sync("Perform b after review")
   expect_identical(paused$stop_reason, "approval_pending")
@@ -77,7 +78,8 @@ test_that("compacted conversation evidence survives durable approval without rep
   expect_identical(effects, c("a", "b"))
   expect_identical(approval_read(path)$status, "completed")
   expect_length(resumed$get_turns(), 9L)
-  expect_length(resumed$get_context_turns(), 5L)
+  # The summary with the first request, the answer to it, and the new run.
+  expect_length(resumed$get_context_turns(), 7L)
   expect_equal(
     lapply(head(resumed$get_turns(), 4L), ellmer::contents_record),
     prefix,
@@ -85,4 +87,11 @@ test_that("compacted conversation evidence survives durable approval without rep
   )
   expect_null(resumed$get_turns()[[2L]]@contents[[1L]]@tool)
   expect_length(server$requests(), 4L)
+
+  # The message that went on after the approval is not the user's.
+  resumed$compact(keep_last = 0L, summary = "b was approved.")
+  expect_identical(
+    compaction_message(resumed)$request,
+    list(ellmer::ContentText("Perform b after review"))
+  )
 })

@@ -1,5 +1,61 @@
 # Model dispatch governance. ellmer owns provider IO and transport retries.
 
+# Exported ellmer functions that take a Chat's provider, turns and tools and
+# then make the requests and run the tools themselves. The ones that call the
+# Chat's own `$chat()` or `$stream_async()`, such as `live_console()`, work
+# with an Agent.
+ellmer_batch_helpers <- c(
+  "parallel_chat",
+  "parallel_chat_text",
+  "parallel_chat_structured",
+  "batch_chat",
+  "batch_chat_text",
+  "batch_chat_structured",
+  "batch_chat_completed"
+)
+
+# All of them ask the Chat for its provider before they send anything. Refuse
+# when the call in progress was given this Agent. An Agent used further down,
+# such as by a tool of the Chat it was given, isn't affected.
+refuse_ellmer_batch_helper <- function(agent) {
+  exported <- intersect(ellmer_batch_helpers, getNamespaceExports("ellmer"))
+  helpers <- lapply(exported, getExportedValue, ns = "ellmer")
+  for (frame in seq_len(sys.nframe())) {
+    called <- vapply(helpers, identical, logical(1), sys.function(frame))
+    if (!any(called)) {
+      next
+    }
+    env <- sys.frame(frame)
+    # The argument can be what is being evaluated now, which is an error to
+    # read: then the Agent isn't the argument, but was used to make it.
+    chat <- tryCatch(env$chat, error = function(error) NULL)
+    if (!identical(chat, agent)) {
+      next
+    }
+    name <- exported[called][[1L]]
+    abort_deputy(
+      c(
+        "{.fn ellmer::{name}} can't use an {.cls Agent}.",
+        "x" = paste(
+          "It works outside the agent, so the agent's permissions, hooks and",
+          "usage limits wouldn't apply."
+        ),
+        "i" = paste(
+          "Use one agent per prompt with {.code $run_async()}, or",
+          "{.code $parallel_delegate()} on a {.cls LeadAgent}."
+        ),
+        "i" = paste(
+          "If you don't need the agent's permissions, pass a separate ellmer",
+          "Chat."
+        )
+      ),
+      class = "unsupported_helper",
+      call = env
+    )
+  }
+  invisible(NULL)
+}
+
 normalize_fallback_chats <- function(
   chats,
   primary,
@@ -58,30 +114,60 @@ request_start_async <- function(agent, private, turns) {
     rlang::cnd_signal(error)
   }
   run_after_hooks <- function() {
+    state <- private$current_run_state
+    pending <- utils::tail(turns, 1L)[[1L]]
+    # A round's results go on with what hooks said about its calls.
+    # A message that follows a stopped round holds both already.
+    from_hooks <- private$.hook_context
+    unsent_context <- function() {
+      Filter(
+        function(text) !hook_context_sent(text, list(pending)),
+        waiting_hook_context(agent)
+      )
+    }
+    context <- if (!is.null(state) && has_tool_results(pending)) {
+      unsent_context()
+    }
+    start_request <- function(ignored = NULL) {
+      if (length(context)) {
+        hand_over_hook_context(agent, pending@contents)
+      }
+      begin_model_request(agent, pending@contents)
+    }
+    after_compaction <- function(compacted) {
+      # A hook may have repeated what the removed turns said.
+      if (!is.null(compacted) && has_tool_results(pending)) {
+        private$.hook_context <- from_hooks
+        context <<- unsent_context()
+      }
+      start_request()
+    }
     # All tool results have settled; ellmer has not stored or dispatched
     # the pending user turn yet. Count its contents without appending it.
-    # Compaction rewrites the system prompt and the turns the model is
-    # working from, so inside a run it waits for the next run unless the
-    # context has passed the policy's in-run ceiling. A run waiting to wrap
-    # up stops at this request, so there is nothing to compact for.
-    state <- private$current_run_state
+    # Compaction rewrites the turns the model is working from, so inside a run
+    # it waits for the next run unless the context has passed the policy's
+    # in-run ceiling. A run waiting to wrap up stops at this request, so there
+    # is nothing to compact for. A request that follows a round's results with
+    # hook context was prepared with them.
+    prepared <- isTRUE(state$hook_context_prepared)
+    if (prepared) {
+      state$hook_context_prepared <- FALSE
+    }
     if (
-      state$task_requests > 0L &&
+      !prepared &&
+        state$task_requests > 0L &&
         !isTRUE(state$wrap_up_active) &&
         is.null(state$wrap_up_pending)
     ) {
-      pending <- utils::tail(turns, 1L)[[1L]]
       compacted <- private$maybe_auto_compact(
-        messages = pending@contents,
+        messages = c(pending@contents, context),
         mid_run = TRUE
       )
       if (promises::is.promising(compacted)) {
-        return(promises::then(compacted, function(ignored) {
-          begin_model_request(agent)
-        }))
+        return(promises::then(compacted, after_compaction))
       }
     }
-    begin_model_request(agent)
+    start_request()
   }
   tryCatch(
     {
@@ -111,17 +197,29 @@ request_start_async <- function(agent, private, turns) {
   )
 }
 
+has_tool_results <- function(turn) {
+  inherits(turn, "ellmer::UserTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolResult"
+    ))
+}
+
+has_tool_requests <- function(turn) {
+  inherits(turn, "ellmer::AssistantTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolRequest"
+    ))
+}
+
 retain_pending_tool_results <- function(agent, request_turns) {
   pending <- utils::tail(request_turns, 1L)[[1L]]
-  if (
-    !inherits(pending, "ellmer::UserTurn") ||
-      !any(vapply(
-        pending@contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolResult"
-      ))
-  ) {
+  if (!has_tool_results(pending)) {
     return(invisible(NULL))
   }
   private <- agent$.__enclos_env__$private
@@ -134,12 +232,16 @@ retain_pending_tool_results <- function(agent, request_turns) {
     mark_not_run_result,
     state = private$current_run_state
   )
-  # Compaction preserves the pending round. If a host deliberately replaced
-  # that conversation while we awaited, do not append orphaned tool results.
+  # Compaction keeps the reply these results answer, though it may take
+  # Claude's thinking out of it. If a host deliberately replaced that
+  # conversation while we awaited, do not append orphaned tool results.
+  last_reply <- function(turns) {
+    remove_signed_thinking(utils::tail(turns, 1L))$turns
+  }
   if (
     length(current) &&
       length(previous) &&
-      identical(tail(current, 1L), tail(previous, 1L))
+      identical(last_reply(current), last_reply(previous))
   ) {
     chat$set_turns(c(current, list(pending)))
   }
@@ -183,20 +285,15 @@ clone_governed_chat <- function(chat) {
   cloned
 }
 
-begin_model_request <- function(agent) {
+# Stops a run that may not make its next model request. `pending` holds the
+# contents of the user turn the request adds, which ellmer has yet to store.
+check_model_request <- function(agent, pending = list()) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
-  if (is.null(state)) {
-    return(invisible(NULL))
-  }
-  # The round before this request has its results stored; only the next
-  # round's can be left behind (retain_settled_tool_results()).
-  state$settled_results <- NULL
   if (isTRUE(state$wrap_up_active)) {
-    # The one request the limit leaves for an answer; it is not checked
-    # against the limit that allowed it. Recheck the shared budget now that
-    # any pending hooks have settled.
-    if (state$wrap_up_requests >= 1L || !is.null(tree_usage_status(agent))) {
+    # A request the limit leaves for an answer; it is not checked against the
+    # limit that allowed it. Checked now that any pending hooks have settled.
+    if (!limit_wrap_up_may_ask(agent, state, pending)) {
       cli_abort(
         "The governed run has stopped",
         class = c("deputy_run_stopped", "deputy_error")
@@ -216,24 +313,35 @@ begin_model_request <- function(agent) {
       private$mark_usage_limit(status)
     }
   }
-  if (isTRUE(private$should_stop)) {
+  # Checked when the run started too; a fallback Chat is new here.
+  if (!check_model_price(agent, private$.chat)) {
     cli_abort(
       "The governed run has stopped",
       class = c("deputy_run_stopped", "deputy_error")
     )
   }
+  invisible(NULL)
+}
+
+begin_model_request <- function(agent, pending = list()) {
+  private <- agent$.__enclos_env__$private
+  state <- private$current_run_state
+  if (is.null(state)) {
+    return(invisible(NULL))
+  }
+  # The round before this request has its results stored; only the next
+  # round's can be left behind (retain_settled_tool_results()).
+  state$settled_results <- NULL
+  check_model_request(agent, pending)
   if (isTRUE(state$wrap_up_active)) {
-    state$wrap_up_requests <- state$wrap_up_requests + 1L
-    private$record_run_event(private$agent_event(
-      "limit_wrap_up",
-      reason = state$wrap_up_reason,
-      request_number = state$request_number
-    ))
+    limit_wrap_up_ask(agent, state)
   }
   private$current_outer_requests <- private$current_outer_requests + 1L
   state$request_number <- state$request_number + 1L
   state$task_requests <- state$task_requests + 1L
   state$request_turns_before <- length(private$.chat$get_turns())
+  state$request_open <- TRUE
+  state$request_provider_calls <- list()
   state$model_failure <- NULL
   private$record_run_event(private$agent_event(
     "request_start",
@@ -252,14 +360,19 @@ end_model_request <- function(agent, turn) {
     return(invisible(NULL))
   }
   state$response_seen <- TRUE
+  record_charges_left_out(agent, state, private$.chat, turn)
+  settle_hook_context(agent)
   # ellmer ends a request that was stopped part way with the partial turn:
-  # an answer cut off is not the answer, and the run hands back instead.
+  # an answer cut off is not the answer, and the run hands back instead. Nor
+  # is a turn that asks for more tools.
   if (
     isTRUE(state$wrap_up_active) &&
-      !inherits(turn, "ellmer::AssistantPartialTurn")
+      !inherits(turn, "ellmer::AssistantPartialTurn") &&
+      !has_tool_requests(turn)
   ) {
     state$wrap_up_answered <- TRUE
   }
+  record_provider_tool_calls(agent, list(turn))
   private$record_run_event(private$agent_event(
     "request_end",
     request_number = state$request_number,
@@ -268,7 +381,34 @@ end_model_request <- function(agent, turn) {
     outcome = "response"
   ))
   # ellmer awaits this callback's promise, so the next request waits for it.
-  fire_post_model_request(agent, state)
+  fired <- fire_post_model_request(agent, state)
+  if (!asks_for_withdrawn_tools(turn)) {
+    return(fired)
+  }
+  # ellmer runs a response's tool calls whatever its finish reason, once this
+  # callback returns. The error keeps it from doing so, and the run ends on
+  # the response (governed_run_stream()).
+  withdraw <- function(ignored) {
+    state$response_withdrawn <- TRUE
+    cli_abort(
+      "The provider withdrew the response",
+      class = c("deputy_response_withdrawn", "deputy_error")
+    )
+  }
+  if (promises::is.promising(fired)) {
+    return(promises::then(fired, withdraw))
+  }
+  withdraw()
+}
+
+asks_for_withdrawn_tools <- function(turn) {
+  isTRUE(turn_finish_reason(turn) %in% withdrawn_finish_reasons) &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolRequest"
+    ))
 }
 
 # PostModelRequest, with the run's usage so far. Every model request of a run
@@ -339,7 +479,85 @@ fallback_transport_error <- function(condition) {
     ))
 }
 
-try_chat_fallback <- function(agent, condition) {
+# Chats that send the same kind of request. ellmer gives a provider with more
+# than one API, such as Posit, a class for each.
+same_provider_api <- function(from, to) {
+  from <- from$get_provider()
+  to <- to$get_provider()
+  identical(from@name, to@name) && identical(class(from), class(to))
+}
+
+# The web tools ellmer has for each provider that runs its own, as ellmer makes
+# them when no argument is set.
+default_web_tools <- function() {
+  google <- list(
+    web_search = ellmer::google_tool_web_search(),
+    web_fetch = ellmer::google_tool_web_fetch()
+  )
+  list(
+    "Anthropic" = list(
+      web_search = ellmer::claude_tool_web_search(),
+      web_fetch = ellmer::claude_tool_web_fetch()
+    ),
+    "Google/Gemini" = google,
+    "Google/Vertex" = google,
+    "OpenAI" = list(web_search = ellmer::openai_tool_web_search())
+  )
+}
+
+# Gemini before version 3, and any model on Vertex, refuses a request that has
+# both kinds of tools.
+refuses_mixed_tools <- function(chat) {
+  switch(
+    get_provider_name(chat),
+    "Google/Gemini" = grepl("^gemini-[12]([^0-9]|$)", chat$get_model()),
+    "Google/Vertex" = TRUE,
+    FALSE
+  )
+}
+
+# The tools a fallback Chat can use. A provider-run tool is written for one
+# provider, and another rejects the whole request over it. A web tool with no
+# settings of its own is replaced by the new provider's. One with settings,
+# such as allowed domains, is left out: providers don't share those settings,
+# and a search without them could reach more than the host allowed.
+fallback_tools <- function(tools, from, to) {
+  native <- vapply(tools, inherits, logical(1), what = "ellmer::ToolBuiltIn")
+  if (!any(native) || same_provider_api(from, to)) {
+    return(list(tools = tools, left_out = character()))
+  }
+  defaults <- default_web_tools()
+  available <- if (!refuses_mixed_tools(to) || all(native)) {
+    defaults[[get_provider_name(to)]]
+  }
+  adapted <- lapply(tools, function(tool) {
+    if (!inherits(tool, "ellmer::ToolBuiltIn")) {
+      return(tool)
+    }
+    id <- normalize_native_tool_id(tool@name)
+    unchanged <- any(vapply(
+      defaults,
+      function(own) {
+        !is.null(own[[id]]) && identical(own[[id]]@json, tool@json)
+      },
+      logical(1)
+    ))
+    if (unchanged) available[[id]]
+  })
+  left_out <- vapply(adapted, is.null, logical(1))
+  list(
+    tools = adapted[!left_out],
+    left_out = vapply(
+      unname(tools[left_out]),
+      function(tool) tool@name,
+      character(1)
+    )
+  )
+}
+
+# Moves the run to its next fallback Chat. Returns the messages to send there,
+# or NULL when there is none to move to.
+try_chat_fallback <- function(agent, condition, messages) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (
@@ -351,7 +569,7 @@ try_chat_fallback <- function(agent, condition) {
       !fallback_transport_error(condition) ||
       state$fallback_index >= length(private$.fallback_chats)
   ) {
-    return(FALSE)
+    return(NULL)
   }
 
   # Even content recorded upstream but not yet yielded locks out fallback.
@@ -371,30 +589,78 @@ try_chat_fallback <- function(agent, condition) {
       logical(1)
     ))
   ) {
-    return(FALSE)
+    return(NULL)
   }
 
   usage <- private$current_run_usage()
   status <- usage_limit_status(usage, state$limits, require_followup = TRUE)
   if (!is.null(status)) {
     private$mark_usage_limit(status)
-    return(FALSE)
+    return(NULL)
   }
   selected <- state$fallback_index + 1L
   replacement <- clone_governed_chat(private$.fallback_chats[[selected]])
   private$.conversation_state$set_prompt(
     replacement,
-    private$.chat$get_system_prompt(),
-    reconcile = FALSE
+    private$.chat$get_system_prompt()
   )
-  replacement$set_turns(state$dispatch_turns)
+  # Another provider can't read this one's reasoning. ellmer itself leaves out
+  # the searches another provider ran.
+  turns <- state$dispatch_turns
+  kept <- seq_along(turns)
+  if (!same_provider_api(private$.chat, replacement)) {
+    turns <- portable_turns(turns)
+    kept <- attr(turns, "kept")
+    attr(turns, "kept") <- NULL
+  }
+  files_left_out <- lost_uploads(
+    c(turns, messages),
+    private$.chat,
+    replacement
+  )
+  if (!is.null(files_left_out)) {
+    turns <- replace_uploads(turns)
+    messages <- replace_uploads(messages)
+    # A wrap-up asked for before the first answer sends these.
+    state$run_messages <- replace_uploads(state$run_messages)
+  }
+  retained_lost <- !is.null(lost_uploads(
+    private$.conversation_state$retained_turns(),
+    private$.chat,
+    replacement
+  ))
+  replacement$set_turns(turns)
   # Adapt the current registry again to retain the same authority and working
   # directory. The replacement never imports executable tools from a template.
-  replacement$set_tools(lapply(private$.chat$get_tools(), private$adapt_tool))
+  adapted <- fallback_tools(
+    private$.chat$get_tools(),
+    private$.chat,
+    replacement
+  )
+  replacement$set_tools(lapply(adapted$tools, private$adapt_tool))
   remove_request_callbacks(private$.chat)
   unmark_chat_owner(private$.chat, agent)
   mark_chat_owner(replacement, agent)
+  private$.fallback_settings <- c(
+    list(chat_request_settings(private$.chat)),
+    private$.fallback_settings
+  )
   private$.chat <- replacement
+  dropped <- length(state$dispatch_turns) - length(turns)
+  state$dispatch_turns <- turns
+  if (dropped > 0L) {
+    follow_kept_turns(private, kept)
+    # A fallback happens before the run's first reply, so every turn here was
+    # there when the run began.
+    state$turns_before <- max(0L, state$turns_before - dropped)
+    state$transcript_turns_before <- max(
+      0L,
+      state$transcript_turns_before - dropped
+    )
+  }
+  if (retained_lost) {
+    private$.conversation_state$replace_retained_uploads()
+  }
   replacement$on_tool_request(private$handle_tool_request)
   replacement$on_tool_result(private$handle_tool_result)
   rebind_tool_observers(agent)
@@ -411,9 +677,21 @@ try_chat_fallback <- function(agent, condition) {
     provider = agent$provider()$name,
     model = agent$get_model(),
     condition = condition,
-    usage = usage
+    usage = usage,
+    tools_left_out = adapted$left_out,
+    files_left_out = files_left_out
   ))
-  TRUE
+  if (length(adapted$left_out)) {
+    cli_warn(
+      c(
+        "The agent continues without {.val {adapted$left_out}} on its fallback chat.",
+        "x" = "The first provider runs {cli::qty(adapted$left_out)}{?this tool/these tools}, and Deputy can't move {?it/them} to {agent$provider()$name}.",
+        "i" = "Use {.code tools_web()} for web tools that work with every provider."
+      ),
+      class = "deputy_tools_left_out"
+    )
+  }
+  messages
 }
 
 # An Agent marks the Chat it wraps, so set_chat() can't take over a Chat that
@@ -509,17 +787,18 @@ replace_agent_chat <- function(agent, chat) {
   moved_turns <- portable_turns(old$get_turns())
   kept <- attr(moved_turns, "kept")
   attr(moved_turns, "kept") <- NULL
+  retained <- private$.conversation_state$retained_turns()
+  uploads_lost <- !is.null(lost_uploads(c(retained, moved_turns), old, chat))
+  if (uploads_lost) {
+    moved_turns <- replace_uploads(moved_turns)
+  }
   # The old Chat is untouched until the move succeeds; only the observer
-  # removers and reader state are rebound, so keep them to restore.
+  # removers and the result reader are rebound, so keep them to restore.
   removers <- private$.tool_observer_removers
-  reader_registered <- private$.tool_result_reader_registered
+  reader <- private$.tool_result_reader
   moved <- tryCatch(
     {
-      private$.conversation_state$set_prompt(
-        chat,
-        old$get_system_prompt(),
-        reconcile = FALSE
-      )
+      private$.conversation_state$set_prompt(chat, old$get_system_prompt())
       chat$set_turns(moved_turns)
       chat$set_tools(tools)
       private$.chat <- chat
@@ -531,39 +810,28 @@ replace_agent_chat <- function(agent, chat) {
   if (!is.null(moved)) {
     private$.chat <- old
     private$.tool_observer_removers <- removers
-    private$.tool_result_reader_registered <- reader_registered
+    private$.tool_result_reader <- reader
     # Tool callbacks on the destination are cleared on success too (see
     # set_chat()); here they may be Deputy's own, half installed.
     try(clear_chat_tool_callbacks(chat), silent = TRUE)
     try(chat$set_tools(list()), silent = TRUE)
     try(chat$set_turns(list()), silent = TRUE)
     try(
-      private$.conversation_state$set_prompt(
-        chat,
-        destination_prompt,
-        reconcile = FALSE
-      ),
+      private$.conversation_state$set_prompt(chat, destination_prompt),
       silent = TRUE
     )
     rlang::cnd_signal(moved)
   }
-  # Microcompacted results are keyed by position; dropped turns shift them.
-  # Remap the state only after the destination Chat has been rewired.
-  private$.conversation_state$remap_context(kept)
-  private$.activity_overlay <- overlay_remap(
-    private$.activity_overlay,
-    kept,
-    offset = length(private$.conversation_state$retained_turns())
-  )
-  private$.note_overlay <- overlay_remap(
-    private$.note_overlay,
-    kept,
-    offset = length(private$.conversation_state$retained_turns())
-  )
+  # Only after the destination Chat has been rewired.
+  follow_kept_turns(private, kept)
+  if (uploads_lost) {
+    private$.conversation_state$replace_retained_uploads()
+  }
   unmark_chat_owner(old, agent)
   mark_chat_owner(chat, agent)
   # Fallbacks start again from the new primary Chat.
   private$.fallback_position <- 0L
+  private$.fallback_settings <- list()
   private$mark_usage_stale()
   # The Agent now runs on the new Chat, so failing to clear the old one is
   # reported rather than presented as a failed swap.
@@ -585,6 +853,25 @@ replace_agent_chat <- function(agent, chat) {
     )
   }
   invisible(agent)
+}
+
+# Microcompacted results, activity cards and host notes are keyed by their
+# turn's position. Turns dropped on the way to another Chat shift them.
+follow_kept_turns <- function(private, kept) {
+  chat <- private$.chat
+  private$.conversation_state$remap_context(chat, kept)
+  offset <- private$.conversation_state$position_offset(chat)
+  private$.activity_overlay <- overlay_remap(
+    private$.activity_overlay,
+    kept,
+    offset = offset
+  )
+  private$.note_overlay <- overlay_remap(
+    private$.note_overlay,
+    kept,
+    offset = offset
+  )
+  invisible(NULL)
 }
 
 # Reasoning content carries a signature or encrypted state that only the
@@ -632,9 +919,8 @@ reset_stream_controller <- function(controller) {
 register_tool_observer <- function(agent, phase, callback) {
   check_conversation_lease(agent, NULL)
   private <- agent$.__enclos_env__$private
-  method <- paste0("on_tool_", phase)
   field <- paste0(".tool_", phase, "_observers")
-  remove <- private$.chat[[method]](callback)
+  remove <- bind_tool_observer(private, phase, callback)
   private$.tool_observer_id <- private$.tool_observer_id + 1L
   id <- as.character(private$.tool_observer_id)
   private[[field]][[id]] <- callback
@@ -651,16 +937,35 @@ register_tool_observer <- function(agent, phase, callback) {
   }
 }
 
+# Registers a host's callback on the current Chat. It sees a call as this
+# agent's tools describe it, so a clone binds its own wrapper.
+bind_tool_observer <- function(private, phase, callback) {
+  # With the callback's own arguments, so ellmer checks them as it always does.
+  content <- rlang::sym(phase)
+  observer <- rlang::new_function(
+    formals(callback),
+    rlang::expr({
+      !!content <- on_request_view_content(
+        !!content,
+        private$.chat$get_tools()
+      )
+      callback(!!content)
+    })
+  )
+  private$.chat[[paste0("on_tool_", phase)]](observer)
+}
+
 rebind_tool_observers <- function(agent) {
   private <- agent$.__enclos_env__$private
   private$.tool_observer_removers <- list()
   for (phase in c("request", "result")) {
-    field <- paste0(".tool_", phase, "_observers")
-    method <- paste0("on_tool_", phase)
-    for (id in names(private[[field]])) {
-      private$.tool_observer_removers[[id]] <- private$.chat[[method]](private[[
-        field
-      ]][[id]])
+    observers <- private[[paste0(".tool_", phase, "_observers")]]
+    for (id in names(observers)) {
+      private$.tool_observer_removers[[id]] <- bind_tool_observer(
+        private,
+        phase,
+        observers[[id]]
+      )
     }
   }
   invisible(NULL)

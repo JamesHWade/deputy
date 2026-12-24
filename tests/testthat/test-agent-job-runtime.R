@@ -439,7 +439,7 @@ test_that("runtime permission checks cannot widen the saved job ceiling", {
         context = list(working_dir = working_dir)
       )
     ),
-    "readonly mode active"
+    "readonly mode"
   )
 })
 

@@ -318,7 +318,7 @@ test_that("nested limits and pending approval prevent effects", {
 
   suppressWarnings(agent$run_sync(
     "Try the tool.",
-    usage_limits = UsageLimits(max_tool_calls = 1)
+    usage_limits = UsageLimits(max_tool_calls = 1, on_exceed = "stop")
   ))
   expect_identical(calls, 0L)
   expect_identical(agent$last_run()$stop_reason, "tool_call_limit")
@@ -330,7 +330,7 @@ test_that("nested limits and pending approval prevent effects", {
   expect_identical(calls, 0L)
   expect_match(
     r_bridge_outer_text(agent),
-    "cannot suspend for approval",
+    "cannot wait for approval",
     fixed = TRUE
   )
   expect_null(agent$pending_approval())

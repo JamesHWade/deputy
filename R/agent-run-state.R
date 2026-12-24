@@ -19,6 +19,7 @@ reset_run_private_state <- function(private) {
   private$stop_requested_by <- NULL
   private$current_tool_calls <- 0L
   private$current_tool_results <- 0L
+  private$current_provider_tool_calls <- 0L
   private$current_outer_requests <- 0L
   private$tool_started_at <- list()
   private$tool_event_overrides <- list()
@@ -27,8 +28,7 @@ reset_run_private_state <- function(private) {
   private$pending_delegations <- list()
   private$held_hooks <- list()
   private$original_tool_results <- list()
-  private$last_tool_cycle_signature <- NULL
-  private$consecutive_tool_cycles <- 0L
+  private$tool_loop <- NULL
   invisible(NULL)
 }
 
@@ -153,6 +153,9 @@ initialize_agent_run <- function(
   # Initialize lazily on first consumption. Merely constructing and
   # abandoning a stream must not reserve this Agent forever.
   reset_run_private_state(private)
+  # Not reset when a run finishes: a call allowed just before a stop still
+  # starts after it.
+  private$allowed_requests <- list()
   private$current_usage_limits <- limits
   private$current_usage_baseline <- agent_usage_snapshot(private$.chat)
   state$turns_before <- length(private$.chat$get_turns())
@@ -319,7 +322,8 @@ fire_prompt_submit <- function(agent, state, messages) {
   )
 }
 
-# Ends the run before its first request when its limits are already reached.
+# Ends the run before its first request when its limits are already reached,
+# or when its cost limit could not be checked.
 check_initial_run_limits <- function(agent, state) {
   private <- agent$.__enclos_env__$private
   initial_limit_status <- private$limit_status(
@@ -332,6 +336,7 @@ check_initial_run_limits <- function(agent, state) {
       state$reason <- private$stop_reason %||% initial_limit_status$reason
     }
   }
+  check_model_price(agent, private$.chat)
   invisible(state)
 }
 
@@ -369,6 +374,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
           error = function(e) controller$cancel()
         )
       }
+      # A run that waits for its background tasks waits no longer.
+      background_wake(private$.background)
       invisible(reason)
     },
 
@@ -402,6 +409,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$transcript_turns_before <- 0L
       state$ending <- NULL
       state$finish_reason <- NULL
+      state$response_withdrawn <- FALSE
       state$wrap_up_active <- FALSE
       state$wrap_up_started_at <- NULL
       state$wrap_up_done <- FALSE
@@ -416,6 +424,11 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$clock_started <- NULL
       state$run_error <- NULL
       state$cost_warned <- FALSE
+      # Models checked to have a price, and what the cost leaves out.
+      state$priced_models <- character()
+      state$charges_left_out <- character()
+      state$charges_warned <- character()
+      state$no_price_warned <- FALSE
       state$stop_hook_active <- FALSE
       state$stop_hook_fired <- FALSE
       state$session_end_fired <- FALSE
@@ -424,6 +437,10 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$resolve_result <- NULL
       state$reject_result <- NULL
       state$interrupt_before_start <- NULL
+      state$hook_context_due <- FALSE
+      state$hook_context_prepared <- FALSE
+      # The run waits for its background tasks (background_hand_back()).
+      state$background_wait <- FALSE
       state
     },
 
@@ -452,7 +469,10 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         ending = state$ending,
         finish_reason = state$finish_reason,
         response = response,
-        turns = private$.chat$get_turns(),
+        turns = on_request_view_turns(
+          private$.chat$get_turns(),
+          private$.chat$get_tools()
+        ),
         cost = state$cost %||% self$cost(),
         events = state$events,
         duration = as.numeric(Sys.time() - state$started_at, units = "secs"),
@@ -504,6 +524,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       incomplete_tool_call <-
         private$current_tool_calls > private$current_tool_results
       private$finalize_pending_checkpoints()
+      record_unfinished_provider_tool_calls(self, state)
       usage <- private$current_run_usage()
       state$usage <- usage
       state$cost <- tryCatch(self$cost(), error = function(e) NULL)
@@ -573,26 +594,62 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
           "Approaching run cost limit: {format_cost(limited_cost)} / {format_cost(limits$max_cost_usd)}"
         )
       }
+      private$warn_about_price(state, usage)
       invisible(NULL)
     },
 
-    # The provider's finish reason for the run's final response, or NULL.
-    run_finish_reason = function(state) {
+    # Warn once that a cost limit could not do its job: no request was sent
+    # because the model has no price, or the price left something out.
+    warn_about_price = function(state, usage) {
+      status <- private$last_limit_status
+      if (isTRUE(status$no_price) && !isTRUE(state$no_price_warned)) {
+        state$no_price_warned <- TRUE
+        # With "error" the same message is the error.
+        if (!identical(status$on_exceed, "error")) {
+          cli::cli_warn("{status$message}")
+        }
+      }
+      left_out <- setdiff(state$charges_left_out, state$charges_warned)
+      if (length(left_out)) {
+        state$charges_warned <- c(state$charges_warned, left_out)
+        message <- cli::format_inline(
+          "This run cost at least {format_cost(usage$known_cost_usd)}: ",
+          "ellmer's price leaves out {left_out}. A run can go over its cost ",
+          "limit by what is left out."
+        )
+        private$notify(
+          message,
+          level = "warning",
+          code = "cost_too_low",
+          usage = usage,
+          left_out = left_out
+        )
+        cli::cli_warn("{message}")
+      }
+      invisible(NULL)
+    },
+
+    # The run's final response, or NULL.
+    run_final_response = function(state) {
       turns <- private$.chat$get_turns()
       added <- max(0L, length(turns) - state$turns_before)
       for (turn in rev(utils::tail(turns, added))) {
         if (inherits(turn, "ellmer::AssistantTurn")) {
-          reason <- turn@finish_reason
-          return(if (rlang::is_string(reason)) reason else NULL)
+          return(turn)
         }
       }
       NULL
     },
 
+    # The provider's finish reason for the run's final response, or NULL.
+    run_finish_reason = function(state) {
+      turn_finish_reason(private$run_final_response(state))
+    },
+
     # The run's RunEnding as it stands. Built from the same facts for the
     # hooks that read it and for the run's result.
     run_ending_now = function(state) {
-      finish_reason <- private$run_finish_reason(state)
+      response <- private$run_final_response(state)
       run_ending_for(
         state$reason,
         # Who asked matters only when the run's reason is the one they gave.
@@ -603,7 +660,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
           private$stop_requested_by
         },
         limit_status = private$last_limit_status,
-        finish_reason = finish_reason,
+        finish_reason = turn_finish_reason(response),
+        refusal = turn_refusal(response),
         error = state$run_error$condition,
         phase = state$run_error$phase,
         wrapped_up = isTRUE(state$wrap_up_answered)

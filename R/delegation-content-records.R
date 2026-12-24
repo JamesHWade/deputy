@@ -264,7 +264,9 @@ inspection_record_turn <- function(turn) {
         display <- if (inherits(content, "ellmer::ContentToolResult")) {
           tool_display_projection(content)
         }
-        content@extra <- if (is.null(display)) {
+        content@extra <- if (inherits(content, "ellmer::ContentUploaded")) {
+          upload_details(content@extra) %||% list()
+        } else if (is.null(display)) {
           list()
         } else {
           list(deputy_display = display)
@@ -452,12 +454,17 @@ inspection_replay <- function(record, sanitize = FALSE) {
       cli::cli_abort("Unsupported inspection content class.")
     }
     props <- x$props
+    is_upload <- identical(x$class, "ellmer::ContentUploaded")
     if (isTRUE(sanitize)) {
       # Only typed content positions reach replay(). Opaque tool data keeps its
       # meaning, while executable/private properties are never reconstructed.
       props$tool <- NULL
       if ("extra" %in% names(props)) {
-        props$extra <- list()
+        props$extra <- if (is_upload) {
+          upload_details(props$extra) %||% list()
+        } else {
+          list()
+        }
       }
       if ("json" %in% names(props)) {
         props$json <- list()
@@ -468,7 +475,9 @@ inspection_replay <- function(record, sanitize = FALSE) {
     }
     if (
       !is.null(props$tool) ||
-        length(props$extra) > 0L ||
+        (length(props$extra) > 0L &&
+          !(is_upload &&
+            identical(props$extra, upload_details(props$extra)))) ||
         length(props$json) > 0L
     ) {
       cli::cli_abort(

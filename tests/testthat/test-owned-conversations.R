@@ -1078,12 +1078,12 @@ test_that("extend_agent raises a running task's limits within its owner's room",
   second_promise <- owner$continue_agent_async(
     handles[[2]],
     "Wait your turn",
-    UsageLimits(max_requests = 2)
+    UsageLimits(max_requests = 2, on_exceed = "stop")
   )
   first_promise <- owner$continue_agent_async(
     handles[[1]],
     "Keep stepping",
-    UsageLimits(max_requests = 2)
+    UsageLimits(max_requests = 2, on_exceed = "stop")
   )
   first_result <- await_promise(first_promise)
 
@@ -1218,7 +1218,8 @@ test_that("extend_agent handles huge increments, wrapping-up tasks, and backgrou
     UsageLimits(max_requests = 2)
   )
   expect_identical(result$stop_reason, "wrap_up_requested")
-  expect_identical(big_grant$max_requests, 8L)
+  # The owner's 10, less one set aside for the task's answer request.
+  expect_identical(big_grant$max_requests, 7L)
   expect_null(wrap_grant)
 
   # 2. Extending an active background task preserves at least 1 request for the owner.

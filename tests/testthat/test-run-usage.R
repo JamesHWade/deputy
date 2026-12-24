@@ -148,7 +148,7 @@ test_that("per-run limits inherit unspecified agent defaults", {
   expect_identical(merged$max_tool_calls, 2L)
   expect_identical(merged$max_output_tokens, 200L)
   expect_equal(merged$max_cost_usd, 0.25)
-  expect_identical(merged$on_exceed, "stop")
+  expect_identical(merged$on_exceed, "wrap_up")
   expect_identical(defaults$max_tool_calls, NULL)
   expect_identical(override$max_requests, NULL)
   expect_identical(
@@ -494,7 +494,7 @@ test_that("usage limit defaults use the native request limit", {
 
   expect_identical(limits$max_requests, 25L)
   expect_null(limits$max_cost_usd)
-  expect_equal(limits$on_exceed, "stop")
+  expect_equal(limits$on_exceed, "wrap_up")
 })
 
 test_that("AgentUsage carries the known cost", {
@@ -712,7 +712,6 @@ test_that("ellmer bundled pricing enforces max_cost_usd and unpriced models fail
   server <- local_runtime_server(list(
     runtime_reply("priced ok"),
     runtime_reply("over budget"),
-    runtime_reply("unpriced stop"),
     runtime_reply("unpriced continue")
   ))
 
@@ -756,17 +755,13 @@ test_that("ellmer bundled pricing enforces max_cost_usd and unpriced models fail
     ),
     usage_limits = UsageLimits(max_cost_usd = 1)
   )
-  stopped <- unpriced_agent$run_sync("hello")
-  expect_identical(stopped$stop_reason, "cost_unavailable")
-  expect_true(is.na(stopped$usage$cost_usd))
-  expect_match(
-    usage_limit_message(usage_limit_status(
-      stopped$usage,
-      UsageLimits(max_cost_usd = 1)
-    )),
+  expect_warning(
+    stopped <- unpriced_agent$run_sync("hello"),
     "models_update_prices",
     fixed = TRUE
   )
+  expect_identical(stopped$stop_reason, "cost_unavailable")
+  expect_length(server$requests(), 2L)
 
   continuing_agent <- Agent$new(
     chat = ellmer::chat_openai_compatible(

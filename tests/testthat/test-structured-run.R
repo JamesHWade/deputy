@@ -65,7 +65,7 @@ test_that("tool work, extraction, and corrections share one run without replay",
   expect_identical(starts, 1L)
   expect_identical(result$usage$requests, 4L)
   requests <- lapply(server$requests(), `[[`, "body")
-  expect_length(requests[[1]]$tools, 1L)
+  expect_length(requests[[1]]$tools, 2L)
   expect_null(requests[[3]]$tools)
   expect_null(requests[[4]]$tools)
   attempts <- runtime_events(agent, "structured_attempt")
@@ -416,4 +416,236 @@ test_that("structured argument errors support Deputy class handlers", {
     agent$chat_structured("task", type = type, max_corrections = Inf),
     class = "deputy_error"
   )
+})
+
+# A Chat on Anthropic's own address whose requests go to a fixture server.
+direct_claude_chat <- function(
+  server,
+  model = "claude-opus-5-6",
+  .local_envir = parent.frame()
+) {
+  address <- "https://api.anthropic.com/v1"
+  httr2::local_mocked_responses(
+    function(req) {
+      req$url <- sub(address, server$url, req$url, fixed = TRUE)
+      if (isTRUE(req$body$data$stream)) {
+        httr2::req_perform_connection(req, mock = NULL)
+      } else {
+        httr2::req_perform(req, mock = NULL)
+      }
+    },
+    env = .local_envir
+  )
+  ellmer::chat_anthropic(
+    base_url = address,
+    model = model,
+    credentials = function() "fixture",
+    echo = "none"
+  )
+}
+
+claude_reply <- function(content) {
+  list(
+    status = 200L,
+    headers = list("Content-Type" = "application/json"),
+    body = as.character(jsonlite::toJSON(
+      list(
+        id = "msg_fixture",
+        type = "message",
+        role = "assistant",
+        model = "claude-fixture",
+        content = list(content),
+        stop_reason = "end_turn",
+        usage = list(input_tokens = 10, output_tokens = 5)
+      ),
+      auto_unbox = TRUE
+    ))
+  )
+}
+
+open_type <- function() {
+  ellmer::TypeObject(
+    properties = list(sample = ellmer::type_string()),
+    additional_properties = TRUE,
+    required = TRUE
+  )
+}
+
+test_that("a type Claude can't return stops every kind of run before it sends anything", {
+  server <- local_runtime_server(list(runtime_failure(400L)))
+  agent <- Agent$new(direct_claude_chat(server))
+  hooks <- character()
+  for (event in c("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")) {
+    agent$add_hook(HookMatcher(event, function(...) {
+      hooks <<- c(hooks, event)
+      NULL
+    }))
+  }
+  type <- open_type()
+  runs <- list(
+    run = function() coro::collect(agent$run("measure", type = type)),
+    run_sync = function() agent$run_sync("measure", type = type),
+    run_async = function() agent$run_async("measure", type = type),
+    chat_structured = function() agent$chat_structured("measure", type = type),
+    chat_structured_async = function() {
+      agent$chat_structured_async("measure", type = type)
+    },
+    stream = function() coro::collect(agent$stream("measure", type = type)),
+    stream_async = function() agent$stream_async("measure", type = type)
+  )
+  for (name in names(runs)) {
+    expect_error(
+      runs[[name]](),
+      "allows properties it doesn't list.*claude-opus-5-6.*name and value pairs",
+      class = "deputy_error",
+      info = name
+    )
+  }
+  expect_length(server$requests(), 0L)
+  expect_identical(hooks, character())
+  expect_null(agent$last_run())
+})
+
+test_that("the array the error suggests works on the same agent", {
+  server <- local_runtime_server(list(claude_reply(list(
+    type = "text",
+    text = '[{"name":"ph","value":"7.1"}]'
+  ))))
+  agent <- Agent$new(direct_claude_chat(server))
+  expect_error(
+    agent$chat_structured("measure", type = open_type()),
+    "name and value pairs"
+  )
+  value <- agent$chat_structured(
+    "measure",
+    type = ellmer::type_array(ellmer::type_object(
+      name = ellmer::type_string(),
+      value = ellmer::type_string()
+    ))
+  )
+  expect_identical(as.list(value), list(name = "ph", value = "7.1"))
+  request <- server$requests()[[1]]$body
+  expect_identical(request$output_config$format$type, "json_schema")
+  expect_null(request$tool_choice)
+})
+
+test_that("unlisted properties count wherever the type allows them", {
+  server <- local_runtime_server(list(claude_reply(list(
+    type = "text",
+    text = "{}"
+  ))))
+  agent <- Agent$new(direct_claude_chat(server))
+  schema <- function(text) ellmer::type_from_schema(text = text)
+  refused <- list(
+    nested = ellmer::type_object(inner = open_type()),
+    items = ellmer::type_array(open_type()),
+    deep = ellmer::type_object(
+      inner = ellmer::type_array(ellmer::type_object(last = open_type()))
+    ),
+    schema = schema('{"type":"object","additionalProperties":true}'),
+    schema_typed = schema(
+      '{"type":"object","additionalProperties":{"type":"string"}}'
+    ),
+    schema_nested = schema(
+      '{"type":"object","additionalProperties":false,"properties":{"a":{"type":"array","items":{"type":"object","additionalProperties":true}}}}'
+    ),
+    schema_definition = schema(
+      '{"$defs":{"a":{"type":"object","additionalProperties":true}},"$ref":"#/$defs/a"}'
+    )
+  )
+  for (name in names(refused)) {
+    expect_error(
+      agent$chat_structured("measure", type = refused[[name]]),
+      "allows properties it doesn't list",
+      info = name
+    )
+  }
+  expect_length(server$requests(), 0L)
+
+  # A property can itself be named "additionalProperties".
+  agent$chat_structured(
+    "measure",
+    type = schema(
+      '{"type":"object","additionalProperties":false,"properties":{"additionalProperties":{"type":"string"}}}'
+    )
+  )
+  expect_length(server$requests(), 1L)
+})
+
+test_that("only Claude models that refuse forced tool calls refuse the type", {
+  # Documented, then versions that follow the same families.
+  refusing <- c(
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-mythos-5-1",
+    "claude-mythos-5-2",
+    "claude-opus-5-5",
+    "claude-opus-5-6",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
+    "claude-opus-5-5-20261001",
+    "claude-opus-5-7",
+    "claude-sonnet-6",
+    "claude-opus-10-1"
+  )
+  server <- local_runtime_server(list(claude_reply(list(
+    type = "tool_use",
+    id = "toolu_fixture",
+    name = "_structured_tool_call",
+    input = list(data = list(sample = "a", ph = 7.1))
+  ))))
+  for (model in refusing) {
+    agent <- Agent$new(direct_claude_chat(server, model))
+    expect_error(
+      agent$chat_structured("measure", type = open_type()),
+      model,
+      class = "deputy_error"
+    )
+  }
+  expect_length(server$requests(), 0L)
+
+  accepting <- c(
+    "claude-fable-5",
+    "claude-mythos-preview",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-sonnet-5-20260601",
+    "claude-haiku-5-5",
+    "claude-opus-4-8",
+    "claude-haiku-4-5-20251001",
+    "claude-3-5-haiku-20241022"
+  )
+  for (model in accepting) {
+    agent <- Agent$new(direct_claude_chat(server, model))
+    expect_identical(
+      agent$chat_structured("measure", type = open_type()),
+      list(sample = "a", ph = 7.1),
+      info = model
+    )
+  }
+  requests <- server$requests()
+  expect_length(requests, length(accepting))
+  for (request in requests) {
+    expect_identical(request$body$tool_choice$type, "tool")
+  }
+})
+
+test_that("a gateway serving the same Claude model still gets the request", {
+  server <- local_runtime_server(list(claude_reply(list(
+    type = "tool_use",
+    id = "toolu_fixture",
+    name = "_structured_tool_call",
+    input = list(data = list(sample = "a", ph = 7.1))
+  ))))
+  agent <- Agent$new(ellmer::chat_anthropic(
+    base_url = server$url,
+    model = "claude-opus-5-6",
+    credentials = function() "fixture",
+    echo = "none"
+  ))
+  expect_identical(
+    agent$chat_structured("measure", type = open_type()),
+    list(sample = "a", ph = 7.1)
+  )
+  expect_length(server$requests(), 1L)
 })

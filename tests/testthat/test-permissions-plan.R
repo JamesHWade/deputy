@@ -45,7 +45,7 @@ test_that("plan mode allows only annotated read-only tools", {
     )
   )
   expect_s7_class(destructive, PermissionResultDeny)
-  expect_match(destructive$reason, "destructive", ignore.case = TRUE)
+  expect_match(destructive$reason, "read-only", ignore.case = TRUE)
 
   unannotated <- permissions_check(perms, "mystery_tool", list(), list())
   expect_s7_class(unannotated, PermissionResultDeny)

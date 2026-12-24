@@ -328,3 +328,23 @@ test_that("a Stop hook cannot send on an answer the provider cut short", {
   expect_s7_class(endings[[1]], RunEndingCutOff)
   expect_s7_class(result$ending, RunEndingCutOff)
 })
+
+test_that("a run sent on at its limit keeps the answer it had", {
+  for (on_exceed in c("wrap_up", "stop")) {
+    scripted <- scripted_stop_chat(list("First answer.", "Second answer."))
+    agent <- Agent$new(
+      chat = scripted$chat,
+      usage_limits = UsageLimits(max_requests = 1, on_exceed = on_exceed)
+    )
+    agent$hooks$add(HookMatcher(
+      event = "Stop",
+      timeout = 0,
+      callback = function(...) HookResultStop("Fix the table.")
+    ))
+    result <- agent$run_sync("Make a table.")
+
+    expect_length(scripted$asked(), 1L)
+    expect_identical(result$stop_reason, "request_limit")
+    expect_identical(result$response, "First answer.")
+  }
+})

@@ -4,7 +4,12 @@
 \alias{tools_preset}
 \title{Get a tool preset by name}
 \usage{
-tools_preset(name, env = NULL)
+tools_preset(
+  name,
+  env = NULL,
+  timeout = min(30, max_timeout),
+  max_timeout = 600
+)
 }
 \arguments{
 \item{name}{The preset name. One of:
@@ -25,6 +30,12 @@ such as \code{c("HTTPS_PROXY", "NO_PROXY")} behind a proxy. Proxy settings
 match in either case, so \code{"HTTPS_PROXY"} passes \code{https_proxy} too.
 \code{"inherit"} passes your whole environment, including every key it
 holds.}
+
+\item{timeout}{Seconds before a call is stopped when the model doesn't say.}
+
+\item{max_timeout}{The most seconds the model can ask for. Your R session
+waits while a call runs, so choose a low limit in a Shiny app, or use
+\link{RSession}, which doesn't block.}
 }
 \value{
 A list of tools.
@@ -50,10 +61,10 @@ agent <- Agent$new(
   tools = tools_preset("standard")
 )
 
-# Data analysis with R code
+# Data analysis with R code that may take up to two minutes
 agent <- Agent$new(
   chat = ellmer::chat("openai/gpt-6.2-sol"),
-  tools = tools_preset("data"),
+  tools = tools_preset("data", max_timeout = 120),
   permissions = Permissions(r_code = TRUE)
 )
 }

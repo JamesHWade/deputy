@@ -1,9 +1,16 @@
+# A call from R code or a Console cell has no place to stop and wait.
+nested_approval_refusal <- paste(
+  "Not run: a call made from code cannot wait for approval.",
+  "Call this tool directly instead."
+)
+
 # Internal R6 methods for agent tool callbacks.
 # R6 binds these methods to the same self/private environments as the facade.
 deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
   list(
     # Callback for tool requests (permission checking + hooks)
     handle_tool_request = function(request) {
+      request <- on_request_view(request, private$.chat$get_tools())
       # Validate and extract request data safely
       extracted <- private$extract_tool_request_data(request)
       if (!is.null(extracted$tool_identity_error)) {
@@ -15,9 +22,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         extracted$r_session_execution_id <- nested_context$execution_id
         extracted$r_session_generation <- nested_context$generation
         if (!is.null(private$.approval_dir)) {
-          ellmer::tool_reject(
-            "Nested R session tools cannot suspend for durable approval; the active R expression has no resumable stack."
-          )
+          ellmer::tool_reject(nested_approval_refusal)
         }
       }
       tool_name <- extracted$tool_name
@@ -36,11 +41,24 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       extracted$tool_call_id <- record$tool_call_id
       private$tool_call_records[[record$record_index]]$request_signature <-
         tool_request_signature(tool_name, tool_input)
+      private$tool_call_records[[record$record_index]]$polling <-
+        isTRUE(tool_annotations$polling_hint)
       if (!isTRUE(record$start_seen)) {
         private$record_run_event(private$tool_start_event(extracted))
       }
 
-      private$approval_request_check(request, record$tool_call_id)
+      # A denied call gets the same note as a failed one when the model keeps
+      # making it. ellmer reports a denial by its message.
+      deny <- function(rejection) {
+        tryCatch(rejection, ellmer_tool_reject = function(error) {
+          noted <- private$process_tool_error(
+            conditionMessage(error),
+            record$tool_call_id
+          )
+          stop(if (is.null(noted)) error else plain_condition(error, noted))
+        })
+      }
+      deny(private$approval_request_check(request, record$tool_call_id))
 
       # A run that is wrapping up lets the calls that are running finish and
       # starts no more, including calls whose hooks answer after it began.
@@ -51,9 +69,19 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         refuse_not_run_call(run_state, request, reason)
       }
       reject_while_wrapping_up <- function() {
+        # Checked before the limits, which the answer request is past already.
+        if (isTRUE(run_state$wrap_up_active)) {
+          refuse_not_run(
+            if (isTRUE(private$should_stop)) {
+              "Not run: the run was stopped."
+            } else {
+              limit_wrap_up_refusal
+            }
+          )
+        }
         pending <- run_state$wrap_up_pending
         if (!is.null(pending) && !isTRUE(private$should_stop)) {
-          refuse_not_run(usage_limit_message(pending))
+          refuse_not_run(limit_refusal(pending))
         }
       }
       reject_if_time_limit <- function() {
@@ -71,7 +99,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           if (set_wrap_up_pending(run_state, time_status)) {
             wrap_up_descendants(self, usage_limit_message(time_status))
           }
-          refuse_not_run(usage_limit_message(time_status))
+          refuse_not_run(limit_refusal(time_status))
         }
         if (!is.null(private$.approval_dir) && !restored_approval) {
           private$pause_for_approval(
@@ -81,7 +109,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         private$mark_usage_limit(time_status)
-        refuse_not_run(usage_limit_message(time_status))
+        refuse_not_run(limit_refusal(time_status))
       }
       reject_while_wrapping_up()
 
@@ -105,7 +133,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         if (set_wrap_up_pending(run_state, limit_status)) {
           wrap_up_descendants(self, usage_limit_message(limit_status))
         }
-        refuse_not_run(usage_limit_message(limit_status))
+        refuse_not_run(limit_refusal(limit_status))
       }
       if (!is.null(limit_status)) {
         if (!is.null(private$.approval_dir) && !restored_approval) {
@@ -116,13 +144,18 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         private$mark_usage_limit(limit_status)
-        refuse_not_run(usage_limit_message(limit_status))
+        refuse_not_run(limit_refusal(limit_status))
       }
 
       # A run that has been stopped starts no more tools: a call that comes
       # after the stop is not put to the permission policy or to any hook.
       if (isTRUE(private$should_stop)) {
-        refuse_not_run("The run was stopped.")
+        refuse_not_run("Not run: the run was stopped.")
+      }
+
+      # A call the model has to correct is not put to them either.
+      if (!is.null(extracted$call_problem)) {
+        deny(ellmer::tool_reject(extracted$call_problem))
       }
 
       context <- private$hook_context(
@@ -168,13 +201,17 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         )
       }
       if (is.function(private$.delegation_guard)) {
-        private$.delegation_guard(tool_name, tool_input, permission_context)
+        deny(private$.delegation_guard(
+          tool_name,
+          tool_input,
+          permission_context
+        ))
       }
-      private$approval_permission_check(
+      deny(private$approval_permission_check(
         tool_name,
         tool_input,
         permission_context
-      )
+      ))
       perm_result <- permissions_check(
         self$permissions,
         tool_name,
@@ -198,9 +235,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       if (S7::S7_inherits(perm_result, PermissionResultPending)) {
         if (!is.null(nested_context)) {
-          ellmer::tool_reject(
-            "Nested R session tools cannot suspend for approval; the active R expression has no resumable stack."
-          )
+          ellmer::tool_reject(nested_approval_refusal)
         }
         signature <- tool_request_signature(tool_name, tool_input)
         if (
@@ -227,9 +262,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       after_pre_tool <- function(hook_result) {
         # Check hook result
         if (S7::S7_inherits(hook_result, HookResultPreToolUse)) {
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           # Check continue field - signal to stop after this tool
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$request_stream_stop(
@@ -245,7 +278,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
               tool_call_id = record$tool_call_id,
               decision = "deny"
             ))
-            ellmer::tool_reject(hook_result$reason %||% "Denied by hook")
+            deny(ellmer::tool_reject(
+              hook_result$reason %||% "Denied by hook"
+            ))
           }
         }
 
@@ -267,7 +302,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
                 tool_name = tool_name,
                 tool_call_id = record$tool_call_id
               )
-              ellmer::tool_reject(conditionMessage(e))
+              deny(ellmer::tool_reject(conditionMessage(e)))
             }
           )
           private$tool_call_records[[
@@ -290,6 +325,14 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         # request. A denied request never invokes the tool closure and therefore
         # must not leave correlation for a later delegation to claim.
         private$queue_delegation(record)
+
+        # Nested calls start from their own dispatcher, not from the tool.
+        if (is.null(nested_context)) {
+          private$allowed_requests <- c(
+            private$allowed_requests,
+            list(tool_request_key(request))
+          )
+        }
 
         # Allow the tool to proceed
         invisible(NULL)
@@ -317,7 +360,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             tool_name = tool_name,
             tool_input = tool_input
           )
-          ellmer::tool_reject(perm_result$reason)
+          deny(ellmer::tool_reject(perm_result$reason))
         }
 
         fired <- private$fire_hook(
@@ -329,13 +372,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         hook_then(fired, function(hook_result) {
           if (run_over()) {
-            refuse_not_run("The run has ended.")
+            refuse_not_run("Not run: the run has ended.")
           }
           # A stop that came while the call was being admitted: an interrupt
           # while a hook's promise was pending, or one a callback made
           # itself. A hook's own "stop after this tool" is asked for below.
           if (isTRUE(private$should_stop)) {
-            refuse_not_run("The run was stopped.")
+            refuse_not_run("Not run: the run was stopped.")
           }
           reject_while_wrapping_up()
           reject_if_time_limit()
@@ -354,12 +397,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         return(hook_then(fired, function(request_result) {
           if (run_over()) {
-            refuse_not_run("The run has ended.")
+            refuse_not_run("Not run: the run has ended.")
           }
           # A stop that came while the hook was being asked wins over its
           # answer: an allow must not run a call that has been cancelled.
           if (isTRUE(private$should_stop)) {
-            refuse_not_run("The run was stopped.")
+            refuse_not_run("Not run: the run was stopped.")
           }
           reject_while_wrapping_up()
           reject_if_time_limit()
@@ -385,6 +428,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # Kept for a run stopped before ellmer stores the round's results
       # (retain_settled_tool_results()).
       remember_settled_result(private$current_run_state, result)
+      result <- on_request_view_content(result, private$.chat$get_tools())
       # Validate and extract tool result data safely
       # ContentToolResult (S7) has: value, error, extra, request
       # request is ContentToolRequest with: id, name, arguments, tool, extra
@@ -479,9 +523,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             suppress_output = hook_result$suppress_output,
             updated_tool_output = hook_result$updated_tool_output
           )
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$should_stop <- TRUE
             private$stop_reason <- hook_result$stop_reason %||%
@@ -504,66 +546,48 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           }
           private$record_run_event(private$tool_end_event(extracted))
 
-          record_state <- private$tool_call_records[[record$record_index]]
-          request_signature <- record_state$request_signature
-          cycle_signature <- if (is.null(request_signature)) {
-            NULL
-          } else {
-            tool_cycle_signature(
-              request_signature,
-              hook_tool_result,
-              hook_tool_error
+          calls <- private$count_tool_result(
+            record$record_index,
+            hook_tool_result,
+            hook_tool_error
+          )
+          run_state <- private$current_run_state
+          if (
+            calls >= tool_loop_stop_after &&
+              !isTRUE(private$should_stop) &&
+              is.null(run_state$wrap_up_pending)
+          ) {
+            message <- paste0(
+              "Tool request `",
+              extracted$tool_name,
+              "` completed with the same result ",
+              calls,
+              " times without progress."
             )
-          }
-          if (is.null(cycle_signature)) {
-            private$last_tool_cycle_signature <- NULL
-            private$consecutive_tool_cycles <- 0L
-          } else {
-            loop <- advance_tool_loop(
-              signature = cycle_signature,
-              last_signature = private$last_tool_cycle_signature,
-              consecutive_calls = private$consecutive_tool_cycles
-            )
-            private$last_tool_cycle_signature <- loop$signature
-            private$consecutive_tool_cycles <- loop$consecutive_calls
-            run_state <- private$current_run_state
+            # A run that wraps up on its limits answers before it stops; the
+            # calls that are running finish first.
             if (
-              isTRUE(loop$stalled) &&
-                !isTRUE(private$should_stop) &&
-                is.null(run_state$wrap_up_pending)
+              !is.null(run_state) &&
+                identical(private$current_usage_limits$on_exceed, "wrap_up")
             ) {
-              message <- paste0(
-                "Tool request `",
-                extracted$tool_name,
-                "` completed with the same result ",
-                loop$consecutive_calls,
-                " times without progress."
-              )
-              # A run that wraps up on its limits answers before it stops;
-              # the calls that are running finish first.
               if (
-                !is.null(run_state) &&
-                  identical(private$current_usage_limits$on_exceed, "wrap_up")
+                set_wrap_up_pending(
+                  run_state,
+                  tool_loop_wrap_up_status(message)
+                )
               ) {
-                if (
-                  set_wrap_up_pending(
-                    run_state,
-                    tool_loop_wrap_up_status(message)
-                  )
-                ) {
-                  wrap_up_descendants(self, message)
-                }
-              } else {
-                private$request_stream_stop("tool_loop")
+                wrap_up_descendants(self, message)
               }
-              private$notify(
-                message,
-                level = "warning",
-                code = "tool_loop",
-                tool_name = extracted$tool_name,
-                repeated = loop$consecutive_calls
-              )
+            } else {
+              private$request_stream_stop("tool_loop")
             }
+            private$notify(
+              message,
+              level = "warning",
+              code = "tool_loop",
+              tool_name = extracted$tool_name,
+              repeated = calls
+            )
           }
           invisible(NULL)
         })
@@ -632,6 +656,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         ))
       }
 
+      registered <- private$.chat$get_tools()
+      request <- on_request_view(request, registered)
+
       # Extract from S7 object with error handling
       # Tool name
       request_name <- read_tool_request_name(request)
@@ -655,7 +682,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       # Resolve annotations from the registered executable. Providers may omit
       # the tool object or attach a stale copy to the request.
-      registered_tool <- private$.chat$get_tools()[[tool_name]]
+      registered_tool <- callable_tools(registered)[[tool_name]]
       metadata <- if (is.null(registered_tool)) {
         NULL
       } else {
@@ -702,7 +729,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         native_tool = !is.null(registered_tool) &&
           is_native_tool(registered_tool),
         provider_tool_call_id = provider_tool_call_id,
-        tool_identity_error = tool_identity_error
+        tool_identity_error = tool_identity_error,
+        called_through = called_on_request(request),
+        call_problem = on_request_problem(request, registered)
       )
     },
 

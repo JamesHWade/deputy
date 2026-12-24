@@ -73,7 +73,7 @@ finishes.
 turns are summarised.
 \item \code{PostCompact(result, context)}: after compaction.
 \item \code{Notification(message, context)}: when the agent reports something, such
-as a denied call.
+as a denied call or a wait for background tasks.
 \item \code{ConfigChange(key, old_value, new_value, context)}: when
 \code{set_permission_mode()} changes the mode.
 }
@@ -147,13 +147,15 @@ conversation's cost, as returned by \code{agent$cost()}, and the run's
 \item \code{stop_hook_active} (Stop): \code{TRUE} when a hook has already sent this run
 on.
 \item \code{total_turns}, \code{compact_count} (PreCompact, PostCompact): the number of
-turns in the conversation and the number being summarised.
+turns in the model's context and the number being summarized. After an
+earlier compaction, the first of them is the message with its summary.
 \item \code{automatic} (PostCompact): \code{TRUE} when compaction ran automatically
 during a run rather than through \code{compact()}.
 \item \code{child_agent_id}, \code{child_run_id}, \code{status} (SubagentStart, SubagentStop):
 the subagent's identifiers and status.
 \item \code{level}, \code{code} (Notification): a severity such as \code{"info"} or
-\code{"warning"}, and a notification code when there is one.
+\code{"warning"}, and a notification code when there is one. The code
+\code{"background_wait"} comes with \code{task_ids}, the tasks waited for.
 \item \code{permissions}, \code{provider}, \code{tools_count} (SessionStart): the agent's
 \link{Permissions}, a list with the provider \code{name} and \code{model}, and the
 number of registered tools.

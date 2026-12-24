@@ -200,6 +200,21 @@ cli_get_usage_limits <- function(max_requests = 25L, max_cost = NULL) {
   UsageLimits(max_requests = max_requests, max_cost_usd = max_cost)
 }
 
+# `--max-cost` needs a price. Without one, say so before the first prompt.
+cli_check_max_cost <- function(max_cost, chat) {
+  if (is.null(max_cost) || !model_without_price(chat)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code --max-cost} can't be checked: ellmer can't price {.val {chat$get_model()}}.",
+      "i" = "Fetch newer prices with {.code Rscript -e 'ellmer::models_update_prices()'}.",
+      "i" = "If that doesn't add this model, leave out {.code --max-cost} and use {.code --max-requests}."
+    ),
+    class = "deputy_cli_config_error"
+  )
+}
+
 cli_get_system_prompt <- function(prompt, path) {
   if (is.null(path)) {
     return(prompt)
@@ -429,11 +444,24 @@ cli_render_event <- function(
         }
       }
       if (!is.null(tool_error)) {
+        # A failed command's error holds its output, which can be long.
+        shown <- truncate_string(tool_error, 500)
         cli::cli_alert_danger(
-          "Tool {.fn {tool_name}} failed: {tool_error}"
+          "Tool {.fn {tool_name}} failed: {shown}"
         )
       } else if (verbose) {
         cli::cli_alert_success("Done: {.fn {tool_name}}")
+      }
+    },
+    provider_tool_call = {
+      target <- truncate_string(event$query %||% event$url %||% "", 80)
+      if (!is.null(debug_log)) {
+        debug_log("provider_tool_call: ", tool_name, " ", target)
+      }
+      if (verbose) {
+        cli::cli_alert_info(
+          "{event$provider} ran {.fn {tool_name}}: {.val {target}}"
+        )
       }
     },
     warning = cli::cli_alert_warning(
@@ -449,11 +477,20 @@ cli_render_event <- function(
         debug_log("run stop: requests=", as.character(requests))
       }
       cat("\n")
+      cut_off <- S7::S7_inherits(event$ending, RunEndingCutOff)
+      if (cut_off) {
+        if (!is.null(event$ending$refusal)) {
+          cli::cli_text("{event$ending$refusal}")
+        }
+        cli::cli_alert_warning(
+          "The provider ended the answer early: {.val {event$ending$finish_reason}}"
+        )
+      }
       if (identical(mode, "task")) {
         if (!is.null(cost_total) && !is.na(cost_total) && cost_total > 0) {
           cli::cli_alert_info("Cost: {.val {sprintf('$%.4f', cost_total)}}")
         }
-        if (identical(stop_reason, "complete")) {
+        if (identical(stop_reason, "complete") && !cut_off) {
           cli::cli_alert_success(
             "Completed in {.val {requests}} model request(s)"
           )
@@ -504,7 +541,10 @@ cli_run_task <- function(agent, task, verbose = FALSE, debug_log = NULL) {
     cli::cli_abort(
       c(
         "Task did not complete",
-        "x" = "Agent stopped with reason {.val {stop_reason}}"
+        "x" = "Agent stopped with reason {.val {stop_reason}}",
+        "i" = if (isTRUE(stop_event$ending$wrapped_up)) {
+          "The answer above uses what the agent had gathered by then."
+        }
       ),
       class = "deputy_cli_task_failed"
     )
@@ -644,6 +684,8 @@ deputy_cli_main <- function(config) {
       model
     )
   }
+
+  cli_check_max_cost(config$max_cost, chat)
 
   agent <- Agent$new(
     chat = chat,

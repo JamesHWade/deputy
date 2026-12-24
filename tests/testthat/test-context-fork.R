@@ -102,7 +102,8 @@ test_that("context view follows the source Agent's compacted context", {
     parent_turns = list(
       create_mock_user_turn("old source"),
       create_mock_assistant_turn("old answer"),
-      create_mock_user_turn("current source")
+      create_mock_user_turn("current source"),
+      create_mock_assistant_turn("current answer")
     )
   )
   fixture$parent$compact(keep_last = 1L, summary = "selected summary")
@@ -115,10 +116,15 @@ test_that("context view follows the source Agent's compacted context", {
     view = "context"
   )
 
-  expect_identical(transcript$size$turns, 3L)
-  expect_identical(context$size$turns, 1L)
-  expect_identical(
+  expect_identical(transcript$size$turns, 4L)
+  # The summary with the latest request, and the latest answer.
+  expect_identical(context$size$turns, 2L)
+  expect_match(
     context$turns[[1L]]$props$contents[[1L]]$props$text,
+    "selected summary"
+  )
+  expect_identical(
+    context$turns[[1L]]$props$contents[[2L]]$props$text,
     "current source"
   )
   expect_identical(
@@ -186,26 +192,38 @@ test_that("public image and document content round trips without execution", {
   )
 })
 
-test_that("provider upload handles become inert fork evidence", {
+test_that("an attached upload stays in a fork with its name and size only", {
+  upload <- ellmer::ContentUploaded(
+    uri = "file-1",
+    mime_type = "application/pdf",
+    provider = "openai",
+    extra = list(
+      private = "UPLOAD_EXTRA_SECRET",
+      filename = "report.pdf",
+      size_bytes = 2048
+    )
+  )
+  turn <- ellmer::UserTurn(list(upload))
+  for (selected in list(turn, ellmer::contents_record(turn))) {
+    fork <- context_fork_test_value(list(selected))
+    content <- context_fork_replay(fork)[[1L]]@contents[[1L]]
+    expect_s7_class(content, ellmer::ContentUploaded)
+    expect_identical(content@uri, "file-1")
+    expect_identical(
+      content@extra,
+      list(filename = "report.pdf", size_bytes = 2048)
+    )
+    expect_false("provider_upload" %in% fork$omissions)
+  }
+})
+
+test_that("provider uploads in tool results become inert fork evidence", {
   upload <- ellmer::ContentUploaded(
     uri = "file-provider-secret",
     mime_type = "application/pdf",
     provider = "openai",
     extra = list(private = "UPLOAD_EXTRA_SECRET")
   )
-  turn <- ellmer::UserTurn(list(upload))
-  for (selected in list(turn, ellmer::contents_record(turn))) {
-    fork <- context_fork_test_value(list(selected))
-    content <- context_fork_replay(fork)[[1L]]@contents[[1L]]
-    expect_s7_class(content, ellmer::ContentText)
-    expect_match(content@text, "Provider upload omitted", fixed = TRUE)
-    expect_true("provider_upload" %in% fork$omissions)
-    expect_false(grepl(
-      "file-provider-secret",
-      jsonlite::toJSON(fork$turns, auto_unbox = TRUE),
-      fixed = TRUE
-    ))
-  }
 
   request <- ellmer::ContentToolRequest(
     id = "uploaded-tool",
@@ -777,6 +795,40 @@ test_that("a retained fork uses an independent real ellmer Chat history", {
     parent$get_turns()[[1L]]@contents[[1L]]@text,
     "parent divergence"
   )
+})
+
+test_that("a fork that is too long for the new agent is refused", {
+  model <- local_wire_model("claude", list("child reply"))
+  # The size its provider reported for the conversation so far.
+  start <- function(reported) {
+    parent <- Agent$new(model$chat())
+    child <- Agent$new(
+      model$chat(),
+      context_policy = ContextPolicy(max_tokens = 2000)
+    )
+    fork_agent(
+      parent,
+      child,
+      context_fork_test_value(list(
+        create_mock_user_turn("question"),
+        ellmer::AssistantTurn(
+          list(ellmer::ContentText("answer")),
+          tokens = c(reported, 5, 0)
+        )
+      )),
+      context_fork_test_authorize,
+      UsageLimits(max_requests = 1L)
+    )
+  }
+
+  expect_no_error(start(1000))
+  error <- expect_error(
+    start(3000),
+    "exceeds ContextPolicy$max_tokens",
+    fixed = TRUE,
+    class = "deputy_context_fork_error"
+  )
+  expect_identical(error$reason, "oversized")
 })
 
 test_that("authorization is rechecked before admitting a follow-up", {

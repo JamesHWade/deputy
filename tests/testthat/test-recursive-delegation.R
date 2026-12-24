@@ -652,7 +652,7 @@ test_that("root completion leaves host-launched descendants settled and releasab
   root$release_agent_graph()
 })
 
-test_that("a delegate that inherits on_exceed = 'wrap_up' answers at its limit, and the graph counts it", {
+test_that("a graph member answers at its route's limit, and the graph counts it", {
   tool <- ellmer::tool(
     function() "export-0042",
     name = "export_findings",
@@ -667,7 +667,7 @@ test_that("a delegate that inherits on_exceed = 'wrap_up' answers at its limit, 
       runtime_reply(tool = "export_findings"),
       runtime_reply("Partial evidence from the reviewer.", finish = "length")
     ),
-    graph_limits = UsageLimits(max_requests = 12L, on_exceed = "wrap_up")
+    graph_limits = UsageLimits(max_requests = 12L)
   )
   fixture$configure()
   result <- suppressWarnings(fixture$root$run_sync("compose"))
@@ -675,8 +675,8 @@ test_that("a delegate that inherits on_exceed = 'wrap_up' answers at its limit, 
   expect_identical(trimws(result$response), "root synthesis")
   requests <- fixture$servers[[3L]]$requests()
   expect_length(requests, 3L)
-  expect_false(is.null(requests[[2L]]$body$tools))
-  expect_null(requests[[3L]]$body$tools)
+  expect_gt(length(requests[[3L]]$body$tools), 0L)
+  expect_identical(requests[[3L]]$body$tools, requests[[2L]]$body$tools)
   views <- fixture$root$inspect_subagents("host", transcript = TRUE)
   expect_identical(views[[2L]]$usage$requests, 3L)
   expect_identical(views[[2L]]$outcome$runtime$finish_reason, "max_tokens")
@@ -696,7 +696,7 @@ test_that("a delegate in a graph whose budget is spent gets no answer request", 
       runtime_reply(tool = "export_findings"),
       runtime_reply("never asked for")
     ),
-    graph_limits = UsageLimits(max_requests = 3L, on_exceed = "wrap_up")
+    graph_limits = UsageLimits(max_requests = 3L)
   )
   fixture$configure()
   result <- fixture$root$run_sync("compose")
@@ -704,7 +704,7 @@ test_that("a delegate in a graph whose budget is spent gets no answer request", 
   expect_length(fixture$servers[[3L]]$requests(), 1L)
 })
 
-test_that("a delegate whose lead keeps the default makes no answer request", {
+test_that("on_exceed = 'stop' on a graph applies to its routes", {
   tool <- ellmer::tool(
     function() "export-0042",
     name = "export_findings",
@@ -716,7 +716,8 @@ test_that("a delegate whose lead keeps the default makes no answer request", {
       runtime_reply(tool = "export_findings"),
       runtime_reply(tool = "export_findings"),
       runtime_reply("never asked for")
-    )
+    ),
+    graph_limits = UsageLimits(max_requests = 12L, on_exceed = "stop")
   )
   fixture$configure()
   fixture$root$run_sync("compose")

@@ -36,14 +36,87 @@ run_ending_stop_by <- c(
   "abandoned"
 )
 
-run_ending_cut_off_reasons <- c(
-  "max_tokens",
-  "context_window",
-  "content_filter"
+# The finish reasons of a whole response, in lower case. The first three are
+# ellmer's own names. ellmer passes on any word it doesn't know, so the rest
+# are the words gateways and older or local servers use for the same thing.
+# Any other reason is a response that was cut off.
+run_ending_finished_reasons <- c(
+  "success",
+  "tool_use",
+  "stop_sequence",
+  "stop",
+  "end_turn",
+  "complete",
+  "completed",
+  "eos",
+  "eos_token",
+  "tool_call",
+  "tool_calls",
+  "function_call"
 )
 
+# No reason at all is a finished response: many gateways and local servers
+# report none.
 is_cut_off_finish_reason <- function(reason) {
-  isTRUE(reason %in% run_ending_cut_off_reasons)
+  is_nonempty_string(reason) &&
+    !tolower(reason) %in% run_ending_finished_reasons
+}
+
+# A response its provider took back. Its tool calls must not run.
+withdrawn_finish_reasons <- c("content_filter", "schema_enforcement_failed")
+
+# The finish reason of a model's response as a plain string, or NULL when
+# there is none. A refusal has ellmer's name for it, "content_filter",
+# whichever way the provider reports it.
+turn_finish_reason <- function(turn) {
+  if (!inherits(turn, "ellmer::AssistantTurn")) {
+    return(NULL)
+  }
+  # ellmer marks a reason it doesn't know with I().
+  reason <- as.character(turn@finish_reason)
+  if (!is.null(turn_refusal(turn)) || identical(tolower(reason), "refusal")) {
+    return("content_filter")
+  }
+  if (is_nonempty_string(reason)) reason
+}
+
+# What was said when the provider or the model declined to answer: a string,
+# empty when it came without words, or NULL when the raw response shows no
+# refusal. ellmer 0.5.2 reads an OpenAI refusal as an empty finished answer
+# and a prompt that Gemini blocked as a response without a finish reason, but
+# keeps the raw response in the turn's `json`.
+turn_refusal <- function(turn) {
+  if (!inherits(turn, "ellmer::AssistantTurn")) {
+    return(NULL)
+  }
+  field <- function(x, name) if (is.list(x)) x[[name]]
+  json <- turn@json
+
+  # OpenAI's Responses API: a part of the message.
+  for (output in field(json, "output")) {
+    for (part in field(output, "content")) {
+      if (identical(field(part, "type"), "refusal")) {
+        return(refusal_words(field(part, "refusal")))
+      }
+    }
+  }
+  # Chat completions: a field beside the content, usually null.
+  for (choice in field(json, "choices")) {
+    message <- field(choice, "message") %||% field(choice, "delta")
+    if (is_nonempty_string(field(message, "refusal"))) {
+      return(field(message, "refusal"))
+    }
+  }
+  # Gemini's generateContent API: the prompt was blocked.
+  feedback <- field(json, "promptFeedback")
+  if (is_nonempty_string(field(feedback, "blockReason"))) {
+    return(refusal_words(field(feedback, "blockReasonMessage")))
+  }
+  NULL
+}
+
+refusal_words <- function(words) {
+  if (is_nonempty_string(words)) words else ""
 }
 
 run_ending_stop_reasons <- c(
@@ -78,13 +151,14 @@ ending_optional_text <- function(value, arg) {
 #' * `RunEndingLimit`: the run reached a limit. `reason` names it, and `field`,
 #'   `actual` and `limit` give the [UsageLimits] field, the figure reached and
 #'   the figure allowed, when the limit has them. `wrapped_up` is `TRUE` when
-#'   the model was given one more request, without tools, to answer with what
-#'   it had (with `on_exceed = "wrap_up"`, or after `$request_wrap_up()`), and
-#'   the result's `response` is that answer (see [UsageLimits]). A run ended
-#'   by `$request_wrap_up()` has the reason `"wrap_up_requested"`.
-#' * `RunEndingCutOff`: the provider cut the answer short. `finish_reason` says
-#'   why. The result's `stop_reason` is still `"complete"`, since the run was
-#'   not stopped.
+#'   the model was given one more request to answer with what it had, and the
+#'   result's `response` is that answer (see [UsageLimits]). A run ended by
+#'   `$request_wrap_up()` has the reason `"wrap_up_requested"`.
+#' * `RunEndingCutOff`: the provider ended the response before the answer was
+#'   finished: it reached a length limit, was refused, paused or broke off.
+#'   `finish_reason` says why, and `refusal` is what was said with a refusal.
+#'   The result's `stop_reason` is still `"complete"`, since the run was not
+#'   stopped, and its `response` is the text that came.
 #' * `RunEndingFailed`: an error ended the run. `error` is the condition, when
 #'   there is one, and `phase` says where it came from.
 #'
@@ -97,8 +171,8 @@ ending_optional_text <- function(value, arg) {
 #'
 #' @section Which ending a stop reason gives:
 #'
-#' * `"complete"`: answered, or cut off when the last response's finish reason
-#'   is `"max_tokens"`, `"context_window"` or `"content_filter"`.
+#' * `"complete"`: answered, or cut off when the last response has a finish
+#'   reason that doesn't mean a finished answer (see below).
 #' * `"request_limit"`, `"tool_call_limit"`, `"input_token_limit"`,
 #'   `"output_token_limit"`, `"total_token_limit"`, `"cost_limit"`,
 #'   `"cost_unavailable"`, `"time_limit"`, `"tool_loop"`,
@@ -114,6 +188,49 @@ ending_optional_text <- function(value, arg) {
 #'   kept in `reason`, and whoever gave it is credited in `by`, whatever the
 #'   reason says.
 #'
+#' @section When the provider ends a response early:
+#'
+#' A response is finished when its finish reason is one of ellmer's
+#' `"success"`, `"tool_use"` and `"stop_sequence"`, a word that other servers
+#' use for the same thing, such as `"eos_token"`, or missing, as it is from
+#' many gateways and local servers. With any other finish reason the answer was
+#' cut off, including one Deputy has never seen. These are the known ones, and
+#' what you can do:
+#'
+#' * `"max_tokens"`: the answer reached the output limit. Raise `max_tokens` in
+#'   the chat's `ellmer::params()`, ask for a shorter answer, or ask the agent
+#'   to go on.
+#' * `"context_window"`: the conversation filled the model's context window.
+#'   Compact it with `$compact()`, or start a new one.
+#' * `"content_filter"`: the provider or the model refused, or the provider
+#'   held the answer back. Don't use the text that came. Show `refusal`, or a
+#'   message of your own. The same request will probably be refused again,
+#'   though another model may answer it. Gemini can also refuse with an HTTP
+#'   error, which ends the run as failed.
+#' * `"pause_turn"`: Claude paused a long turn that used a tool it runs itself,
+#'   such as web search. It goes on only when it is sent the same content with
+#'   no new message, which ellmer can't do, so Deputy doesn't continue the
+#'   turn. A new message can fail if a search was still waiting. Run the task
+#'   again from the conversation as it was before, with a smaller question or a
+#'   lower `max_uses` on the tool.
+#' * `"schema_enforcement_failed"`: Claude's output didn't match the schema it
+#'   was given. Don't use the answer. Run the task again.
+#' * `"requires_continuation"`: Gemini stopped part way through a long answer
+#'   and waits for a request that ellmer can't make. Ask for a shorter answer.
+#' * `"MALFORMED_FUNCTION_CALL"`, `"UNEXPECTED_TOOL_CALL"` and similar: Gemini
+#'   wrote a tool call that couldn't be read. Run the task again. If it keeps
+#'   happening, give the tool simpler arguments.
+#' * `"failed"`, `"cancelled"`, `"error"` and anything else: the provider broke
+#'   off. Treat the text as incomplete and run the task again.
+#'
+#' The response stays in the conversation. To leave it out, keep
+#' `agent$get_turns()` from before the run and give it to `$set_turns()`.
+#'
+#' Tool calls in a response that ended with `"content_filter"` or
+#' `"schema_enforcement_failed"` are not run, and the run ends there. A `Stop`
+#' hook can't send a run on after a response that was cut off, and with `type`
+#' no data is extracted from it.
+#'
 #' @param by Who or what stopped the run: one of `"caller"`, `"hook"`,
 #'   `"permission"`, `"approval"`, `"parent"`, `"delegation"` or
 #'   `"abandoned"`.
@@ -127,11 +244,13 @@ ending_optional_text <- function(value, arg) {
 #'   unknown, as the cost is for `"cost_unavailable"`.
 #' @param limit The figure the limit allowed, or `NULL`.
 #' @param wrapped_up `TRUE` if the model answered in the extra request that a
-#'   request, tool-call or time limit or a tool loop allows when
-#'   `on_exceed = "wrap_up"`, or that `$request_wrap_up()` asks for, `FALSE`
-#'   (the default) otherwise.
-#' @param finish_reason The provider's finish reason, as ellmer names it: one
-#'   of `"max_tokens"`, `"context_window"` or `"content_filter"`.
+#'   request, tool-call or time limit or a tool loop allows unless
+#'   `on_exceed` is `"stop"` or `"error"`, or that `$request_wrap_up()` asks
+#'   for, `FALSE` (the default) otherwise.
+#' @param finish_reason The provider's finish reason, as ellmer names it, such
+#'   as `"max_tokens"` or `"pause_turn"`. Any non-empty string.
+#' @param refusal What the provider or the model said when it refused, or
+#'   `NULL`. ellmer doesn't pass on the explanation Claude streams.
 #' @param error The condition that ended the run, or `NULL`.
 #' @param phase Where the run failed, such as `"initialization"` or
 #'   `"stream"`, or `NULL`.
@@ -247,13 +366,20 @@ RunEndingCutOff <- S7::new_class(
   parent = RunEnding,
   package = "deputy",
   properties = list(
-    finish_reason = readonly_property("finish_reason", S7::class_character)
+    finish_reason = readonly_property("finish_reason", S7::class_character),
+    refusal = readonly_property(
+      "refusal",
+      S7::new_union(S7::class_character, NULL)
+    )
   ),
-  constructor = function(finish_reason) {
-    finish_reason <- match.arg(finish_reason, run_ending_cut_off_reasons)
+  constructor = function(finish_reason, refusal = NULL) {
+    if (!is_nonempty_string(finish_reason)) {
+      cli_abort("{.arg finish_reason} must be one non-empty string")
+    }
     value <- S7::new_object(
       S7::S7_object(),
-      finish_reason = finish_reason
+      finish_reason = as.character(finish_reason),
+      refusal = ending_optional_text(refusal, "refusal")
     )
     freeze_value(value)
   }
@@ -318,14 +444,17 @@ run_ending_for <- function(
   by = NULL,
   limit_status = NULL,
   finish_reason = NULL,
+  refusal = NULL,
   error = NULL,
   phase = NULL,
   wrapped_up = FALSE
 ) {
   if (identical(reason, "complete")) {
-    finish_reason <- as.character(finish_reason)
     if (is_cut_off_finish_reason(finish_reason)) {
-      return(RunEndingCutOff(finish_reason))
+      return(RunEndingCutOff(
+        finish_reason,
+        refusal = if (is_nonempty_string(refusal)) refusal
+      ))
     }
     return(RunEndingAnswered())
   }

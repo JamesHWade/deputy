@@ -122,6 +122,7 @@ record_runtime_trace <- function(
       }
       result <- suppressWarnings(agent$run_sync("private user prompt"))
       if (compact) {
+        agent$run_sync("second user prompt")
         agent$compact(keep_last = 1L)
       }
       if (identical(clone, "title")) {
@@ -234,6 +235,7 @@ test_that("compacting between turns stays out of the host's conversation", {
   # summary request filed under the host's id would replace the conversation.
   server <- local_runtime_server(list(
     runtime_reply(),
+    runtime_reply(),
     runtime_reply(text = "summary of the earlier turns", stream = FALSE)
   ))
   record <- record_runtime_trace(
@@ -247,8 +249,11 @@ test_that("compacting between turns stays out of the host's conversation", {
     function(x) x$attributes[["gen_ai.conversation.id"]],
     character(1)
   ))
-  expect_length(ids, 2L)
-  expect_identical(sort(ids), sort(c("c_host_123", record$value$session_id)))
+  expect_length(ids, 3L)
+  expect_identical(
+    sort(ids),
+    sort(c("c_host_123", "c_host_123", record$value$session_id))
+  )
 })
 
 test_that("a clone's runs stay out of the host's conversation", {

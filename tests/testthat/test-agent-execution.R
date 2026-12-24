@@ -260,10 +260,13 @@ test_that("mock chat stream returns strings", {
 })
 
 test_that("Agent can access S7 turn properties via @ accessor", {
-  mock_chat <- create_mock_chat(responses = list("Response text"))
+  mock_chat <- create_mock_chat()
   agent <- Agent$new(chat = mock_chat)
 
-  mock_chat$chat("prompt")
+  mock_chat$set_turns(list(
+    create_mock_user_turn("prompt"),
+    create_mock_assistant_turn("Response text")
+  ))
   last <- agent$last_turn()
 
   # Should be able to access S7 properties

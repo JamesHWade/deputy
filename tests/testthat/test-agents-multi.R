@@ -504,6 +504,45 @@ test_that("LeadAgent registers additional tools", {
   expect_true("custom_tool" %in% names(tools))
 })
 
+test_that("a lead without a prompt of its own keeps its Chat's", {
+  reviewer <- agent_definition("reviewer", "Reviews code", "Review.")
+  writer <- agent_definition("writer", "Writes text", "Write.")
+  chat <- function(prompt = "Answer in French.") {
+    chat <- create_mock_chat()
+    chat$set_system_prompt(prompt)
+    chat
+  }
+
+  prompt_of <- function(...) {
+    lead <- LeadAgent$new(...)
+    lead$get_system_prompt()
+  }
+
+  prompt <- prompt_of(chat(), sub_agents = list(reviewer))
+  expect_match(prompt, "^Answer in French[.]")
+  expect_match(prompt, "## reviewer", fixed = TRUE)
+
+  # The subagents an earlier lead listed in the prompt make way.
+  later <- prompt_of(chat(prompt), sub_agents = list(writer))
+  expect_match(later, "^Answer in French[.]")
+  expect_match(later, "## writer", fixed = TRUE)
+  expect_no_match(later, "reviewer")
+  expect_no_match(prompt_of(chat(prompt)), "reviewer")
+
+  # Without subagents there is nothing to add.
+  expect_identical(prompt_of(chat()), "Answer in French.")
+  expect_null(prompt_of(chat(NULL)))
+
+  given <- prompt_of(
+    chat(),
+    sub_agents = list(reviewer),
+    system_prompt = "Be brief."
+  )
+  expect_match(given, "^Be brief[.]")
+  expect_no_match(given, "French")
+  expect_error(LeadAgent$new("not a chat"), "Expected an ellmer Chat object")
+})
+
 test_that("LeadAgent system prompt contains sub-agent info", {
   mock_chat <- create_mock_chat()
 
@@ -525,7 +564,7 @@ test_that("LeadAgent system prompt contains sub-agent info", {
   expect_true(grepl("coordinate tasks", prompt))
 
   # Should contain sub-agent section
-  expect_true(grepl("Available Sub-Agents", prompt))
+  expect_true(grepl("# Subagents", prompt, fixed = TRUE))
   expect_true(grepl("specialized_reader", prompt))
   expect_true(grepl("Reads and analyzes files carefully", prompt))
   expect_true(grepl("delegate_to_agent", prompt))
@@ -539,7 +578,8 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
   chat$set_turns(list(
     create_mock_user_turn("Question 1"),
     create_mock_assistant_turn("Answer 1"),
-    create_mock_user_turn("Question 2")
+    create_mock_user_turn("Question 2"),
+    create_mock_assistant_turn("Answer 2")
   ))
   lead <- LeadAgent$new(
     chat = chat,
@@ -572,7 +612,6 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
     "# Skill: plain\nUse plain words.",
     fixed = TRUE
   )
-  expect_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
 
   lead$set_system_prompt(lead$get_system_prompt())
   suppressMessages(lead$register_sub_agent(agent_definition(
@@ -607,7 +646,6 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
 
   lead$set_system_prompt(NULL)
   expect_match(lead$get_system_prompt(), "Second helper", fixed = TRUE)
-  expect_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
   expect_equal(
     sum(
       gregexpr(
@@ -620,10 +658,10 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
     1L
   )
 
-  lead$set_system_prompt("Fresh lead base.", keep_summary = FALSE)
+  lead$set_system_prompt("Fresh lead base.")
   expect_match(lead$get_system_prompt(), "Fresh lead base.", fixed = TRUE)
   expect_match(lead$get_system_prompt(), "Use plain words.", fixed = TRUE)
-  expect_no_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
+  expect_identical(lead$compaction_summary(), "Earlier answers.")
   expect_equal(
     sum(
       gregexpr(
@@ -677,7 +715,7 @@ test_that("replacing a definition with the same one keeps the lead's prompt", {
       sub_agents = list(helper()),
       system_prompt = base
     )
-    lead$.__enclos_env__$private$append_hook_context("Hook context")
+    lead$load_skill(skill_create("house", prompt = "House style"))
     original <- lead$get_system_prompt()
 
     lead$register_sub_agent(helper(), replace = TRUE)
@@ -689,17 +727,13 @@ test_that("replacing a definition with the same one keeps the lead's prompt", {
       lead$register_sub_agent(helper(), replace = TRUE)
     }
     expect_identical(lead$get_system_prompt(), original)
-    expect_match(original, "Hook context", fixed = TRUE)
+    expect_match(original, "House style", fixed = TRUE)
   }
 })
 
 test_that("register_sub_agent preserves prompt content outside routing", {
   chat <- create_mock_chat()
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   lead <- LeadAgent$new(
     chat = chat,
     sub_agents = list(agent_definition(
@@ -710,7 +744,7 @@ test_that("register_sub_agent preserves prompt content outside routing", {
     system_prompt = "Base prompt"
   )
   lead$compact(keep_last = 1L, summary = "Retained lead summary")
-  lead$.__enclos_env__$private$append_hook_context("Retained hook context")
+  lead$load_skill(skill_create("house", prompt = "Retained house style"))
 
   lead$register_sub_agent(agent_definition(
     name = "second",
@@ -719,11 +753,11 @@ test_that("register_sub_agent preserves prompt content outside routing", {
   ))
 
   prompt <- lead$get_system_prompt()
-  expect_match(prompt, "Retained lead summary", fixed = TRUE)
-  expect_match(prompt, "Retained hook context", fixed = TRUE)
+  expect_identical(lead$compaction_summary(), "Retained lead summary")
+  expect_match(prompt, "Retained house style", fixed = TRUE)
   expect_match(prompt, "second", fixed = TRUE)
   expect_length(
-    gregexpr("# Available Sub-Agents", prompt, fixed = TRUE)[[1L]],
+    gregexpr("# Subagents", prompt, fixed = TRUE)[[1L]],
     1L
   )
 })
@@ -731,9 +765,8 @@ test_that("register_sub_agent preserves prompt content outside routing", {
 test_that("register_sub_agent ignores user-authored routing headings", {
   user_section <- paste(
     "Base prompt",
-    "# Available Sub-Agents",
-    "These headings are user-authored instructions.",
-    "# End Available Sub-Agents",
+    "# Subagents",
+    "This heading is a user-authored instruction.",
     sep = "\n"
   )
   lead <- LeadAgent$new(
@@ -753,11 +786,11 @@ test_that("register_sub_agent ignores user-authored routing headings", {
   ))
 
   prompt <- lead$get_system_prompt()
-  expect_match(prompt, "user-authored instructions", fixed = TRUE)
+  expect_match(prompt, "user-authored instruction", fixed = TRUE)
   expect_match(prompt, "First generated helper", fixed = TRUE)
   expect_match(prompt, "Second generated helper", fixed = TRUE)
   expect_length(
-    gregexpr("# Available Sub-Agents", prompt, fixed = TRUE)[[1L]],
+    gregexpr("# Subagents", prompt, fixed = TRUE)[[1L]],
     2L
   )
   expect_length(

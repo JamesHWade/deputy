@@ -14,6 +14,7 @@ remain stable as these internal modules evolve.
 | LeadAgent internal prompt, child setup and policy helpers | `R/agents-multi-helpers.R` |
 | Immutable briefs and bounded scoped evidence preparation | `R/delegation-input.R` |
 | Host governance forwarding, resource leases and owned cleanup | `R/delegation-binding.R` |
+| Lead chat settings carried to, or refused for, a `provider/model` subagent | `R/request-settings.R` |
 | Portable content record/replay, duration projection and sizing | `R/delegation-content-records.R` |
 | Compact outcomes, authorized disclosure and history replay | `R/delegation-inspection.R` |
 | Bounded child events and independent observation cursors | `R/delegation-observation.R` |
@@ -32,10 +33,13 @@ remain stable as these internal modules evolve.
 | Stateless responder wave scheduling | `R/parallel-delegate.R` |
 | S7 Skill configuration and requirement inspection | `R/skill.R` |
 | Skill directory discovery, metadata, and explicit tool loading | `R/skills.R` |
+| Offered skills and the model's `load_skill` tool | `R/skills-on-request.R` |
 | Shared governed stream generators and adapters | `R/agent-stream.R` |
 | Shared run initialization, settlement, end hooks and teardown | `R/agent-run-state.R` |
 | Run accounting, usage enforcement and fail-closed limits | `R/run-usage.R` |
+| Host prices, the price check before a request and charges ellmer leaves out | `R/model-prices.R` |
 | Provider/ellmer token-table accounting and fallbacks | `R/provider-usage.R` |
+| Accepted provider-run tools, Chat request fields, and their call records | `R/provider-tools.R` |
 | Durable approval suspension and governed resume | `R/agent-approval.R` |
 | Portable approval control records and S7 inspection | `R/approval-record.R` |
 | Locked immutable approval storage revisions | `R/approval-store.R` |
@@ -46,8 +50,11 @@ remain stable as these internal modules evolve.
 | Job manifests, graph snapshots and governed runtime checkpoints | `R/agent-job-runtime.R` |
 | Session payload construction and restoration | `R/agent-session.R` |
 | Context estimation and compaction orchestration | `R/agent-context.R` |
+| Compaction cuts, the message that holds the summary, and signed thinking | `R/compaction-context.R` |
+| Attached files: labels, the list after compaction, who can open an upload | `R/attached-files.R` |
+| Compaction summary requests, their order and what counts as a summary | `R/compaction-request.R` |
 | Compaction evidence scanning, bounds and catalog registries | `R/compaction-evidence.R` |
-| Selected conversation reconstruction, prompt framing and atomic state transitions | `R/conversation-state.R` |
+| Selected conversation reconstruction and atomic state transitions | `R/conversation-state.R` |
 | Governed asynchronous compaction requests and recovery | `R/compaction-run.R` |
 | Permission/hook callbacks and upstream tool content extraction | `R/agent-tool-callbacks.R` |
 | Tool adaptation, execution, trusted delivery and offloading | `R/agent-tool-execution.R` |
@@ -87,7 +94,7 @@ load-order assumptions, dynamic source loading, or new public facade are added.
 The factories are not alternate runtimes or provider adapters.
 
 `ConversationState` owns retained turns, the originals of microcompacted tool
-results, and the installed summary. Its operations receive the current Chat;
+results, the signed thinking compaction took out, and the installed summary. Its operations receive the current Chat;
 the owner never caches a Chat or an Agent callback. A compaction plan holds
 only a weak reference to the Chat it was prepared from, so a stale automatic
 plan is rejected without keeping a replaced Chat alive; the check runs before
@@ -99,9 +106,8 @@ Arguments and tool batches are checked before the switch; if a later step
 fails, the Agent returns to the previous Chat, its ownership and conversation.
 Re-initializing with the same Chat preserves both conversation and activity.
 This keeps reconstruction consistent after cloning, fallback, and explicit Chat
-replacement. Agent-owned prompt writes pass through the same module, with
-explicit prompt replacement reconciling summary identity and internal appends
-preserving it.
+replacement. Agent-owned prompt writes pass through the same module and leave
+the summary alone, since it is in the first message of the context (ADR-0040).
 
 Conversation installation rolls back the Chat when a setter or synchronous
 installation callback fails, and commits its owned state only after that

@@ -1,16 +1,10 @@
-summary_section_count <- function(prompt) {
-  lengths(regmatches(
-    prompt,
-    gregexpr("## Previous Conversation Summary\n", prompt, fixed = TRUE)
-  ))
-}
-
 compacted_snapshot_agent <- function(summary = "First summary") {
   chat <- create_mock_chat()
   chat$set_turns(list(
     create_mock_user_turn("Original question"),
     create_mock_assistant_turn("Original answer"),
-    create_mock_user_turn("Follow-up")
+    create_mock_user_turn("Follow-up"),
+    create_mock_assistant_turn("Follow-up answer")
   ))
   agent <- Agent$new(chat = chat, system_prompt = "Host instructions")
   agent$compact(keep_last = 1L, summary = summary)
@@ -31,8 +25,8 @@ test_that("a session snapshot restores into a fresh agent", {
 
   expect_identical(receiver$get_turns(), source$get_turns())
   expect_identical(receiver$get_context_turns(), source$get_context_turns())
-  expect_length(receiver$get_turns(), 3L)
-  expect_length(receiver$get_context_turns(), 1L)
+  expect_length(receiver$get_turns(), 4L)
+  expect_length(receiver$get_context_turns(), 2L)
   expect_identical(receiver$get_system_prompt(), source$get_system_prompt())
   expect_identical(receiver$compaction_summary(), "First summary")
 
@@ -46,14 +40,13 @@ test_that("a session snapshot restores into a fresh agent", {
   receiver$compact(keep_last = 1L)
 
   expect_match(
-    probe$summary_call$prompt,
-    "Existing summary from earlier compactions:\nFirst summary",
+    probe$summary_call$turns[[1L]]@contents[[1L]]@text,
+    "First summary",
     fixed = TRUE
   )
   expect_identical(receiver$compaction_summary(), "Merged summary")
-  expect_identical(summary_section_count(receiver$get_system_prompt()), 1L)
-  expect_match(receiver$get_system_prompt(), "^Host instructions")
-  expect_length(receiver$get_turns(), 5L)
+  expect_identical(receiver$get_system_prompt(), "Host instructions")
+  expect_length(receiver$get_turns(), 6L)
 })
 
 test_that("one agent can swap conversations with session snapshots", {
