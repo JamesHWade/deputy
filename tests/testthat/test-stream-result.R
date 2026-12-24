@@ -223,3 +223,74 @@ test_that("stream_result() is rejected for a stream refused because another Agen
   # The refused stream is not waiting to start, so nothing is interrupted.
   expect_false(other$interrupt())
 })
+
+test_that("text-mode $stream() leaves thinking out of the run response (#358)", {
+  claude_thinking_sse <- function(thinking, text) {
+    events <- c(
+      'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":10,"output_tokens":0}}}\n\n',
+      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n',
+      sprintf(
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":%s}}\n\n',
+        jsonlite::toJSON(thinking, auto_unbox = TRUE)
+      ),
+      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_1"}}\n\n',
+      'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+      if (!is.null(text)) {
+        c(
+          'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n',
+          sprintf(
+            'event: content_block_delta\ndata: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":%s}}\n\n',
+            jsonlite::toJSON(text, auto_unbox = TRUE)
+          ),
+          'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n'
+        )
+      },
+      'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}\n\n',
+      'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+    )
+    list(
+      status = 200L,
+      headers = list("Content-Type" = "text/event-stream"),
+      body = paste(events, collapse = "")
+    )
+  }
+
+  server <- local_runtime_server(list(
+    claude_thinking_sse("SECRET THOUGHT", "ANSWER\n"),
+    claude_thinking_sse("SECRET THOUGHT", "ANSWER\n"),
+    claude_thinking_sse("ONLY THOUGHT", NULL)
+  ))
+  make_agent <- function() {
+    Agent$new(ellmer::chat_anthropic(
+      base_url = server$url,
+      model = "claude-sonnet-5-5",
+      credentials = function() "fixture",
+      echo = "none"
+    ))
+  }
+
+  agent_stream <- make_agent()
+  coro::loop(
+    for (chunk in agent_stream$stream("hi")) {
+      NULL
+    }
+  )
+  expect_identical(agent_stream$last_run()$response, "ANSWER\n")
+  text_complete <- Filter(
+    function(e) identical(e$type, "text_complete"),
+    agent_stream$last_run()$events
+  )
+  expect_length(text_complete, 1L)
+  expect_identical(text_complete[[1L]]$text, "ANSWER\n")
+
+  agent_sync <- make_agent()
+  expect_identical(agent_sync$run_sync("hi")$response, "ANSWER\n")
+
+  agent_thought_only <- make_agent()
+  coro::loop(
+    for (chunk in agent_thought_only$stream("hi")) {
+      NULL
+    }
+  )
+  expect_null(agent_thought_only$last_run()$response)
+})

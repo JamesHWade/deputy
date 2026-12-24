@@ -242,12 +242,19 @@ r_session_tool_dispatcher <- function(
     )
   }
 
+  parent_record <- r_session_tool_parent_record(
+    private,
+    parent_tool_call_id,
+    parent = parent
+  )
+
   context <- tryCatch(ellmer::tool_context(), error = function(error) NULL)
   request <- if (is.list(context)) context$request else NULL
+  expected_id <- parent_record$provider_tool_call_id %||% parent_tool_call_id
   if (
     is.null(request) ||
       !inherits(request, "ellmer::ContentToolRequest") ||
-      !identical(request@id, parent_tool_call_id) ||
+      !identical(request@id, expected_id) ||
       !identical(request@name, parent$tool)
   ) {
     r_session_tool_dispatch_abort(

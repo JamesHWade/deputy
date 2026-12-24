@@ -145,6 +145,7 @@ initialize_agent_run <- function(
   state$run_context <- run_context
   state$limits <- limits
   state$run_messages <- messages
+  state$stream_mode <- stream_mode
   state$clock_started <- run_clock()
   state$runtime_chat <- runtime_chat
   state$runtime_token <- active_run_id
@@ -352,7 +353,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       private$stop_requested_by <- by
       # The runs below are stopped by their caller, this run, unless the stop
       # is a parent's end coming down the tree.
-      graph_cancel_descendants(
+      cancel_foreground_subagents(
         self,
         reason,
         by = if (identical(by, "parent")) "parent" else "caller"
@@ -400,6 +401,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$cost <- NULL
       state$events <- list()
       state$response_parts <- character()
+      state$stream_mode <- "content"
       state$structured_output <- NULL
       state$started_at <- Sys.time()
       state$run_context <- list()
@@ -444,18 +446,44 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state
     },
 
-    # Assemble the `AgentResult` for a finished run.
-    run_result = function(state) {
-      response <- if (length(state$response_parts) > 0L) {
+    # Text of the run's answer. Text-mode streams receive thinking as plain
+    # strings too, so when the Chat recorded the reply turn, take its text
+    # contents rather than the raw stream chunks.
+    run_response_text = function(state) {
+      turns <- private$.chat$get_turns()
+      has_new_turn <- length(turns) > state$turns_before
+      if (identical(state$stream_mode, "text") && has_new_turn) {
+        last <- utils::tail(turns, 1L)[[1L]]
+        if (!inherits(last, "ellmer::AssistantTurn")) {
+          return(NULL)
+        }
+        text <- tryCatch(last@text, error = function(e) NULL)
+        if (is.character(text) && length(text) == 1L && nzchar(text)) {
+          return(text)
+        }
+        if (
+          any(vapply(
+            last@contents,
+            inherits,
+            logical(1),
+            what = "ellmer::ContentThinking"
+          ))
+        ) {
+          return(NULL)
+        }
+      }
+      if (length(state$response_parts) > 0L) {
         paste(state$response_parts, collapse = "")
-      } else if (
-        identical(state$reason, "complete") &&
-          length(private$.chat$get_turns()) > state$turns_before
-      ) {
+      } else if (identical(state$reason, "complete") && has_new_turn) {
         tryCatch(private$get_last_response(), error = function(e) NULL)
       } else {
         NULL
       }
+    },
+
+    # Assemble the `AgentResult` for a finished run.
+    run_result = function(state) {
+      response <- private$run_response_text(state)
 
       # A run stopped before it answered hands back what it gathered. It
       # must not keep the run from ending.
@@ -703,7 +731,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
     # SessionEnd, fired from the body of a run once nothing can send it on.
     # Returns a promise when a callback returned one.
     session_end_in_body = function(state) {
-      graph_cancel_descendants(self, "parent_completed", by = "parent")
+      cancel_foreground_subagents(self, "parent_completed", by = "parent")
       if (!isTRUE(state$session_started)) {
         return(NULL)
       }
@@ -729,11 +757,12 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         try(state$call_bound$cancel(), silent = TRUE)
         state$call_bound$cancel <- NULL
       }
-      graph_cancel_descendants(self, "parent_completed", by = "parent")
-      # A run's body joins its background tasks before it gets here. A run
-      # that never reached that point, such as a stream dropped unread, still
-      # asks them to stop; they settle on their own.
+      cancel_foreground_subagents(self, "parent_completed", by = "parent")
+      # A run's body joins its background tasks and foreground subagents before
+      # it gets here. A run that never reached that point, such as a stream
+      # dropped unread, still asks them to stop; they settle on their own.
       background_join(self, "parent_completed")
+      subagents_join(self, "parent_completed")
       on.exit(finish_run_trace(state), add = TRUE)
       on.exit(remove_request_callbacks(private$.chat), add = TRUE)
       on.exit(
@@ -780,11 +809,12 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
             }
           }
 
-          if (length(state$response_parts) > 0L) {
+          response_text <- private$run_response_text(state)
+          if (is_nonempty_string(response_text)) {
             private$record_run_event(AgentEvent(
               "text_complete",
               run_id = active_run_id,
-              text = paste(state$response_parts, collapse = "")
+              text = response_text
             ))
           }
           current_turn_count <- length(private$.chat$get_turns())

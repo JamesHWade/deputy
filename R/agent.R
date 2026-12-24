@@ -206,6 +206,7 @@ Agent <- R6::R6Class(
       )
       validate_chat(chat)
       private$.fallback_chats <- normalize_fallback_chats(fallback_chats, chat)
+      private$.fallback_position <- 0L
       private$.fallback_settings <- list()
 
       agent_id <- validate_deputy_id(
@@ -2660,6 +2661,7 @@ Agent <- R6::R6Class(
       delegation_bindings = list(),
       subagent_runs = list(),
       active_subagents = list(),
+      active_subagent_promises = list(),
       delegation_scope = list(),
       delegation_max_bytes = 65536L,
       delegation_usage_reservations = list(),
@@ -2899,6 +2901,9 @@ Agent <- R6::R6Class(
         if (identical(name, "background_reservations")) {
           return(character())
         }
+        if (identical(name, "active_subagent_promises")) {
+          return(list())
+        }
         if (identical(name, ".chat") && is.function(value$clone)) {
           return(clone_governed_chat(value))
         }
@@ -3057,6 +3062,7 @@ Agent <- R6::R6Class(
       .approval_ceilings = list(),
       .approval_tools = NULL,
       .approval_grant = NULL,
+      .approval_resuming_tool_call_id = NULL,
       .job_checkpoint = NULL,
       .job_state = NULL,
 

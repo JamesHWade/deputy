@@ -148,9 +148,37 @@ lead_create_delegate_tool <- function(lead_agent, private) {
       deliverable = NULL,
       stop_conditions = character()
     ) {
-      correlation <- private$claim_delegation(
-        tool_name = "delegate_to_agent"
+      active_request <- tryCatch(
+        ellmer::tool_context()$request,
+        error = function(error) NULL
       )
+      if (!is.null(active_request)) {
+        if (!isTRUE(private$run_active) || isTRUE(private$should_stop)) {
+          ellmer::tool_reject(
+            if (isTRUE(private$run_active)) {
+              "Not run: the run was stopped."
+            } else {
+              "Not run: the run has ended."
+            }
+          )
+        }
+        running_id <- private$running_tool_call_id(
+          "delegate_to_agent",
+          active_request
+        )
+        if (is.null(running_id)) {
+          ellmer::tool_reject("Not run: the run has ended.")
+        }
+        correlation <- private$claim_delegation(
+          tool_name = "delegate_to_agent",
+          tool_call_id = running_id,
+          required = TRUE
+        )
+      } else {
+        correlation <- private$claim_delegation(
+          tool_name = "delegate_to_agent"
+        )
+      }
 
       route_key <- if (is_nonempty_string(agent_name)) {
         tolower(trimws(agent_name))
@@ -289,6 +317,14 @@ lead_create_delegate_tool <- function(lead_agent, private) {
   mark_native_tool(tool)
 }
 
+chat_provider_identity <- function(chat) {
+  provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+  if (!inherits(provider, "ellmer::Provider")) {
+    return(NULL)
+  }
+  list(name = provider@name, class = class(provider))
+}
+
 lead_build_subagent_chat <- function(
   self,
   private,
@@ -306,15 +342,36 @@ lead_build_subagent_chat <- function(
     return(delegation_factory_chat(self, def, correlation))
   }
   if (definition_copies_lead_chat(def)) {
+    model <- def$model
+    if (!identical(model, "inherit")) {
+      origin <- private$.sub_agent_providers[[def$name]]
+      current <- chat_provider_identity(private$.chat)
+      if (
+        !is.null(origin) &&
+          !is.null(current) &&
+          !identical(origin, current)
+      ) {
+        lead_model <- private$.chat$get_model()
+        cli_warn(
+          c(
+            "Subagent {.val {def$name}} uses the lead's current model {.val {lead_model}} instead of {.val {model}}.",
+            "x" = "The bare model name was configured for {origin$name}, and the lead is now on {current$name}.",
+            "i" = "Use a {.val provider/model} id or {.code DelegationPolicy(chat = )} to keep a subagent on one provider."
+          ),
+          class = "deputy_subagent_model_fallback"
+        )
+        model <- "inherit"
+      }
+    }
     chat <- tryCatch(
-      clone_clean_subagent_chat(private$.chat, model = def$model),
+      clone_clean_subagent_chat(private$.chat, model = model),
       error = function(e) {
         cli_abort(
           c(
-            if (def$model == "inherit") {
+            if (model == "inherit") {
               "Could not inherit model from parent for sub-agent {.val {def$name}}"
             } else {
-              "Could not use model {.val {def$model}} on the parent's provider for sub-agent {.val {def$name}}"
+              "Could not use model {.val {model}} on the parent's provider for sub-agent {.val {def$name}}"
             },
             "x" = "{conditionMessage(e)}",
             "i" = "Please specify an explicit {.arg model} in {.fn agent_definition}"
