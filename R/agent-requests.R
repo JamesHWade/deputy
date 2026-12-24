@@ -61,6 +61,7 @@ request_start_async <- function(agent, private, turns) {
     state <- private$current_run_state
     pending <- utils::tail(turns, 1L)[[1L]]
     # A round's results go on with what hooks said about its calls.
+    from_hooks <- private$.hook_context
     context <- if (!is.null(state) && has_tool_results(pending)) {
       waiting_hook_context(agent)
     }
@@ -70,13 +71,21 @@ request_start_async <- function(agent, private, turns) {
       }
       begin_model_request(agent)
     }
+    after_compaction <- function(compacted) {
+      # A hook may have repeated what the removed turns said.
+      if (!is.null(compacted) && has_tool_results(pending)) {
+        private$.hook_context <- from_hooks
+        context <<- waiting_hook_context(agent)
+      }
+      start_request()
+    }
     # All tool results have settled; ellmer has not stored or dispatched
     # the pending user turn yet. Count its contents without appending it.
-    # Compaction rewrites the system prompt and the turns the model is
-    # working from, so inside a run it waits for the next run unless the
-    # context has passed the policy's in-run ceiling. A run waiting to wrap
-    # up stops at this request, so there is nothing to compact for. A request
-    # that follows a round's results with hook context was prepared with them.
+    # Compaction rewrites the turns the model is working from, so inside a run
+    # it waits for the next run unless the context has passed the policy's
+    # in-run ceiling. A run waiting to wrap up stops at this request, so there
+    # is nothing to compact for. A request that follows a round's results with
+    # hook context was prepared with them.
     prepared <- isTRUE(state$hook_context_prepared)
     if (prepared) {
       state$hook_context_prepared <- FALSE
@@ -92,7 +101,7 @@ request_start_async <- function(agent, private, turns) {
         mid_run = TRUE
       )
       if (promises::is.promising(compacted)) {
-        return(promises::then(compacted, start_request))
+        return(promises::then(compacted, after_compaction))
       }
     }
     start_request()
@@ -160,12 +169,16 @@ retain_pending_tool_results <- function(agent, request_turns) {
     mark_not_run_result,
     state = private$current_run_state
   )
-  # Compaction preserves the pending round. If a host deliberately replaced
-  # that conversation while we awaited, do not append orphaned tool results.
+  # Compaction keeps the reply these results answer, though it may take
+  # Claude's thinking out of it. If a host deliberately replaced that
+  # conversation while we awaited, do not append orphaned tool results.
+  last_reply <- function(turns) {
+    remove_signed_thinking(utils::tail(turns, 1L))$turns
+  }
   if (
     length(current) &&
       length(previous) &&
-      identical(tail(current, 1L), tail(previous, 1L))
+      identical(last_reply(current), last_reply(previous))
   ) {
     chat$set_turns(c(current, list(pending)))
   }
@@ -415,8 +428,7 @@ try_chat_fallback <- function(agent, condition) {
   replacement <- clone_governed_chat(private$.fallback_chats[[selected]])
   private$.conversation_state$set_prompt(
     replacement,
-    private$.chat$get_system_prompt(),
-    reconcile = FALSE
+    private$.chat$get_system_prompt()
   )
   replacement$set_turns(state$dispatch_turns)
   # Adapt the current registry again to retain the same authority and working
@@ -546,11 +558,7 @@ replace_agent_chat <- function(agent, chat) {
   reader <- private$.tool_result_reader
   moved <- tryCatch(
     {
-      private$.conversation_state$set_prompt(
-        chat,
-        old$get_system_prompt(),
-        reconcile = FALSE
-      )
+      private$.conversation_state$set_prompt(chat, old$get_system_prompt())
       chat$set_turns(moved_turns)
       chat$set_tools(tools)
       private$.chat <- chat
@@ -569,28 +577,21 @@ replace_agent_chat <- function(agent, chat) {
     try(chat$set_tools(list()), silent = TRUE)
     try(chat$set_turns(list()), silent = TRUE)
     try(
-      private$.conversation_state$set_prompt(
-        chat,
-        destination_prompt,
-        reconcile = FALSE
-      ),
+      private$.conversation_state$set_prompt(chat, destination_prompt),
       silent = TRUE
     )
     rlang::cnd_signal(moved)
   }
   # Microcompacted results are keyed by position; dropped turns shift them.
   # Remap the state only after the destination Chat has been rewired.
-  private$.conversation_state$remap_context(kept)
+  private$.conversation_state$remap_context(chat, kept)
+  offset <- private$.conversation_state$position_offset(chat)
   private$.activity_overlay <- overlay_remap(
     private$.activity_overlay,
     kept,
-    offset = length(private$.conversation_state$retained_turns())
+    offset
   )
-  private$.note_overlay <- overlay_remap(
-    private$.note_overlay,
-    kept,
-    offset = length(private$.conversation_state$retained_turns())
-  )
+  private$.note_overlay <- overlay_remap(private$.note_overlay, kept, offset)
   unmark_chat_owner(old, agent)
   mark_chat_owner(chat, agent)
   # Fallbacks start again from the new primary Chat.

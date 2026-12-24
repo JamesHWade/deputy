@@ -36,8 +36,9 @@ hook_context_sent <- function(instruction, turns) {
   FALSE
 }
 
-# Keeps a hook's text for the next request. A hook that returns the same text
-# for every call is heard once.
+# Keeps a hook's text for the next request, which leaves out what the model can
+# already read. So a hook that returns the same text for every call is heard
+# once.
 add_hook_context <- function(agent, text) {
   if (is.null(text) || !nzchar(trimws(text))) {
     return(invisible(NULL))
@@ -45,7 +46,7 @@ add_hook_context <- function(agent, text) {
   private <- agent$.__enclos_env__$private
   waiting <- union(private$.hook_context, text)
   private$.hook_context <- waiting
-  settle_hook_context(agent)
+  invisible(NULL)
 }
 
 # Drops the text the conversation now holds.

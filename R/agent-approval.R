@@ -529,7 +529,13 @@ approval_resume <- function(
     add = TRUE
   )
   agent$run_sync(
-    "Continue from the recorded tool result. Do not repeat completed or denied operations.",
+    run_instruction(
+      paste(
+        "Continue from the recorded tool result.",
+        "Do not repeat completed or denied operations."
+      ),
+      "approval_continuation"
+    ),
     usage_limits = limits,
     run_context = record$context
   )

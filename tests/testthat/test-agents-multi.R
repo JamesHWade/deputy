@@ -539,7 +539,8 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
   chat$set_turns(list(
     create_mock_user_turn("Question 1"),
     create_mock_assistant_turn("Answer 1"),
-    create_mock_user_turn("Question 2")
+    create_mock_user_turn("Question 2"),
+    create_mock_assistant_turn("Answer 2")
   ))
   lead <- LeadAgent$new(
     chat = chat,
@@ -572,7 +573,6 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
     "# Skill: plain\nUse plain words.",
     fixed = TRUE
   )
-  expect_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
 
   lead$set_system_prompt(lead$get_system_prompt())
   suppressMessages(lead$register_sub_agent(agent_definition(
@@ -607,7 +607,6 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
 
   lead$set_system_prompt(NULL)
   expect_match(lead$get_system_prompt(), "Second helper", fixed = TRUE)
-  expect_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
   expect_equal(
     sum(
       gregexpr(
@@ -620,10 +619,10 @@ test_that("LeadAgent set_system_prompt keeps routing, skills, and summaries", {
     1L
   )
 
-  lead$set_system_prompt("Fresh lead base.", keep_summary = FALSE)
+  lead$set_system_prompt("Fresh lead base.")
   expect_match(lead$get_system_prompt(), "Fresh lead base.", fixed = TRUE)
   expect_match(lead$get_system_prompt(), "Use plain words.", fixed = TRUE)
-  expect_no_match(lead$get_system_prompt(), "Earlier answers.", fixed = TRUE)
+  expect_identical(lead$compaction_summary(), "Earlier answers.")
   expect_equal(
     sum(
       gregexpr(
@@ -695,11 +694,7 @@ test_that("replacing a definition with the same one keeps the lead's prompt", {
 
 test_that("register_sub_agent preserves prompt content outside routing", {
   chat <- create_mock_chat()
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   lead <- LeadAgent$new(
     chat = chat,
     sub_agents = list(agent_definition(
@@ -719,7 +714,7 @@ test_that("register_sub_agent preserves prompt content outside routing", {
   ))
 
   prompt <- lead$get_system_prompt()
-  expect_match(prompt, "Retained lead summary", fixed = TRUE)
+  expect_identical(lead$compaction_summary(), "Retained lead summary")
   expect_match(prompt, "Retained house style", fixed = TRUE)
   expect_match(prompt, "second", fixed = TRUE)
   expect_length(

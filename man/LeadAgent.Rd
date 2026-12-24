@@ -229,19 +229,17 @@ turns with \verb{$add_note()}; see \link{Agent}.}
 \if{latex}{\out{\hypertarget{method-LeadAgent-set_system_prompt}{}}}
 \subsection{\code{LeadAgent$set_system_prompt()}}{
   Replace the lead's system prompt while keeping its
-generated subagent routing section. Loaded skills and the compaction
-summary follow \link{Agent} \verb{$set_system_prompt()} behavior.
+generated subagent routing section. Loaded skills follow \link{Agent}
+\verb{$set_system_prompt()} behavior.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LeadAgent$set_system_prompt(value, keep_summary = TRUE)}
+    \preformatted{LeadAgent$set_system_prompt(value)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{value}}{The new system prompt, as one or more strings, or \code{NULL}.}
-      \item{\code{keep_summary}}{Keep the compaction summary. With \code{FALSE}, the
-summary is dropped unless \code{value} contains it.}
     }
     \if{html}{\out{</div>}}
   }

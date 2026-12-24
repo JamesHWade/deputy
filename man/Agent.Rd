@@ -1422,8 +1422,11 @@ model was given can leave them out.}
 \if{latex}{\out{\hypertarget{method-Agent-get_context_turns}{}}}
 \subsection{\code{Agent$get_context_turns()}}{
   Get the turns the model currently sees. After compaction
-this is shorter than \verb{$get_turns()}, and tool results cleared by
-\verb{$microcompact()} show their marker.
+this is shorter than \verb{$get_turns()}: it starts with a user message
+that holds the summary, as a \link{ContentRunInstruction} of kind
+\code{"compaction_summary"}, and the user's latest message from the
+removed turns. Tool results cleared by \verb{$microcompact()} show their
+marker.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_context_turns(include_system_prompt = FALSE)}
@@ -1432,8 +1435,7 @@ this is shorter than \verb{$get_turns()}, and tool results cleared by
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{include_system_prompt}}{Include the system prompt, with any
-compaction summary, as a turn.}
+      \item{\code{include_system_prompt}}{Include the system prompt as a turn.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1474,7 +1476,7 @@ model.
 \if{latex}{\out{\hypertarget{method-Agent-get_system_prompt}{}}}
 \subsection{\code{Agent$get_system_prompt()}}{
   Get the system prompt, as ellmer's \verb{$get_system_prompt()}
-does. After compaction it includes the conversation summary.
+does.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_system_prompt()}
@@ -1489,8 +1491,8 @@ does. After compaction it includes the conversation summary.
 \if{html}{\out{<a id="method-Agent-compaction_summary"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-compaction_summary}{}}}
 \subsection{\code{Agent$compaction_summary()}}{
-  Get the summary that compaction added to the system
-prompt.
+  Get the summary the model has in place of the turns that
+compaction removed.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$compaction_summary()}
@@ -1498,8 +1500,7 @@ prompt.
   }
   \subsection{Returns}{
     The summary text, or \code{NULL} if the conversation has not been
-compacted, or its summary was dropped by
-\verb{$set_system_prompt(keep_summary = FALSE)} or \verb{$set_turns()}.
+compacted since \verb{$set_turns()} last replaced it.
   }
 }
 
@@ -1512,24 +1513,18 @@ compacted, or its summary was dropped by
 
 Skills loaded with \verb{$load_skill()} stay loaded, so their prompts are
 added back after \code{value}, in the order they were loaded. A skill whose
-prompt \code{value} already contains is not added twice. After compaction,
-the summary of the turns it removed from the model's context stays at
-the end of the prompt, as compaction put it there, unless
-\code{keep_summary} is \code{FALSE}. With \code{value = NULL}, the system prompt holds
-only the loaded skills' prompts and the summary, or is \code{NULL} if there
-are none.
+prompt \code{value} already contains is not added twice. With
+\code{value = NULL}, the system prompt holds only the loaded skills' prompts,
+or is \code{NULL} if there are none.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{Agent$set_system_prompt(value, keep_summary = TRUE)}
+    \preformatted{Agent$set_system_prompt(value)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{value}}{The new system prompt or \code{NULL}.}
-      \item{\code{keep_summary}}{Keep the compaction summary. With \code{FALSE}, the
-model loses what the removed turns said unless \code{value} contains the
-summary.}
     }
     \if{html}{\out{</div>}}
   }
@@ -2474,9 +2469,11 @@ by the \link{ContextPolicy}.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{keep_last}}{Number of recent turns to keep. \code{NULL} keeps as many
-recent turns as fit in \code{max_tokens * compact_to} of the context policy,
-starting at a user turn, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
+      \item{\code{keep_last}}{Number of recent turns to keep. What is kept starts at
+a reply of the model and never separates a tool call from its result,
+so it can be a turn or more longer. The latest reply always stays.
+\code{NULL} keeps as many recent turns as fit in \code{max_tokens * compact_to}
+of the context policy, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
       \item{\code{summary}}{Optional summary to use. If \code{NULL}, a \code{PreCompact} hook
 can supply one; otherwise the model writes one covering decisions,
 findings, files, errors and progress.}
@@ -2496,10 +2493,17 @@ recorded in the result.}
 summary.
 \item Asks the model to summarise the older turns, unless a summary was
 supplied.
-\item Appends the summary to the system prompt under "Previous Conversation
-Summary".
-\item Keeps only the last \code{keep_last} turns in the model context.
+\item Replaces the older turns in the model's context with one user message:
+the summary, then the user's latest message from those turns, with
+its images and files. The system prompt and tools stay as they were.
 }
+
+With Claude, the thinking in the turns that stay is taken out of the
+model's context, because Claude accepts it only after the exact
+conversation it was written in. \verb{$get_turns()} still returns it.
+
+There is nothing to compact, and the result's \code{method} is \code{"none"},
+when the older turns hold no reply of the model.
 
 If the model can't write a summary, \verb{$compact()} errors, unless
 \code{fallback = "text"}, which builds a plain summary from the first 200

@@ -21,6 +21,7 @@ wire_call <- function(tool, ..., n = 1L) {
 local_wire_model <- function(
   format,
   replies,
+  stop_reasons = NULL,
   .local_envir = parent.frame()
 ) {
   build <- switch(
@@ -30,7 +31,7 @@ local_wire_model <- function(
   )
   server <- local_runtime_server(
     wire_responder(lapply(seq_along(replies), function(i) {
-      build(replies[[i]], i)
+      build(replies[[i]], i, stop_reasons[i])
     })),
     .local_envir = .local_envir
   )
@@ -129,7 +130,7 @@ wire_arguments <- function(reply) {
   }
 }
 
-wire_claude_reply <- function(reply, i) {
+wire_claude_reply <- function(reply, i, stop_reason = NULL) {
   is_call <- is.list(reply)
   empty <- structure(list(), names = character())
   content <- c(
@@ -157,7 +158,7 @@ wire_claude_reply <- function(reply, i) {
     role = "assistant",
     model = "claude-opus-5-6",
     content = content,
-    stop_reason = if (is_call) "tool_use" else "end_turn",
+    stop_reason = stop_reason %||% if (is_call) "tool_use" else "end_turn",
     usage = list(input_tokens = 10L, output_tokens = 5L)
   )
   # A block as it starts, and the deltas that fill it.
@@ -214,7 +215,7 @@ wire_claude_reply <- function(reply, i) {
   wire_reply(events, message)
 }
 
-wire_openai_reply <- function(reply, i) {
+wire_openai_reply <- function(reply, i, stop_reason = NULL) {
   is_call <- is.list(reply)
   output <- c(
     list(list(

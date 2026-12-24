@@ -2,6 +2,8 @@
 # callers pass the current Chat to every operation, which keeps this object
 # usable when a run moves between provider Chats.
 
+# Deputy used to keep the summary in the system prompt, and sessions saved then
+# still have it there. Returns the prompt around it and the summary, or NULL.
 conversation_state_prompt_parts <- function(prompt) {
   if (
     !is.character(prompt) ||
@@ -67,38 +69,6 @@ conversation_state_prompt_parts <- function(prompt) {
     substr(prompt, after_start, nchar(prompt))
   }
   list(before = before, summary = summary, after = after)
-}
-
-conversation_state_prompt_block <- function(summary) {
-  paste0(
-    "\n\n<!-- deputy-compaction-summary:v1 chars=",
-    nchar(summary, type = "chars"),
-    " sha256=",
-    digest::digest(summary, algo = "sha256", serialize = FALSE),
-    " -->\n## Previous Conversation Summary\n",
-    summary,
-    "\n\n## End Previous Conversation Summary\n",
-    "<!-- deputy-compaction-summary:v1:end -->"
-  )
-}
-
-# A new system prompt with the installed summary at its end, where compaction
-# puts it. A prompt that already carries this summary is left as it is; one
-# carrying another summary has it replaced. A prompt that isn't text goes to
-# ellmer as given, which rejects it.
-conversation_state_prompt_with_summary <- function(prompt, summary) {
-  if (is.null(summary) || !(is.null(prompt) || is.character(prompt))) {
-    return(prompt)
-  }
-  base <- paste(prompt %||% "", collapse = "\n\n")
-  parts <- conversation_state_prompt_parts(base)
-  if (!is.null(parts) && identical(parts$summary, summary)) {
-    return(prompt)
-  }
-  if (!is.null(parts)) {
-    base <- paste0(parts$before, parts$after)
-  }
-  paste0(base, conversation_state_prompt_block(summary))
 }
 
 # Internal helpers for the conversation state representation.  They do not
@@ -203,8 +173,15 @@ cleared_tool_results_from_turns <- function(saved) {
   )
 }
 
-# Microcompact originals are keyed by the position in the complete
-# conversation: retained prefix first, then the current Chat context.
+# Microcompact originals and signed thinking are keyed by the position in the
+# complete conversation. `kept` lists the context turns that remain after some
+# were dropped, and `offset` is the position before the first of them.
+remap_positions <- function(positions, kept, offset) {
+  context <- positions > offset
+  positions[context] <- offset + match(positions[context] - offset, kept)
+  positions
+}
+
 remap_cleared_tool_results <- function(originals, kept, offset) {
   if (length(originals) == 0L) {
     return(originals)
@@ -212,13 +189,102 @@ remap_cleared_tool_results <- function(originals, kept, offset) {
   parts <- strsplit(names(originals), ":", fixed = TRUE)
   turn <- as.integer(vapply(parts, `[[`, character(1), 1L))
   content <- vapply(parts, `[[`, character(1), 2L)
-  context <- turn > offset
-  moved <- match(turn[context] - offset, kept)
-  turn[context] <- offset + moved
+  turn <- remap_positions(turn, kept, offset)
   keep <- !is.na(turn)
   originals <- originals[keep]
   names(originals) <- cleared_result_key(turn[keep], content[keep])
   originals
+}
+
+remap_signed_thinking <- function(thinking, kept, offset) {
+  position <- remap_positions(as.integer(names(thinking)), kept, offset)
+  names(thinking) <- position
+  thinking[!is.na(position)]
+}
+
+# Saved as one assistant turn per position, so the thinking shares the turn
+# serializers.
+signed_thinking_turns <- function(thinking) {
+  if (!length(thinking)) {
+    return(NULL)
+  }
+  list(
+    positions = as.integer(names(thinking)),
+    at = unname(lapply(thinking, function(entry) entry$at)),
+    turns = unname(lapply(thinking, function(entry) {
+      ellmer::AssistantTurn(contents = entry$contents)
+    }))
+  )
+}
+
+# Sessions saved before compaction took thinking out have no field.
+signed_thinking_from_turns <- function(saved) {
+  if (is.null(saved)) {
+    return(list())
+  }
+  turns <- saved$turns
+  valid <- is.numeric(saved$positions) &&
+    !anyNA(saved$positions) &&
+    is.list(saved$at) &&
+    conversation_state_valid_turns(turns) &&
+    length(turns) == length(saved$positions) &&
+    length(turns) == length(saved$at) &&
+    all(mapply(
+      function(at, turn) {
+        is.numeric(at) && length(at) > 0L && length(at) == length(turn@contents)
+      },
+      saved$at,
+      turns
+    ))
+  if (!valid) {
+    cli_abort("Expected the thinking of one turn per saved position.")
+  }
+  stats::setNames(
+    Map(
+      function(at, turn) list(at = as.integer(at), contents = turn@contents),
+      saved$at,
+      turns
+    ),
+    saved$positions
+  )
+}
+
+# The complete conversation of a saved session: the message that holds the
+# summary is not part of it.
+snapshot_transcript <- function(snapshot) {
+  turns <- snapshot$turns
+  if (
+    !is.null(snapshot$compaction_summary) &&
+      length(turns) &&
+      is_compaction_head(turns[[1L]])
+  ) {
+    turns <- turns[-1L]
+  }
+  c(snapshot$compacted_turns, turns)
+}
+
+# A session saved when the summary was in the system prompt, as compaction
+# leaves a conversation now. The complete conversation is the same.
+move_summary_from_prompt <- function(prepared) {
+  parts <- conversation_state_prompt_parts(prepared$system_prompt)
+  if (!is.null(parts) && identical(parts$summary, prepared$summary)) {
+    prompt <- paste0(parts$before, parts$after)
+    prepared["system_prompt"] <- list(if (nzchar(prompt)) prompt)
+  }
+  turns <- c(prepared$retained_turns, prepared$turns)
+  replies <- which(vapply(
+    turns,
+    inherits,
+    logical(1),
+    what = "ellmer::AssistantTurn"
+  ))
+  first <- compaction_cut_keeping(turns, length(prepared$turns)) %||%
+    c(replies, length(turns) + 1L)[[1L]]
+  removed <- utils::head(turns, first - 1L)
+  prepared$retained_turns <- portable_session_turns(removed)
+  prepared$turns <- utils::tail(turns, length(turns) - length(removed))
+  prepared$head <- compaction_head(prepared$summary, latest_request(removed))
+  prepared
 }
 
 conversation_state_valid_turns <- function(value) {
@@ -235,8 +301,9 @@ conversation_state_valid_turns <- function(value) {
 
 # Map the conversation part of a session-shaped value while retaining all
 # control-plane and session fields. `context` maps the current turns;
-# `retained` maps compacted turns and the nested originals turn payload. The
-# mappers are functions so approval replay can attach the current tool set.
+# `retained` maps compacted turns, and the turns that hold cleared results and
+# signed thinking. The mappers are functions so approval replay can attach the
+# current tool set.
 map_conversation_snapshot <- function(
   snapshot,
   context,
@@ -251,14 +318,10 @@ map_conversation_snapshot <- function(
   mapped <- snapshot
   mapped$turns <- context(mapped$turns)
   mapped$compacted_turns <- retained(mapped$compacted_turns)
-  originals <- mapped$cleared_tool_results
-  if (
-    is.list(originals) &&
-      !is.null(names(originals)) &&
-      "turns" %in% names(originals)
-  ) {
-    originals$turns <- retained(originals$turns)
-    mapped$cleared_tool_results <- originals
+  for (field in c("cleared_tool_results", "signed_thinking")) {
+    if (is.list(mapped[[field]]) && "turns" %in% names(mapped[[field]])) {
+      mapped[[field]]$turns <- retained(mapped[[field]]$turns)
+    }
   }
   mapped
 }
@@ -267,55 +330,44 @@ ConversationState <- R6::R6Class(
   "ConversationState",
 
   public = list(
+    # The complete conversation: what compaction removed, then the context
+    # without the message that holds the summary, each result and thinking
+    # block as it was.
     transcript = function(chat) {
+      turns <- chat$get_turns()
+      turns <- c(
+        private$.retained_turns,
+        utils::tail(turns, length(turns) - private$heads(turns))
+      )
       restore_cleared_tool_results(
-        c(private$.retained_turns, chat$get_turns()),
+        restore_signed_thinking(turns, private$.thinking),
         private$.originals
       )
     },
 
+    # What to add to the index of a context turn for its position in the
+    # complete conversation.
+    position_offset = function(chat) {
+      length(private$.retained_turns) - private$heads(chat$get_turns())
+    },
+
     last_turn = function(chat, role = c("assistant", "user", "system")) {
       role <- match.arg(role)
-      current <- chat$last_turn(role = role)
-      if (!is.null(current)) {
-        context <- chat$get_turns()
-        matches <- which(vapply(
-          context,
-          function(turn) identical(turn, current),
-          logical(1)
-        ))
-        position <- if (length(matches)) {
-          length(private$.retained_turns) + max(matches)
-        } else {
-          NA_integer_
-        }
-        turn <- restore_cleared_tool_results(
-          list(current),
-          private$.originals,
-          positions = position
-        )[[1L]]
-        return(list(turn = turn, position = position))
+      if (identical(role, "system")) {
+        turn <- chat$last_turn(role = "system")
+        return(if (!is.null(turn)) list(turn = turn, position = NA_integer_))
       }
-
-      retained <- Filter(
+      turns <- self$transcript(chat)
+      position <- which(vapply(
+        turns,
         function(turn) identical(turn@role, role),
-        private$.retained_turns
-      )
-      if (!length(retained)) {
+        logical(1)
+      ))
+      if (!length(position)) {
         return(NULL)
       }
-      roles <- vapply(
-        private$.retained_turns,
-        function(turn) turn@role,
-        character(1)
-      )
-      position <- max(which(roles == role))
-      turn <- restore_cleared_tool_results(
-        list(tail(retained, 1L)[[1L]]),
-        private$.originals,
-        positions = position
-      )[[1L]]
-      list(turn = turn, position = position)
+      position <- max(position)
+      list(turn = turns[[position]], position = position)
     },
 
     retained_turns = function() {
@@ -327,72 +379,35 @@ ConversationState <- R6::R6Class(
     },
 
     snapshot = function(chat) {
-      list(
+      snapshot <- list(
         turns = portable_session_turns(chat$get_turns()),
         compacted_turns = portable_session_turns(private$.retained_turns),
         cleared_tool_results = cleared_tool_results_turns(private$.originals),
         system_prompt = chat$get_system_prompt(),
         compaction_summary = private$.summary
       )
+      # Only a conversation that compaction took thinking out of has this.
+      snapshot$signed_thinking <- signed_thinking_turns(private$.thinking)
+      snapshot
     },
 
     replace = function(chat, turns) {
-      previous_prompt <- chat$get_system_prompt()
-      prompt <- self$prompt_without_summary(chat)
-      commit <- function() {
-        private$.retained_turns <- list()
-        private$.originals <- list()
-        private$.summary <- NULL
-      }
       private$transaction(
         chat,
         turns = turns,
-        prompt = prompt,
-        set_prompt = !identical(previous_prompt, prompt),
-        commit = commit
-      )
-      invisible(NULL)
-    },
-
-    set_prompt = function(chat, value, reconcile = TRUE) {
-      if (
-        !is.logical(reconcile) || length(reconcile) != 1L || is.na(reconcile)
-      ) {
-        cli::cli_abort("{.arg reconcile} must be TRUE or FALSE.")
-      }
-      private$transaction(
-        chat,
-        prompt = value,
         commit = function() {
-          if (!isTRUE(reconcile)) {
-            return(invisible(NULL))
-          }
-          parts <- conversation_state_prompt_parts(chat$get_system_prompt())
-          private$.summary <- if (
-            is.null(private$.summary) ||
-              is.null(parts) ||
-              !identical(parts$summary, private$.summary)
-          ) {
-            NULL
-          } else {
-            parts$summary
-          }
-          invisible(NULL)
+          private$.retained_turns <- list()
+          private$.originals <- list()
+          private$.thinking <- list()
+          private$.summary <- NULL
         }
       )
       invisible(NULL)
     },
 
-    prompt_without_summary = function(chat) {
-      prompt <- chat$get_system_prompt() %||% ""
-      if (is.null(private$.summary)) {
-        return(prompt)
-      }
-      parts <- conversation_state_prompt_parts(prompt)
-      if (is.null(parts) || !identical(parts$summary, private$.summary)) {
-        return(prompt)
-      }
-      paste0(parts$before, parts$after)
+    set_prompt = function(chat, value) {
+      private$transaction(chat, prompt = value)
+      invisible(NULL)
     },
 
     microcompact = function(
@@ -425,7 +440,7 @@ ConversationState <- R6::R6Class(
       } else {
         length(turns) - as.integer(keep_last)
       }
-      offset <- length(private$.retained_turns)
+      offset <- self$position_offset(chat)
       originals <- private$.originals
       cleared <- 0L
       if (upto > 0L) {
@@ -471,23 +486,10 @@ ConversationState <- R6::R6Class(
       list(cleared = as.integer(cleared))
     },
 
-    prepare_compaction = function(chat, keep_last) {
-      keep_last <- validate_usage_limit(keep_last, "keep_last", integer = TRUE)
-      if (is.null(keep_last)) {
-        keep_last <- 0L
-      }
+    # `first` is the first context turn to keep, or NULL to remove none.
+    prepare_compaction = function(chat, first) {
       turns <- chat$get_turns()
-      compact_count <- max(0L, length(turns) - keep_last)
-      turns_to_compact <- if (compact_count == 0L) {
-        list()
-      } else {
-        turns[seq_len(compact_count)]
-      }
-      turns_to_keep <- if (keep_last == 0L) {
-        list()
-      } else {
-        tail(turns, keep_last)
-      }
+      removed <- if (is.null(first)) 0L else first - 1L
       list(
         # A weak reference, so a plan held across an async summary doesn't
         # keep a replaced Chat alive. Only environments (R6 Chats) can be
@@ -495,9 +497,10 @@ ConversationState <- R6::R6Class(
         chat_ref = if (is.environment(chat)) rlang::new_weakref(chat) else chat,
         system_prompt = chat$get_system_prompt(),
         previous_summary = private$.summary,
+        heads = if (removed) private$heads(turns) else 0L,
         turns = turns,
-        turns_to_compact = turns_to_compact,
-        turns_to_keep = turns_to_keep
+        turns_to_compact = utils::head(turns, removed),
+        turns_to_keep = utils::tail(turns, length(turns) - removed)
       )
     },
 
@@ -533,23 +536,29 @@ ConversationState <- R6::R6Class(
       self$check_plan(chat, plan)
 
       summary <- paste(as.character(summary), collapse = "\n")
-      current_system <- self$prompt_without_summary(chat)
-      new_system <- paste0(
-        current_system %||% "",
-        conversation_state_prompt_block(summary)
-      )
-      compacted <- c(
+      removed <- plan$turns_to_compact
+      retained <- c(
         private$.retained_turns,
-        portable_session_turns(plan$turns_to_compact)
+        # The message that held the last summary is not part of the
+        # conversation. The request it carried is in the retained turns.
+        portable_session_turns(utils::tail(
+          removed,
+          length(removed) - plan$heads
+        ))
+      )
+      context <- private$compacted_context(
+        chat,
+        head = compaction_head(summary, latest_request(removed)),
+        kept = plan$turns_to_keep,
+        offset = length(retained)
       )
       private$transaction(
         chat,
-        turns = plan$turns_to_keep,
-        prompt = new_system,
+        turns = context$turns,
         callback = install,
-        prompt_first = TRUE,
         commit = function() {
-          private$.retained_turns <- compacted
+          private$.retained_turns <- retained
+          private$.thinking[names(context$thinking)] <- context$thinking
           private$.summary <- summary
         }
       )
@@ -605,60 +614,87 @@ ConversationState <- R6::R6Class(
         )
       }
 
-      cleared <- if ("cleared_tool_results" %in% names(snapshot)) {
+      read_saved <- function(field, read, what) {
         tryCatch(
-          cleared_tool_results_from_turns(snapshot$cleared_tool_results),
+          read(snapshot[[field]]),
           error = function(error) {
             fail(
               c(
-                "Invalid session file - cleared tool results are malformed",
+                paste0("Invalid session file - ", what, " is malformed"),
                 "x" = conditionMessage(error)
               ),
               parent = error
             )
           }
         )
-      } else {
-        list()
       }
-
-      turns <- snapshot$turns
-      retained <- portable_session_turns(snapshot$compacted_turns)
-      list(
-        turns = turns,
+      prepared <- list(
+        turns = snapshot$turns,
         system_prompt = snapshot$system_prompt,
-        retained_turns = retained,
-        originals = cleared,
+        retained_turns = portable_session_turns(snapshot$compacted_turns),
+        originals = read_saved(
+          "cleared_tool_results",
+          cleared_tool_results_from_turns,
+          "the record of cleared tool results"
+        ),
+        thinking = read_saved(
+          "signed_thinking",
+          signed_thinking_from_turns,
+          "the record of the model's thinking"
+        ),
         summary = snapshot$compaction_summary
       )
+      if (
+        !is.null(prepared$summary) &&
+          conversation_state_valid_turns(prepared$turns) &&
+          !(length(prepared$turns) && is_compaction_head(prepared$turns[[1L]]))
+      ) {
+        prepared <- move_summary_from_prompt(prepared)
+      }
+      prepared
     },
 
     restore = function(chat, prepared, install = NULL) {
       if (!is.null(install) && !is.function(install)) {
         cli::cli_abort("{.arg install} must be a function or NULL.")
       }
-      retained <- prepared$retained_turns
-      originals <- prepared$originals
-      summary <- prepared$summary
+      context <- if (is.null(prepared$head)) {
+        list(turns = prepared$turns, thinking = prepared$thinking)
+      } else {
+        private$compacted_context(
+          chat,
+          head = prepared$head,
+          kept = prepared$turns,
+          offset = length(prepared$retained_turns)
+        )
+      }
       private$transaction(
         chat,
-        turns = prepared$turns,
+        turns = context$turns,
         prompt = prepared$system_prompt,
         callback = install,
         commit = function() {
-          private$.retained_turns <- retained %||% list()
-          private$.originals <- originals %||% list()
-          private$.summary <- summary
+          private$.retained_turns <- prepared$retained_turns %||% list()
+          private$.originals <- prepared$originals %||% list()
+          private$.thinking <- context$thinking %||% list()
+          private$.summary <- prepared$summary
         }
       )
       invisible(NULL)
     },
 
-    remap_context = function(kept) {
+    # `kept` lists the turns of the previous context that `chat` still has.
+    remap_context = function(chat, kept) {
+      offset <- self$position_offset(chat)
       private$.originals <- remap_cleared_tool_results(
         private$.originals,
         kept,
-        offset = length(private$.retained_turns)
+        offset
+      )
+      private$.thinking <- remap_signed_thinking(
+        private$.thinking,
+        kept,
+        offset
       )
       invisible(NULL)
     }
@@ -667,40 +703,53 @@ ConversationState <- R6::R6Class(
   private = list(
     .retained_turns = list(),
     .originals = list(),
+    .thinking = list(),
     .summary = NULL,
+
+    # How many messages at the start of `turns` hold the summary: one after a
+    # compaction, otherwise none.
+    heads = function(turns) {
+      as.integer(
+        !is.null(private$.summary) &&
+          length(turns) > 0L &&
+          is_compaction_head(turns[[1L]])
+      )
+    },
+
+    # The context a compaction leaves, and the signed thinking that can't stay
+    # in it, keyed by position in the complete conversation. `offset` is the
+    # number of turns before `kept` there.
+    compacted_context = function(chat, head, kept, offset) {
+      provider <- tryCatch(chat$get_provider(), error = function(error) NULL)
+      thinking <- list()
+      if (signs_thinking(provider)) {
+        signed <- remove_signed_thinking(kept)
+        kept <- signed$turns
+        thinking <- signed$removed
+        names(thinking) <- as.integer(names(thinking)) + offset
+      }
+      list(turns = c(list(head), kept), thinking = thinking)
+    },
 
     transaction = function(
       chat,
       turns = NULL,
       prompt = NULL,
       callback = NULL,
-      commit = function() invisible(NULL),
-      prompt_first = FALSE,
-      set_prompt = !missing(prompt)
+      commit = function() invisible(NULL)
     ) {
       has_turns <- !missing(turns)
-      has_prompt <- isTRUE(set_prompt)
+      has_prompt <- !missing(prompt)
       previous_turns <- chat$get_turns()
       previous_prompt <- chat$get_system_prompt()
 
       failure <- tryCatch(
         {
-          apply_prompt <- function() {
-            if (has_prompt) {
-              chat$set_system_prompt(prompt)
-            }
+          if (has_turns) {
+            chat$set_turns(turns)
           }
-          apply_turns <- function() {
-            if (has_turns) {
-              chat$set_turns(turns)
-            }
-          }
-          if (isTRUE(prompt_first)) {
-            apply_prompt()
-            apply_turns()
-          } else {
-            apply_turns()
-            apply_prompt()
+          if (has_prompt) {
+            chat$set_system_prompt(prompt)
           }
           if (!is.null(callback)) {
             callback()

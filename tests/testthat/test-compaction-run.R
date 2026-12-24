@@ -60,13 +60,12 @@ test_that("summary recovery is isolated, accounted, and preserves task fallback"
     fixed = TRUE
   )
   task_request <- task$requests()[[1]]$body
-  expect_match(
-    jsonlite::toJSON(task_request$messages[[1]]$content),
-    "Host policy remains authoritative",
-    fixed = TRUE
+  expect_identical(
+    task_request$messages[[1]]$content[[1]],
+    "Host policy remains authoritative."
   )
   expect_match(
-    jsonlite::toJSON(task_request$messages[[1]]$content),
+    task_request$messages[[2]]$content[[1]]$text,
     "export-0042 is already complete",
     fixed = TRUE
   )
@@ -941,10 +940,7 @@ test_that("automatic compaction waits for a PostCompact hook's promise before th
 test_that("a manual compact() does not wait for a PreCompact hook's promise", {
   server <- local_runtime_server(list(runtime_reply("Task response")))
   chat <- runtime_compaction_chat(server)
-  chat$set_turns(list(
-    ellmer::UserTurn("Previous task"),
-    ellmer::AssistantTurn("Previous response")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat)
   agent$add_hook(HookMatcher(
     event = "PreCompact",
@@ -963,10 +959,7 @@ test_that("a manual compact() does not wait for a PreCompact hook's promise", {
 test_that("compact(automatic = TRUE) does not wait for a PreCompact hook's promise either", {
   server <- local_runtime_server(list(runtime_reply("Task response")))
   chat <- runtime_compaction_chat(server)
-  chat$set_turns(list(
-    ellmer::UserTurn("Previous task"),
-    ellmer::AssistantTurn("Previous response")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat)
   agent$add_hook(HookMatcher(
     event = "PreCompact",
@@ -990,10 +983,7 @@ test_that("compact(automatic = TRUE) does not wait for a PreCompact hook's promi
 test_that("compact(automatic = TRUE) does not wait for a PostCompact hook's promise either", {
   server <- local_runtime_server(list(runtime_reply("Task response")))
   chat <- runtime_compaction_chat(server)
-  chat$set_turns(list(
-    ellmer::UserTurn("Previous task"),
-    ellmer::AssistantTurn("Previous response")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat)
   agent$add_hook(HookMatcher(
     event = "PostCompact",
@@ -1014,7 +1004,7 @@ test_that("compact(automatic = TRUE) does not wait for a PostCompact hook's prom
 })
 
 
-test_that("compaction IDs distinguish automatic no-ops from manual work after a run", {
+test_that("a run with nothing to compact records no compaction", {
   server <- local_runtime_server(list(runtime_reply("Task complete")))
   chat <- runtime_compaction_chat(server)
   chat$set_turns(list(
@@ -1024,8 +1014,7 @@ test_that("compaction IDs distinguish automatic no-ops from manual work after a 
   agent <- Agent$new(chat, context_policy = ContextPolicy(max_tokens = 50))
 
   result <- agent$run_sync("Continue")
-  expect_identical(agent$last_compaction()$method, "none")
-  expect_identical(agent$last_compaction()$run_id, result$run_id)
+  expect_null(agent$last_compaction())
   expect_length(server$requests(), 1L)
 
   manual <- agent$compact(keep_last = 0, summary = "Manual continuation")

@@ -1243,8 +1243,7 @@ Agent <- R6::R6Class(
       # the model, as in `$set_turns()`.
       split <- activity_split(list(user, assistant))
       notes <- note_split(split$turns, private$.notes$filter)
-      offset <- length(private$.conversation_state$retained_turns()) +
-        length(private$.chat$get_turns())
+      offset <- length(private$transcript_turns())
       private$.chat$add_turn(
         notes$turns[[1L]],
         notes$turns[[2L]],
@@ -1366,10 +1365,12 @@ Agent <- R6::R6Class(
     },
 
     #' @description Get the turns the model currently sees. After compaction
-    #'   this is shorter than `$get_turns()`, and tool results cleared by
-    #'   `$microcompact()` show their marker.
-    #' @param include_system_prompt Include the system prompt, with any
-    #'   compaction summary, as a turn.
+    #'   this is shorter than `$get_turns()`: it starts with a user message
+    #'   that holds the summary, as a [ContentRunInstruction] of kind
+    #'   `"compaction_summary"`, and the user's latest message from the
+    #'   removed turns. Tool results cleared by `$microcompact()` show their
+    #'   marker.
+    #' @param include_system_prompt Include the system prompt as a turn.
     #' @return A list of ellmer turns.
     get_context_turns = function(include_system_prompt = FALSE) {
       if (
@@ -1419,17 +1420,16 @@ Agent <- R6::R6Class(
     },
 
     #' @description Get the system prompt, as ellmer's `$get_system_prompt()`
-    #' does. After compaction it includes the conversation summary.
+    #' does.
     #' @return The system prompt or `NULL`.
     get_system_prompt = function() {
       private$.chat$get_system_prompt()
     },
 
-    #' @description Get the summary that compaction added to the system
-    #' prompt.
+    #' @description Get the summary the model has in place of the turns that
+    #' compaction removed.
     #' @return The summary text, or `NULL` if the conversation has not been
-    #'   compacted, or its summary was dropped by
-    #'   `$set_system_prompt(keep_summary = FALSE)` or `$set_turns()`.
+    #'   compacted since `$set_turns()` last replaced it.
     compaction_summary = function() {
       private$.conversation_state$summary()
     },
@@ -1439,30 +1439,17 @@ Agent <- R6::R6Class(
     #'
     #' Skills loaded with `$load_skill()` stay loaded, so their prompts are
     #' added back after `value`, in the order they were loaded. A skill whose
-    #' prompt `value` already contains is not added twice. After compaction,
-    #' the summary of the turns it removed from the model's context stays at
-    #' the end of the prompt, as compaction put it there, unless
-    #' `keep_summary` is `FALSE`. With `value = NULL`, the system prompt holds
-    #' only the loaded skills' prompts and the summary, or is `NULL` if there
-    #' are none.
+    #' prompt `value` already contains is not added twice. With
+    #' `value = NULL`, the system prompt holds only the loaded skills' prompts,
+    #' or is `NULL` if there are none.
     #' @param value The new system prompt or `NULL`.
-    #' @param keep_summary Keep the compaction summary. With `FALSE`, the
-    #'   model loses what the removed turns said unless `value` contains the
-    #'   summary.
     #' @return The agent, invisibly.
-    set_system_prompt = function(value, keep_summary = TRUE) {
+    set_system_prompt = function(value) {
       check_conversation_lease(self, NULL)
-      if (!rlang::is_bool(keep_summary)) {
-        cli_abort("{.arg keep_summary} must be TRUE or FALSE")
-      }
-      prompt <- prompt_with_skill_prompts(value, self$skills())
-      if (keep_summary) {
-        prompt <- conversation_state_prompt_with_summary(
-          prompt,
-          private$.conversation_state$summary()
-        )
-      }
-      private$.conversation_state$set_prompt(private$.chat, prompt)
+      private$.conversation_state$set_prompt(
+        private$.chat,
+        prompt_with_skill_prompts(value, self$skills())
+      )
       invisible(self)
     },
 
@@ -2128,9 +2115,11 @@ Agent <- R6::R6Class(
     #' `$get_turns()`. Errors during a run; runs compact automatically as set
     #' by the [ContextPolicy].
     #'
-    #' @param keep_last Number of recent turns to keep. `NULL` keeps as many
-    #'   recent turns as fit in `max_tokens * compact_to` of the context policy,
-    #'   starting at a user turn, or the last 4 turns if `max_tokens` is `NULL`.
+    #' @param keep_last Number of recent turns to keep. What is kept starts at
+    #'   a reply of the model and never separates a tool call from its result,
+    #'   so it can be a turn or more longer. The latest reply always stays.
+    #'   `NULL` keeps as many recent turns as fit in `max_tokens * compact_to`
+    #'   of the context policy, or the last 4 turns if `max_tokens` is `NULL`.
     #' @param summary Optional summary to use. If `NULL`, a `PreCompact` hook
     #'   can supply one; otherwise the model writes one covering decisions,
     #'   findings, files, errors and progress.
@@ -2148,9 +2137,16 @@ Agent <- R6::R6Class(
     #'    summary.
     #' 2. Asks the model to summarise the older turns, unless a summary was
     #'    supplied.
-    #' 3. Appends the summary to the system prompt under "Previous Conversation
-    #'    Summary".
-    #' 4. Keeps only the last `keep_last` turns in the model context.
+    #' 3. Replaces the older turns in the model's context with one user message:
+    #'    the summary, then the user's latest message from those turns, with
+    #'    its images and files. The system prompt and tools stay as they were.
+    #'
+    #' With Claude, the thinking in the turns that stay is taken out of the
+    #' model's context, because Claude accepts it only after the exact
+    #' conversation it was written in. `$get_turns()` still returns it.
+    #'
+    #' There is nothing to compact, and the result's `method` is `"none"`,
+    #' when the older turns hold no reply of the model.
     #'
     #' If the model can't write a summary, `$compact()` errors, unless
     #' `fallback = "text"`, which builds a plain summary from the first 200
@@ -2170,10 +2166,18 @@ Agent <- R6::R6Class(
           class = c("deputy_run_active", "deputy_error")
         )
       }
+      fallback <- match.arg(fallback, c("error", "text"))
+      keep_last <- validate_usage_limit(keep_last, "keep_last", integer = TRUE)
+      turns <- private$.chat$get_turns()
+      policy <- self$context_policy
+      first <- if (is.null(keep_last) && !is.null(policy$max_tokens)) {
+        compaction_cut_fitting(turns, compaction_target(policy))$first
+      } else {
+        compaction_cut_keeping(turns, keep_last %||% 4L)
+      }
       plan <- private$prepare_compaction(
-        keep_last,
+        first,
         summary,
-        fallback,
         automatic,
         estimated_tokens
       )

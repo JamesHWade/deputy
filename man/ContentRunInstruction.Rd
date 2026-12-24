@@ -19,6 +19,10 @@ collected, given with that instruction.
 given in part, for that answer. It is the tool's output.
 \item \code{"shortened_results"}: which large tool results were shortened for
 that answer.
+\item \code{"compaction_summary"}: the summary that stands for the turns
+compaction removed, before the user's latest message from them.
+\item \code{"approval_continuation"}: the message that goes on after
+\code{Agent$resume_approval()}.
 \item \code{"stop_hook"}: the message of a \code{\link[=HookResultStop]{HookResultStop()}} that sends a run on.
 \item \code{"hook_context"}: the \code{additional_context} of a \code{\link[=HookResultPreToolUse]{HookResultPreToolUse()}}
 or \code{\link[=HookResultPostToolUse]{HookResultPostToolUse()}}, after the tool results it came with.

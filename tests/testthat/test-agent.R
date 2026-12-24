@@ -421,7 +421,8 @@ test_that("Agent sessions preserve cumulative compaction context", {
   source_chat$set_turns(list(
     create_mock_user_turn("Original question"),
     create_mock_assistant_turn("Original answer"),
-    create_mock_user_turn("Follow-up")
+    create_mock_user_turn("Follow-up"),
+    create_mock_assistant_turn("Follow-up answer")
   ))
   source <- Agent$new(chat = source_chat)
   source$compact(keep_last = 1L, summary = "Saved cumulative summary")
@@ -563,9 +564,12 @@ test_that("compact accepts custom summary", {
     agent$compact(keep_last = 2, summary = "Custom summary here")
   })
 
-  # Verify system prompt was updated with custom summary
-  prompt <- mock_chat$get_system_prompt()
-  expect_true(grepl("Custom summary here", prompt))
+  message <- compaction_message(agent)
+  expect_match(message$summary, "Custom summary here", fixed = TRUE)
+  # The question of the kept answer goes with the summary, as it was sent.
+  expect_identical(message$request, mock_turns[[5L]]@contents)
+  expect_identical(agent$get_context_turns()[-1L], mock_turns[6L])
+  expect_null(mock_chat$get_system_prompt())
 })
 
 test_that("generate_fallback_summary creates text summary", {
@@ -591,19 +595,12 @@ test_that("generate_fallback_summary creates text summary", {
 
 test_that("deterministic fallback carries prior compaction context forward", {
   chat <- create_compaction_mock_chat(chat_error = "provider failed")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "Earlier compacted context")
   chat$set_turns(c(
     chat$get_turns(),
-    list(
-      create_mock_assistant_turn("A2"),
-      create_mock_user_turn("Q3")
-    )
+    list(create_mock_user_turn("Q3"), create_mock_assistant_turn("A3"))
   ))
 
   result <- suppressWarnings(suppressMessages(
