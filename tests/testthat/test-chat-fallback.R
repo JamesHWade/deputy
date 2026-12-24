@@ -397,3 +397,60 @@ test_that("a real connection failure retains dispatch evidence for fallback", {
   expect_length(runtime_events(agent, "fallback"), 1L)
   expect_identical(agent$last_run()$usage$requests, 2L)
 })
+
+test_that("a fallback model isn't sent another model's reasoning", {
+  withr::local_options(ellmer_max_tries = 1)
+  for (formats in list(
+    c("claude", "openai"),
+    c("openai", "claude"),
+    c("claude", "gemini")
+  )) {
+    down <- local_wire_model(
+      formats[[1]],
+      list("First answer.", runtime_failure())
+    )
+    up <- local_wire_model(
+      formats[[2]],
+      list("Second answer.", "Third answer.")
+    )
+    agent <- Agent$new(down$chat(), fallback_chats = list(up$chat()))
+    agent$run_sync("One")
+    expect_identical(trimws(agent$run_sync("Two")$response), "Second answer.")
+    first <- wire_json(up$bodies()[[1]])
+    expect_match(first, "First answer.", fixed = TRUE)
+    expect_no_match(first, "Reasoning 1|signed-1|thinking>")
+    # Its own reasoning goes with its next request.
+    agent$run_sync("Three")
+    expect_only_grows(up$bodies(), 2L)
+  }
+})
+
+test_that("a fallback keeps track of turns when one held only reasoning", {
+  withr::local_options(ellmer_max_tries = 1)
+  down <- local_wire_model("claude", list(runtime_failure()))
+  up <- local_wire_model("openai", list("An answer."))
+  agent <- Agent$new(
+    down$chat(),
+    fallback_chats = list(up$chat()),
+    notes = function(content) {
+      inherits(content, "ellmer::ContentImageRemote")
+    }
+  )
+  agent$set_turns(list(
+    ellmer::UserTurn(list(ellmer::ContentText("First"))),
+    ellmer::AssistantTurn(list(ellmer::ContentThinking("stopped thinking"))),
+    ellmer::UserTurn(list(ellmer::ContentText("Second"))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Before.")))
+  ))
+  agent$add_note(4, ellmer::content_image_url("https://example.org/note.png"))
+
+  result <- agent$run_sync("Third")
+  expect_identical(trimws(result$response), "An answer.")
+  turns <- agent$get_turns()
+  expect_length(turns, 5L)
+  expect_identical(turns[[3]]@contents[[1]]@text, "Before.")
+  expect_identical(
+    turns[[3]]@contents[[2]]@url,
+    "https://example.org/note.png"
+  )
+})

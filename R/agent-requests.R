@@ -432,13 +432,25 @@ try_chat_fallback <- function(agent, condition, messages) {
     replacement,
     private$.chat$get_system_prompt()
   )
-  sent <- state$dispatch_turns
+  sent <- portable_turns(state$dispatch_turns)
+  kept <- attr(sent, "kept")
+  attr(sent, "kept") <- NULL
   left_out <- lost_uploads(c(sent, messages), private$.chat, replacement)
   if (!is.null(left_out)) {
     sent <- replace_uploads(sent)
     messages <- replace_uploads(messages)
-    state$dispatch_turns <- sent
   }
+  # Nothing of this run is in these turns yet, so the turns dropped are all
+  # from before it.
+  dropped <- length(state$dispatch_turns) - length(sent)
+  for (count in c(
+    "turns_before",
+    "request_turns_before",
+    "transcript_turns_before"
+  )) {
+    state[[count]] <- state[[count]] - dropped
+  }
+  state$dispatch_turns <- sent
   replacement$set_turns(sent)
   # Adapt the current registry again to retain the same authority and working
   # directory. The replacement never imports executable tools from a template.
@@ -447,6 +459,7 @@ try_chat_fallback <- function(agent, condition, messages) {
   unmark_chat_owner(private$.chat, agent)
   mark_chat_owner(replacement, agent)
   private$.chat <- replacement
+  move_turn_positions(private, kept)
   replacement$on_tool_request(private$handle_tool_request)
   replacement$on_tool_result(private$handle_tool_result)
   rebind_tool_observers(agent)
@@ -595,16 +608,8 @@ replace_agent_chat <- function(agent, chat) {
     )
     rlang::cnd_signal(moved)
   }
-  # Microcompacted results are keyed by position; dropped turns shift them.
-  # Remap the state only after the destination Chat has been rewired.
-  private$.conversation_state$remap_context(chat, kept)
-  offset <- private$.conversation_state$position_offset(chat)
-  private$.activity_overlay <- overlay_remap(
-    private$.activity_overlay,
-    kept,
-    offset
-  )
-  private$.note_overlay <- overlay_remap(private$.note_overlay, kept, offset)
+  # Only after the destination Chat has been rewired.
+  move_turn_positions(private, kept)
   unmark_chat_owner(old, agent)
   mark_chat_owner(chat, agent)
   # Fallbacks start again from the new primary Chat.
@@ -659,6 +664,20 @@ portable_turns <- function(turns) {
   })
   kept <- which(!vapply(turns, is.null, logical(1)))
   structure(turns[kept], kept = kept)
+}
+
+# What an Agent keeps by a turn's position, such as cleared tool results and
+# notes, moves with the turns of its new Chat. `kept` is from portable_turns().
+move_turn_positions <- function(private, kept) {
+  private$.conversation_state$remap_context(private$.chat, kept)
+  offset <- private$.conversation_state$position_offset(private$.chat)
+  private$.activity_overlay <- overlay_remap(
+    private$.activity_overlay,
+    kept,
+    offset
+  )
+  private$.note_overlay <- overlay_remap(private$.note_overlay, kept, offset)
+  invisible(NULL)
 }
 
 # ellmer resets a cancelled controller when a stream starts. A governed stream

@@ -1,5 +1,10 @@
 # deputy (development version)
 
+* A fallback Chat no longer gets the reasoning of the model that failed. A
+  fallback from Claude to OpenAI sent it as a message of its own, which made the
+  request invalid, and a fallback from OpenAI to Claude sent the reasoning as if
+  it had been part of the answer (#375).
+
 * `subagent_chat_history()` compresses the subagent records it saves, so they
   take much less of the chat's history. `max_bytes` still counts them before
   compression. Records saved earlier still open, and are compressed the next

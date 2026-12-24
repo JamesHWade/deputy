@@ -90,9 +90,10 @@ Agent <- R6::R6Class(
     #'   request fails with a transient error (a network failure or HTTP 408,
     #'   429, 500, 502, 503 or 504) before the run has received any response or
     #'   called any tool. Each must have no turns or tools; the agent copies it
-    #'   and gives it the agent's system prompt, history and tools. A file
-    #'   uploaded with another provider, address or credentials is replaced by a
-    #'   note that names it, because the fallback can't open it. Once used, a
+    #'   and gives it the agent's system prompt, history and tools. The history
+    #'   comes without the model's reasoning, which only its own provider
+    #'   accepts, and a file uploaded with another provider, address or
+    #'   credentials is replaced by a note that names it. Once used, a
     #'   fallback stays in use for later runs. Compaction summaries don't use
     #'   these; see `summary_fallback_chats` in [ContextPolicy()].
     #' @param approval_dir A directory, which must already exist, where tool
