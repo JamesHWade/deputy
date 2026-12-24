@@ -13,9 +13,9 @@ library(deputy)
 ```
 
 Deputy leaves provider requests to ellmer: connections, retries, timeouts and
-model parameters. It adds the things an agent needs on top of that: a second
-provider to try when the first is down, a record of every request, and
-OpenTelemetry spans that tie model calls to the run that made them.
+[model settings](model-settings.html). It adds the things an agent needs on top
+of that: a second provider to try when the first is down, a record of every
+request, and OpenTelemetry spans that tie model calls to the run that made them.
 
 ## Fall back to another provider
 
