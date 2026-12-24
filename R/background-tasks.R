@@ -404,6 +404,13 @@ composition_tool_delegates <- function(tool) {
     is.null(attr(source, "deputy_background_control", exact = TRUE))
 }
 
+# Whether it starts one that runs in the background, within `background_tools()`
+# limits of its own.
+composition_tool_starts_background <- function(tool) {
+  source <- runtime_source_tool(tool)
+  !is.null(attr(source, "deputy_background_invoke", exact = TRUE))
+}
+
 background_state <- function(owner) {
   state <- owner$.__enclos_env__$private$.background
   if (is.null(state)) {
