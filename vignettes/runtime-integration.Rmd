@@ -50,8 +50,10 @@ adapt content that a fallback provider can't accept.
 
 Automatic compaction has its own fallback list,
 `ContextPolicy(summary_fallback_chats = )`; see [Conversations and
-context](conversations.html). A lead agent's fallbacks apply to the lead only;
-subagents use the provider the lead is currently on.
+context](conversations.html). A lead agent's fallbacks apply to the lead only.
+A subagent that copies the lead's chat uses the provider the lead is currently
+on. A subagent with a `"provider/model"` on the lead's first provider keeps that
+chat's connection and account settings.
 
 ## Retries and timeouts
 

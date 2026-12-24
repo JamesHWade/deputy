@@ -58,9 +58,10 @@ use. \code{context} holds the delegation's IDs, the subagent's name and run
 context, the lead's \code{delegation_scope} as \code{scope}, and the working
 directory. Return a chat no agent is using, not the lead's. The
 subagent runs on a copy of it, without its turns, tools and tool
-callbacks, and with its own system prompt and tools. Without it,
-Deputy copies the lead's chat or calls \code{\link[ellmer:chat]{ellmer::chat()}}, as the
-definition's \code{model} says.}
+callbacks, and with its own system prompt and tools. Deputy doesn't
+compare its endpoint or settings with the lead's. Without this function,
+Deputy copies the lead's chat or creates a new one, as the \code{model} of
+the \link[=agent_definition]{definition} says.}
 }
 \value{
 A \code{DelegationPolicy} object.

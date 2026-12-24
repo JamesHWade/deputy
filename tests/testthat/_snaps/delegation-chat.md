@@ -11,7 +11,7 @@
     Code
       LeadAgent$new(create_mock_chat(), sub_agents = list(inherit))
     Condition
-      Error in `private$check_definition_params()`:
+      Error in `private$check_definition_chat()`:
       ! AgentDefinition "a" has `params`, but its model copies the lead's chat, which keeps the lead's params.
       i Give the lead a `DelegationPolicy(chat = )` function that builds the subagent's chat, or use a "provider/model" model.
 

@@ -55,6 +55,7 @@ deputy/
 │   ├── delegation-manifest.R # Initial receipts and context inspection
 │   ├── context-fork.R       # Authorized host-selected native history snapshots
 │   ├── delegation-binding.R # Host governance and child resource ownership
+│   ├── request-settings.R  # Lead chat settings a provider/model subagent keeps or is refused over
 │   ├── delegation-content-records.R # Portable content record/replay, duration and sizing
 │   ├── delegation-inspection.R # Compact outcomes, authorized history and disclosure
 │   ├── delegation-lifecycle.R # Shared live records and child settlement
@@ -561,7 +562,11 @@ every subagent's Chat (parallel responders included); the result is treated
 like a clone and refused if it is the lead's or owned by a live Agent.
 `AgentDefinition(params = )` holds standard `ellmer::params()`; clone-form
 definitions with params need that factory. Manifests (schema 2) record
-`provider` and `params` (ADR-0037).
+`provider` and `params` (ADR-0037). Without that factory, a `provider/model`
+definition on the lead's provider reuses the lead's `Provider` and its
+`account_request_fields`; on another provider it is refused when the lead has a
+residency field or a non-public endpoint (`R/request-settings.R`). Settings left
+out are reported by name, never by value.
 
 ### Child inspection
 

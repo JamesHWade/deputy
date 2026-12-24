@@ -14,6 +14,7 @@ remain stable as these internal modules evolve.
 | LeadAgent internal prompt, child setup and policy helpers | `R/agents-multi-helpers.R` |
 | Immutable briefs and bounded scoped evidence preparation | `R/delegation-input.R` |
 | Host governance forwarding, resource leases and owned cleanup | `R/delegation-binding.R` |
+| Lead chat settings carried to, or refused for, a `provider/model` subagent | `R/request-settings.R` |
 | Portable content record/replay, duration projection and sizing | `R/delegation-content-records.R` |
 | Compact outcomes, authorized disclosure and history replay | `R/delegation-inspection.R` |
 | Bounded child events and independent observation cursors | `R/delegation-observation.R` |

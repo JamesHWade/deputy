@@ -156,8 +156,8 @@ normalize_agent_definitions <- function(definitions, arg = "sub_agents") {
 #' @param model Model to use. `"inherit"` (the default) uses a copy of the
 #'   lead's chat. A bare model id such as `"gpt-6.2-sol"` keeps the lead's
 #'   provider and credentials but switches the model. A `"provider/model"`
-#'   string such as `"anthropic/claude-sonnet-5-5"` creates a new chat with
-#'   [ellmer::chat()].
+#'   string such as `"anthropic/claude-sonnet-5-5"` creates a new chat; see
+#'   "Settings from the lead's chat".
 #' @param skills List of [Skill] objects or skill directory paths to load.
 #' @param disallowed_tools Names of tools to remove from the subagent,
 #'   including tools from skills. Case is ignored.
@@ -181,6 +181,28 @@ normalize_agent_definitions <- function(definitions, arg = "sub_agents") {
 #'   definition with `params` and such a model needs a lead whose
 #'   [DelegationPolicy] has a `chat` function, which receives the definition
 #'   and applies them. `extra_args` aren't supported.
+#'
+#' @section Settings from the lead's chat:
+#' With `"inherit"` or a bare model id, the subagent has all the settings of
+#' the lead's chat. With a `"provider/model"`:
+#'
+#' * On the lead's provider, the subagent keeps the lead's endpoint,
+#'   credentials, headers and service tier. It also keeps request fields about
+#'   the account or its user, such as `inference_geo`, `store`, `metadata`,
+#'   `user` and `safety_settings`. Fields that belong to a model, such as
+#'   Claude's `thinking`, are left out. ellmer makes a new connection for each
+#'   Azure, Bedrock and Portkey model, so credentials for those come from the
+#'   environment.
+#' * On another provider, the subagent starts from that provider's defaults.
+#'   This is an error when the lead's chat limits where its requests go. That
+#'   means it has an `inference_geo` or OpenRouter `provider` field, or its
+#'   endpoint isn't the public API of a company that serves its own models:
+#'   for example a gateway, a cloud account, a regional endpoint or a local
+#'   server.
+#'
+#' A warning names the settings a subagent runs without, once per session. To
+#' choose the settings yourself, or to allow a subagent that is refused, use
+#' the `chat` function of [DelegationPolicy()].
 #'
 #' @details
 #' An `AgentDefinition` is read-only; read its fields with `$`. To change a

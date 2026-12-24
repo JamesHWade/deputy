@@ -145,11 +145,11 @@ for subagent tool calls. List other events in `observers` to forward those too.
 
 ### Build each subagent's chat
 
-By default a subagent's chat is a copy of the lead's, or a new chat from
-`ellmer::chat()` when its definition names a `"provider/model"`. Give the
-policy a `chat` function to build it yourself, for example to keep your own
-provider, endpoint and credentials while running a subagent at a lower
-reasoning effort than the lead:
+By default a subagent's chat is a copy of the lead's, or a new chat when its
+definition names a `"provider/model"`. On the lead's provider the new chat keeps
+the lead's connection and account settings. Give the policy a `chat` function to
+build it yourself, for example to keep your own provider, endpoint and
+credentials while running a subagent at a lower reasoning effort than the lead:
 
 ```{r}
 policy <- DelegationPolicy(
@@ -170,6 +170,12 @@ the lead's. The subagent runs on a copy of it, without its turns, tools and
 tool callbacks. If the function fails,
 the delegation fails before any request. It builds the chats for
 `$parallel_delegate()` too.
+
+You also need this function to use another provider when the lead's chat limits
+where requests go, for example with a gateway or a data residency setting.
+Deputy refuses such a definition otherwise. It doesn't check the chat your
+function returns, so set the endpoint, residency and user identifiers you need
+on that chat.
 
 ### Subagents that ask questions
 

@@ -394,6 +394,10 @@ try_chat_fallback <- function(agent, condition) {
   remove_request_callbacks(private$.chat)
   unmark_chat_owner(private$.chat, agent)
   mark_chat_owner(replacement, agent)
+  private$.fallback_settings <- c(
+    list(chat_request_settings(private$.chat)),
+    private$.fallback_settings
+  )
   private$.chat <- replacement
   replacement$on_tool_request(private$handle_tool_request)
   replacement$on_tool_result(private$handle_tool_result)
@@ -564,6 +568,7 @@ replace_agent_chat <- function(agent, chat) {
   mark_chat_owner(chat, agent)
   # Fallbacks start again from the new primary Chat.
   private$.fallback_position <- 0L
+  private$.fallback_settings <- list()
   private$mark_usage_stale()
   # The Agent now runs on the new Chat, so failing to clear the old one is
   # reported rather than presented as a failed swap.

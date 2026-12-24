@@ -185,6 +185,7 @@ Agent <- R6::R6Class(
       )
       validate_chat(chat)
       private$.fallback_chats <- normalize_fallback_chats(fallback_chats, chat)
+      private$.fallback_settings <- list()
 
       agent_id <- validate_deputy_id(
         agent_id %||% new_deputy_id("agent_"),
@@ -2512,6 +2513,9 @@ Agent <- R6::R6Class(
       .chat = NULL,
       .fallback_chats = list(),
       .fallback_position = 0L,
+      # Request settings of the Chats a fallback replaced, newest first
+      # (R/request-settings.R).
+      .fallback_settings = list(),
       .permissions = NULL,
       .trusted_results = NULL,
       # Delegated children receive the lead's tree view: designated tools may

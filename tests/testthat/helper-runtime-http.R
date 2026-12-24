@@ -360,7 +360,11 @@ fixture_server_main <- function(directory, token) {
       simplifyVector = FALSE
     )
     if (identical(fixture$record, "runtime")) {
-      entry <- list(body = request, path = path)
+      entry <- list(
+        body = request,
+        path = path,
+        headers = as.list(req$HEADERS)
+      )
       name <- sprintf("%04d.rds", count)
     } else {
       entry <- request
