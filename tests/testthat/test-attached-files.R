@@ -514,3 +514,57 @@ test_that("a saved session keeps uploads and the list of removed files", {
   }))
   expect_identical(uris, c("file_old", "file_new"))
 })
+
+test_that("a file left behind on another account stays on the list", {
+  first <- local_wire_model("claude", list("It covers Q3.", "Yes."))
+  second <- local_wire_model("claude", list("Sure.", "Fine.", "No."))
+  agent <- Agent$new(first$chat())
+  agent$chat(test_upload(), "Summarize the report")
+  agent$chat("Is it good?")
+  agent$compact(keep_last = 1, summary = "The report covers Q3.")
+  agent$set_chat(second$chat())
+  agent$chat("Go on")
+  agent$chat("And more")
+  agent$compact(keep_last = 1, summary = "It is good.")
+  agent$chat("What about Q4?")
+
+  said <- wire_user_text(utils::tail(second$bodies(), 1L)[[1L]])
+  listed <- grep("report.pdf", said, value = TRUE, fixed = TRUE)
+  expect_length(listed, 1L)
+  expect_match(
+    listed,
+    paste0(
+      "- \"report.pdf\" (application/pdf), attached to the message ",
+      "\"Summarize the report\""
+    ),
+    fixed = TRUE
+  )
+  expect_no_match(listed, "You can't open this file", fixed = TRUE)
+})
+
+test_that("a wrap-up asked for during a fallback leaves uploads out too", {
+  withr::local_options(ellmer_max_tries = 1)
+  down <- local_wire_model("openai", list(runtime_failure()))
+  backup <- local_wire_model("claude", list("Fallback answer."))
+  agent <- NULL
+  # The credentials are asked for while the first request is being made.
+  chat <- ellmer::chat_openai(
+    model = "gpt-6.2-sol",
+    base_url = down$chat()$get_provider()@base_url,
+    credentials = function() {
+      if (isTRUE(agent_private(agent)$run_active)) {
+        agent$request_wrap_up("The user is waiting")
+      }
+      "fixture"
+    },
+    echo = "none"
+  )
+  agent <- Agent$new(chat, fallback_chats = list(backup$chat()))
+  result <- agent$run_sync(list(test_upload(), "Summarize the report"))
+
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_identical(trimws(result$response), "Fallback answer.")
+  body <- wire_json(backup$bodies()[[1L]])
+  expect_no_match(body, "file_report", fixed = TRUE)
+  expect_match(body, "You can't open this file", fixed = TRUE)
+})

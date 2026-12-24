@@ -577,3 +577,24 @@ test_that("a session saved after a wrap-up goes on as it was sent", {
 
   expect_only_grows(model$bodies(), requests = 4L)
 })
+
+test_that("requests that gave no answer still count in the run's usage", {
+  local_quiet_tools()
+  model <- local_wire_model("claude", list(wire_call("look")))
+  agent <- Agent$new(
+    model$chat(),
+    tools = list(wire_tool()),
+    permissions = permissions_full(),
+    prices = list("claude-opus-5-6" = c(input = 1, output = 2)),
+    usage_limits = UsageLimits(max_requests = 1)
+  )
+  result <- agent$run_sync("Go")
+
+  sent <- length(model$bodies())
+  expect_identical(sent, 4L)
+  expect_false(isTRUE(result$ending$wrapped_up))
+  # Each reply is 10 tokens in and 5 out.
+  expect_equal(result$usage$requests, sent)
+  expect_equal(result$usage$total_tokens, 15 * sent)
+  expect_equal(result$usage$cost_usd, sent * (10 * 1 + 5 * 2) / 1e6)
+})

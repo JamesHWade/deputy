@@ -231,7 +231,8 @@ load_offered_skill <- function(agent, tool, name) {
     return(paste0(
       "The instructions of skill `",
       entry$skill$name,
-      "` are already in this conversation. Follow them."
+      "` are already in this conversation. Follow them. If you can't find ",
+      "them, load the skill again."
     ))
   }
   text

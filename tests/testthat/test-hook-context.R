@@ -359,3 +359,41 @@ test_that("hook context said before an approval pause goes on with it", {
     c("Go", labelled("Mind the gap."))
   )
 })
+
+test_that("the run after a hook stopped one answers", {
+  withr::local_options(warn = -1)
+  stop_with_text <- list(
+    PreToolUse = function(...) {
+      HookResultPreToolUse(continue = FALSE, additional_context = "In euros.")
+    },
+    PostToolUse = function(...) {
+      HookResultPostToolUse(continue = FALSE, additional_context = "In euros.")
+    }
+  )
+  for (event in names(stop_with_text)) {
+    model <- local_wire_model("claude", list(wire_call("look"), "Two."))
+    # With an `approval_dir`, a stopped round's result is not kept.
+    dir <- withr::local_tempdir()
+    Sys.chmod(dir, "700")
+    agent <- Agent$new(
+      model$chat(),
+      tools = list(ellmer::tool(
+        function() "small result",
+        name = "look",
+        description = "Look",
+        convert = FALSE
+      )),
+      permissions = permissions_full(),
+      approval_dir = dir
+    )
+    agent$add_hook(HookMatcher(event, callback = stop_with_text[[event]]))
+    first <- agent$run_sync("First")
+    second <- agent$run_sync("Second")
+
+    expect_identical(first$stop_reason, "hook_requested_stop")
+    expect_identical(trimws(second$response), "Two.")
+    bodies <- model$bodies()
+    expect_length(bodies, 2L)
+    expect_length(grep("In euros.", wire_user_text(bodies[[2]])), 1L)
+  }
+})

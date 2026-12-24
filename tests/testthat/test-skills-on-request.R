@@ -251,7 +251,10 @@ test_that("a skill still in the conversation is not sent twice", {
   expect_match(results[[1]], "List bugs first")
   expect_identical(
     results[[2]],
-    "The instructions of skill `code-review` are already in this conversation. Follow them."
+    paste(
+      "The instructions of skill `code-review` are already in this conversation.",
+      "Follow them. If you can't find them, load the skill again."
+    )
   )
 })
 

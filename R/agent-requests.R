@@ -117,9 +117,16 @@ request_start_async <- function(agent, private, turns) {
     state <- private$current_run_state
     pending <- utils::tail(turns, 1L)[[1L]]
     # A round's results go on with what hooks said about its calls.
+    # A message that follows a stopped round holds both already.
     from_hooks <- private$.hook_context
+    unsent_context <- function() {
+      Filter(
+        function(text) !hook_context_sent(text, list(pending)),
+        waiting_hook_context(agent)
+      )
+    }
     context <- if (!is.null(state) && has_tool_results(pending)) {
-      waiting_hook_context(agent)
+      unsent_context()
     }
     start_request <- function(ignored = NULL) {
       if (length(context)) {
@@ -131,7 +138,7 @@ request_start_async <- function(agent, private, turns) {
       # A hook may have repeated what the removed turns said.
       if (!is.null(compacted) && has_tool_results(pending)) {
         private$.hook_context <- from_hooks
-        context <<- waiting_hook_context(agent)
+        context <<- unsent_context()
       }
       start_request()
     }
@@ -614,6 +621,8 @@ try_chat_fallback <- function(agent, condition, messages) {
   if (!is.null(files_left_out)) {
     turns <- replace_uploads(turns)
     messages <- replace_uploads(messages)
+    # A wrap-up asked for before the first answer sends these.
+    state$run_messages <- replace_uploads(state$run_messages)
   }
   retained_lost <- !is.null(lost_uploads(
     private$.conversation_state$retained_turns(),

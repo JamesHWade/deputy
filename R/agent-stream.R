@@ -508,6 +508,10 @@ governed_stream_go_on <- function(
   stream_type
 ) {
   # The result's response is the last pass's text.
+  stream_state$sent_on <- list(
+    response_parts = stream_state$response_parts,
+    requests = stream_state$task_requests
+  )
   stream_state$response_parts <- character()
   stream_state$structured_output <- NULL
   governed_stream_start_pass(
@@ -519,6 +523,20 @@ governed_stream_go_on <- function(
     stream_type = stream_type,
     empty_on_stop = TRUE
   )
+}
+
+# A pass that a limit ended before its first request asked the model nothing, so
+# the run keeps the answer it was sent on with.
+governed_stream_keep_answer <- function(stream_state) {
+  sent_on <- stream_state$sent_on
+  stream_state$sent_on <- NULL
+  if (
+    !is.null(sent_on) &&
+      identical(stream_state$task_requests, sent_on$requests)
+  ) {
+    stream_state$response_parts <- sent_on$response_parts
+  }
+  invisible(NULL)
 }
 
 # A Stop hook may send an answered run on. Nothing else is sent on: a run
@@ -772,6 +790,7 @@ governed_run_stream <- coro::async_generator(function(
     if (isTRUE(is_generator)) {
       close_model_stream(stream)
     }
+    governed_stream_keep_answer(stream_state)
     if (isTRUE(stream_state$wrap_up_active)) {
       restore_error <- limit_wrap_up_end(agent, stream_state)
       if (!is.null(restore_error)) {

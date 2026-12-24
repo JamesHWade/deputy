@@ -4023,3 +4023,39 @@ test_that("a stopped subagent still hands back when the grace timer fires late",
   expect_true(isTRUE(outcome$runtime$handed_back))
   expect_identical(outcome$answer, gathered)
 })
+
+test_that("a stopped round keeps each result with its call when calls share an ID", {
+  # Vertex AI gives all calls of a tool the tool's name as ID.
+  cities <- c("Rome", "Oslo", "Lima")
+  server <- local_runtime_server(list(
+    runtime_tool_calls_reply(lapply(cities, function(city) {
+      list(id = "forecast", name = "forecast", arguments = list(city = city))
+    })),
+    runtime_reply("Done.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function(city) paste("Sunny in", city),
+      name = "forecast",
+      description = "Weather",
+      arguments = list(city = ellmer::type_string("City"))
+    )),
+    permissions = permissions_full()
+  )
+  agent$add_hook(HookMatcher("PostToolUse", callback = function(...) {
+    HookResultPostToolUse(continue = FALSE)
+  }))
+  stopped <- agent$run_sync("Go")
+  agent$run_sync("Go on")
+
+  expect_identical(stopped$stop_reason, "hook_requested_stop")
+  sent <- Filter(
+    function(message) identical(message$role, "tool"),
+    server$requests()[[2L]]$body$messages
+  )
+  expect_identical(
+    vapply(sent, function(message) message$content, character(1)),
+    paste("Sunny in", cities)
+  )
+})
