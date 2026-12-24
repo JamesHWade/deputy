@@ -79,17 +79,18 @@ governed_compaction_async <- coro::async(function(
   if (is.null(estimated) || estimated <= threshold) {
     return(NULL)
   }
-  keep_last <- private$compaction_keep_last(
-    messages,
-    floor(policy$max_tokens * policy$compact_to),
-    # Subsets use the same source as the full estimate, so a provider count
-    # is never compared with a character estimate.
-    estimate = identical(estimate$source, "estimate")
-  )
+  target <- compaction_target(policy)
+  cut <- compaction_cut_fitting(private$.chat$get_turns(), target, messages)
+  # A long system prompt, tool list or user message can hold the context above
+  # the threshold on its own. Compacting then on every request would cost a
+  # summary and the prompt cache each time, for one round removed. So it waits
+  # until there is as much to remove as it keeps.
+  if (is.null(cut) || cut$removed < target) {
+    return(NULL)
+  }
   plan <- private$prepare_compaction(
-    keep_last,
+    cut$first,
     NULL,
-    policy$fallback,
     TRUE,
     estimated,
     wait = TRUE
@@ -146,6 +147,11 @@ governed_compaction_async <- coro::async(function(
 
 compaction_threshold <- function(policy, mid_run) {
   if (isTRUE(mid_run)) policy$max_tokens_in_run else policy$max_tokens
+}
+
+# About how many tokens of recent turns stay after a compaction.
+compaction_target <- function(policy) {
+  floor(policy$max_tokens * policy$compact_to)
 }
 
 compaction_can_continue <- function(agent) {

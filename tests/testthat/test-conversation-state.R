@@ -40,6 +40,7 @@ test_that("compaction after provider fallback uses the active Chat clone", {
   primary <- local_runtime_server(list(runtime_failure()))
   backup <- local_runtime_server(list(
     runtime_reply("Fallback task response"),
+    runtime_reply("Second response"),
     runtime_reply("Fallback summary", stream = FALSE)
   ))
   agent <- Agent$new(
@@ -48,6 +49,7 @@ test_that("compaction after provider fallback uses the active Chat clone", {
   )
 
   result <- agent$run_sync("Continue the task")
+  agent$run_sync("And then?")
   before <- agent$get_turns()
   compaction <- agent$compact(keep_last = 0L)
 
@@ -56,8 +58,8 @@ test_that("compaction after provider fallback uses the active Chat clone", {
   expect_identical(compaction$method, "llm")
   expect_identical(trimws(compaction$summary), "Fallback summary")
   expect_length(primary$requests(), 1L)
-  expect_length(backup$requests(), 2L)
-  expect_length(agent$get_context_turns(), 0L)
+  expect_length(backup$requests(), 3L)
+  expect_length(agent$get_context_turns(), 2L)
   expect_identical(agent$get_turns(), before)
 })
 
@@ -216,7 +218,7 @@ test_that("failed session installation preserves compacted receiver state", {
 
 test_that("failed same-Chat initialization preserves compacted state", {
   chat <- create_compaction_mock_chat()
-  chat$set_turns(conversation_state_turns())
+  chat$set_turns(c(compaction_exchanges(1L), conversation_state_turns()))
   agent <- Agent$new(
     chat = chat,
     system_prompt = "Receiver prompt"
@@ -231,7 +233,7 @@ test_that("failed same-Chat initialization preserves compacted state", {
   )
   before_prompt <- agent$get_system_prompt()
   before_values <- conversation_state_result_values(agent$get_turns())
-  expect_match(before_prompt, "Receiver summary", fixed = TRUE)
+  expect_identical(agent$compaction_summary(), "Receiver summary")
   expect_true(
     "[receiver cleared]" %in%
       conversation_state_result_values(agent$get_context_turns())
@@ -278,7 +280,7 @@ test_that("failed same-Chat initialization preserves compacted state", {
     conversation_state_result_values(agent$get_turns()),
     before_values
   )
-  expect_match(agent$get_system_prompt(), "Retry summary", fixed = TRUE)
+  expect_identical(agent$compaction_summary(), "Retry summary")
 })
 
 test_that("a stale automatic plan is rejected before catalogs are written", {
@@ -292,7 +294,8 @@ test_that("a stale automatic plan is rejected before catalogs are written", {
   chat$set_turns(list(
     ellmer::UserTurn(paste("Keep", reference)),
     ellmer::AssistantTurn("Kept."),
-    create_mock_user_turn("Latest question")
+    create_mock_user_turn("Latest question"),
+    create_mock_assistant_turn("Latest answer")
   ))
   agent <- Agent$new(chat = chat)
   handles_called <- FALSE
@@ -303,7 +306,7 @@ test_that("a stale automatic plan is rejected before catalogs are written", {
     }
   )
   private <- agent$.__enclos_env__$private
-  plan <- private$prepare_compaction(1L, NULL, "error", TRUE, NULL)
+  plan <- private$prepare_compaction(4L, NULL, TRUE, NULL)
   replacement <- list(ellmer::UserTurn("Host replacement"))
   agent$set_turns(replacement)
 
@@ -337,7 +340,7 @@ test_that("re-initializing with a different Chat starts a new conversation", {
     lapply(other_turns, ellmer::contents_record)
   )
   expect_identical(agent$get_context_turns(), agent$get_turns())
-  expect_no_match(agent$get_system_prompt(), "First summary", fixed = TRUE)
+  expect_null(agent$compaction_summary())
 })
 
 test_that("a bad argument to initialize() keeps the previous conversation", {
@@ -373,7 +376,7 @@ test_that("a bad argument to initialize() keeps the previous conversation", {
     before_turns
   )
   expect_identical(agent$get_system_prompt(), before_prompt)
-  expect_length(agent$get_context_turns(), 2L)
+  expect_identical(agent$compaction_summary(), "First summary")
 })
 
 test_that("a failed switch to another Chat keeps ownership of the first", {

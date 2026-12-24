@@ -23,7 +23,8 @@ test_that("native shinychat history retains later replies across repeated compac
         function(message) identical(message$role, "user"),
         request$messages
       )
-      question <- tail(users, 1L)[[1L]]$content[[1L]]$text
+      # After a compaction the summary comes before the question.
+      question <- tail(tail(users, 1L)[[1L]]$content, 1L)[[1L]]$text
       if (
         question %in%
           c("First later question", "Second later question") &&
@@ -264,18 +265,22 @@ test_that("conversation and model views survive repeated compaction and replacem
   agent$compact(keep_last = 2L, summary = "First summary")
   expect_identical(agent$get_turns(), original)
   expect_identical(agent$turns(), original)
-  expect_identical(agent$get_context_turns(), tail(original, 2L))
+  expect_identical(
+    compaction_message(agent)$request,
+    create_mock_user_turn("Question two")@contents
+  )
+  expect_identical(agent$get_context_turns()[-1L], tail(original, 1L))
   with_system <- agent$get_turns(include_system_prompt = TRUE)
   expect_identical(with_system[-1L], original)
   expect_identical(with_system[[1L]]@role, "system")
-  expect_match(with_system[[1L]]@text, "First summary", fixed = TRUE)
+  expect_identical(with_system[[1L]]@text, "Host instructions")
   agent$add_turn(
     create_mock_user_turn("Question three"),
     create_mock_assistant_turn("Answer three")
   )
   agent$compact(keep_last = 0L, summary = "Second summary")
   expect_length(agent$get_turns(), 6L)
-  expect_length(agent$get_context_turns(), 0L)
+  expect_length(agent$get_context_turns(), 2L)
   expect_identical(agent$last_turn()@text, "Answer three")
   expect_identical(agent$last_turn("user")@text, "Question three")
   clone <- agent$clone()
@@ -322,8 +327,8 @@ test_that("session snapshots retain both views without executable archived tools
   suppressMessages(agent$save_session(path))
   runtime$close()
   snapshot <- readRDS(path)
-  expect_length(snapshot$turns, 0L)
-  expect_length(snapshot$compacted_turns, 4L)
+  expect_length(snapshot$turns, 2L)
+  expect_length(snapshot$compacted_turns, 3L)
   request <- snapshot$compacted_turns[[2L]]@contents[[1L]]
   result <- snapshot$compacted_turns[[3L]]@contents[[1L]]
   expect_null(request@tool)
@@ -345,7 +350,7 @@ test_that("session snapshots retain both views without executable archived tools
     lapply(restored$get_turns(), ellmer::contents_record),
     recorded
   )
-  expect_length(restored$get_context_turns(), 0L)
+  expect_length(restored$get_context_turns(), 2L)
   expect_identical(restored$get_permission_mode(), "readonly")
   expect_identical("run_r_code" %in% names(restored$get_tools()), FALSE)
   restored$add_turn(
@@ -364,7 +369,12 @@ test_that("invalid saved history cannot partially replace a conversation", {
     create_mock_user_turn("Keep question"),
     create_mock_assistant_turn("Keep answer")
   )
+  agent$add_turn(
+    create_mock_user_turn("Latest question"),
+    create_mock_assistant_turn("Latest answer")
+  )
   agent$compact(keep_last = 0L, summary = "Keep summary")
+  context <- agent$get_context_turns()
   before <- agent$get_turns()
   path <- file.path(directory, "session.rds")
   suppressMessages(agent$save_session(path))
@@ -375,8 +385,8 @@ test_that("invalid saved history cannot partially replace a conversation", {
   expect_s3_class(failure, "deputy_session_load")
   expect_match(conditionMessage(failure), "compacted_turns", fixed = TRUE)
   expect_identical(agent$get_turns(), before)
-  expect_length(agent$get_context_turns(), 0L)
-  expect_match(agent$get_system_prompt(), "Keep summary", fixed = TRUE)
+  expect_identical(agent$get_context_turns(), context)
+  expect_identical(agent$compaction_summary(), "Keep summary")
 })
 
 test_that("failed context installation leaves the retained transcript unchanged", {
@@ -391,15 +401,19 @@ test_that("failed context installation leaves the retained transcript unchanged"
     create_mock_assistant_turn("Second answer")
   )
   agent$compact(keep_last = 2L, summary = "Existing summary")
+  agent$add_turn(
+    create_mock_user_turn("Third question"),
+    create_mock_assistant_turn("Third answer")
+  )
   original <- agent$get_turns()
   context <- agent$get_context_turns()
-  original_set <- chat$set_system_prompt
+  original_set <- chat$set_turns
   reject <- TRUE
-  rlang::env_binding_unlock(chat, "set_system_prompt")
-  chat$set_system_prompt <- function(value) {
+  rlang::env_binding_unlock(chat, "set_turns")
+  chat$set_turns <- function(value) {
     if (reject) {
       reject <<- FALSE
-      rlang::abort("Injected prompt installation failure")
+      rlang::abort("Injected installation failure")
     }
     original_set(value)
   }
@@ -417,7 +431,7 @@ test_that("failed context installation leaves the retained transcript unchanged"
   expect_identical(agent$get_context_turns(), context)
   agent$compact(keep_last = 0L, summary = "Replacement")
   expect_identical(agent$get_turns(), original)
-  expect_length(agent$get_context_turns(), 0L)
+  expect_length(agent$get_context_turns(), 2L)
 })
 
 test_that("tool errors with call stacks read back from saved chat history", {

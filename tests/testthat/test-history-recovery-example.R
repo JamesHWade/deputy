@@ -425,8 +425,8 @@ for (scenario in c("original", "changed-constraint", "resolved-methods")) {
       function(run) identical(run$compaction$method, "llm"),
       saved$runs
     )
-    # The final preparation run in each trial ends with an LLM replacement.
-    expect_length(saved_compactions, n_trials)
+    # Every preparation run after the first compacts once.
+    expect_length(saved_compactions, 3L * n_trials)
     expect_identical(saved_compactions[[1L]]$compaction$method, "llm")
     expect_gt(saved_compactions[[1L]]$compaction$usage$requests, 0)
     expect_gt(

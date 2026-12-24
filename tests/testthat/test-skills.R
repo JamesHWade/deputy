@@ -786,35 +786,20 @@ test_that("a skill survives compaction and a later set_system_prompt()", {
   suppressMessages(agent$load_skill(
     Skill("plain", prompt = "Use plain words.")
   ))
+  prompt <- agent$get_system_prompt()
   suppressMessages(agent$compact(keep_last = 2, summary = "Earlier answers."))
-  compacted <- agent$get_system_prompt()
+  expect_identical(agent$get_system_prompt(), prompt)
 
-  expect_match(compacted, "# Skill: plain\nUse plain words.", fixed = TRUE)
-  expect_match(compacted, "Earlier answers.", fixed = TRUE)
+  agent$set_system_prompt(prompt)
+  expect_identical(agent$get_system_prompt(), prompt)
 
-  agent$set_system_prompt(compacted)
-  expect_identical(agent$get_system_prompt(), compacted)
-
-  # The skill comes back after the new prompt, and the summary stays last.
+  # The skill comes back after the new prompt.
   agent$set_system_prompt("Rebuilt base.")
-  rebuilt <- agent$get_system_prompt()
-  expect_match(
-    rebuilt,
-    "^Rebuilt base\\.\n\n# Skill: plain\nUse plain words\\.\n\n<!-- deputy-compaction-summary:v1 "
-  )
-  expect_match(rebuilt, "Earlier answers.", fixed = TRUE)
-  agent$set_system_prompt("Rebuilt base.", keep_summary = FALSE)
   expect_identical(
     agent$get_system_prompt(),
     "Rebuilt base.\n\n# Skill: plain\nUse plain words."
   )
-  agent$compact(keep_last = 0, summary = "Later answers.") |>
-    suppressMessages()
-  expect_match(
-    agent$get_system_prompt(),
-    "Rebuilt base.\n\n# Skill: plain\nUse plain words.",
-    fixed = TRUE
-  )
+  expect_identical(agent$compaction_summary(), "Earlier answers.")
 })
 
 test_that("set_system_prompt() puts a reloaded skill where it was last loaded", {

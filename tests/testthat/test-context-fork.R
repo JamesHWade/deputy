@@ -102,7 +102,8 @@ test_that("context view follows the source Agent's compacted context", {
     parent_turns = list(
       create_mock_user_turn("old source"),
       create_mock_assistant_turn("old answer"),
-      create_mock_user_turn("current source")
+      create_mock_user_turn("current source"),
+      create_mock_assistant_turn("current answer")
     )
   )
   fixture$parent$compact(keep_last = 1L, summary = "selected summary")
@@ -115,10 +116,15 @@ test_that("context view follows the source Agent's compacted context", {
     view = "context"
   )
 
-  expect_identical(transcript$size$turns, 3L)
-  expect_identical(context$size$turns, 1L)
-  expect_identical(
+  expect_identical(transcript$size$turns, 4L)
+  # The summary with the latest request, and the latest answer.
+  expect_identical(context$size$turns, 2L)
+  expect_match(
     context$turns[[1L]]$props$contents[[1L]]$props$text,
+    "selected summary"
+  )
+  expect_identical(
+    context$turns[[1L]]$props$contents[[2L]]$props$text,
     "current source"
   )
   expect_identical(

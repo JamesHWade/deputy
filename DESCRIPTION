@@ -118,6 +118,7 @@ Collate:
     'background-tasks.R'
     'chat-composition.R'
     'cli.R'
+    'compaction-context.R'
     'compaction-run.R'
     'context-estimation.R'
     'context-fork.R'

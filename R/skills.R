@@ -554,11 +554,7 @@ agent_load_skill <- function(
   if (!is.null(skill$prompt) && nchar(skill$prompt) > 0) {
     current_prompt <- private$.chat$get_system_prompt() %||% ""
     new_prompt <- paste0(current_prompt, skill_prompt_block(skill))
-    private$.conversation_state$set_prompt(
-      private$.chat,
-      new_prompt,
-      reconcile = FALSE
-    )
+    private$.conversation_state$set_prompt(private$.chat, new_prompt)
   }
 
   # Store reference to loaded skill
