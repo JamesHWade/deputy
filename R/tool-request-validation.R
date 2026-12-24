@@ -64,7 +64,7 @@ read_provider_tool_call_id <- function(reader, source, object) {
     cli_warn(c(
       "Failed to read provider tool call ID from {source}.",
       "i" = "Source class: {.cls {class(object)}}.",
-      "x" = conditionMessage(id$error)
+      "x" = "{conditionMessage(id$error)}"
     ))
   } else {
     cli_warn(c(

@@ -358,13 +358,7 @@ agent_set_permission_mode <- function(
     cli_abort(
       c(
         "Permission mode cannot widen or replace the current policy",
-        "x" = paste0(
-          "Mode ",
-          old_mode,
-          " cannot change to ",
-          mode,
-          "."
-        ),
+        "x" = "Mode {old_mode} cannot change to {mode}.",
         "i" = paste0(
           "Create a new Agent with explicitly broader Permissions to ",
           "make this change."

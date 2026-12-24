@@ -324,8 +324,6 @@ delegation_offered_text <- function(offered, max = 20L, max_bytes = 2048L) {
   within <- cumsum(nchar(refs, type = "bytes") + 2L) <= max_bytes
   refs <- refs[within | seq_along(refs) == 1L]
   more <- length(offered) - length(refs)
-  # Braces in host ids must not be read as cli markup.
-  refs <- gsub("([{}])", "\\1\\1", refs)
   paste0(
     "Available sources: ",
     paste(refs, collapse = ", "),
@@ -357,7 +355,7 @@ resolve_delegation_input <- function(lead, definition, input) {
         "missing",
         paste(
           "Requested evidence {.val {delegation_label(ref$source_id)}} is unavailable.",
-          delegation_offered_text(offered)
+          "{delegation_offered_text(offered)}"
         )
       )
     }
@@ -370,7 +368,7 @@ resolve_delegation_input <- function(lead, definition, input) {
         "unauthorized",
         paste(
           "Requested evidence {.val {delegation_label(ref$source_id)}} is unavailable.",
-          delegation_offered_text(offered)
+          "{delegation_offered_text(offered)}"
         )
       )
     }

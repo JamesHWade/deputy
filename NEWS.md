@@ -1,5 +1,12 @@
 # deputy (development version)
 
+* Security fix: text in braces is no longer run as R code when it is part of an
+  error or warning. With file checkpointing on, a model could run code in your
+  R session by putting it in the `path` of `write_file` or `edit_file`, even
+  with `r_code = FALSE` and `bash = FALSE`. Errors from a `can_use_tool`
+  callback that quote a tool's arguments, and from providers, MCP servers and
+  skill files, had the same problem. Update if you use any of these.
+
 * `subagent_chat_history()` compresses the subagent records it saves, so they
   take much less of the chat's history. `max_bytes` still counts them before
   compression. Records saved earlier still open, and are compressed the next

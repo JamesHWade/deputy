@@ -217,17 +217,16 @@ cli_print_welcome <- function(agent, tools_preset, permission_mode) {
   cli::cli_h1("deputy")
   cli::cli_text("Interactive AI Agent for R")
   cli::cli_text("")
-  bullets <- c(
+  cli::cli_bullets(c(
     "*" = "Provider: {.val {provider$name}}",
     "*" = "Model: {.val {provider$model}}",
     "*" = "Tools: {.val {tools_preset}}",
     "*" = "Permissions: {.val {permission_mode}}",
-    "*" = "Working dir: {.path {agent$working_dir}}"
-  )
-  if (length(mcp_tools) > 0L) {
-    bullets <- c(bullets, "*" = "MCP tools: {.val {length(mcp_tools)}}")
-  }
-  cli::cli_bullets(bullets)
+    "*" = "Working dir: {.path {agent$working_dir}}",
+    if (length(mcp_tools) > 0L) {
+      c("*" = "MCP tools: {.val {length(mcp_tools)}}")
+    }
+  ))
   cli::cli_text("")
   cli::cli_alert_info(
     "Type your message and press Enter. Type {.kbd /help} for commands."
@@ -316,11 +315,7 @@ cli_process_command <- function(input, agent) {
         "*" = if (isTRUE(cost$complete)) {
           "Provider cost records: {.val complete}"
         } else {
-          paste0(
-            "Provider cost records: {.val incomplete} (",
-            cost$missing,
-            " missing)"
-          )
+          "Provider cost records: {.val incomplete} ({cost$missing} missing)"
         }
       ))
       return(list(is_command = TRUE, action = "continue"))
@@ -441,7 +436,9 @@ cli_render_event <- function(
         cli::cli_alert_success("Done: {.fn {tool_name}}")
       }
     },
-    warning = cli::cli_alert_warning(event$message %||% "Agent warning"),
+    warning = cli::cli_alert_warning(
+      "{event$message %||% 'Agent warning'}"
+    ),
     stop = {
       # The stop event carries the run's usage; count its model requests.
       requests <- event$usage$requests %||% NA_integer_
@@ -471,11 +468,9 @@ cli_render_event <- function(
           !is.na(cost_total) &&
           cost_total > 0
       ) {
-        cli::cli_text(cli::col_grey(sprintf(
-          "[%d requests, $%.4f]",
-          as.integer(requests),
-          cost_total
-        )))
+        cli::cli_text(cli::col_grey(
+          "[{as.integer(requests)} requests, ${sprintf('%.4f', cost_total)}]"
+        ))
       }
     }
   )
@@ -635,7 +630,7 @@ deputy_cli_main <- function(config) {
     error = function(error) {
       cli::cli_abort(c(
         "Failed to connect to provider",
-        "x" = conditionMessage(error),
+        "x" = "{conditionMessage(error)}",
         "i" = "Check your provider credentials and configuration"
       ))
     }

@@ -160,8 +160,9 @@ DelegationResources <- S7::new_class(
   }
 )
 
+# `message` is plain text, not a cli template.
 delegation_binding_abort <- function(message) {
-  abort_deputy(message, class = "delegation_binding")
+  abort_deputy(cli_escape(message), class = "delegation_binding")
 }
 
 delegation_resource_leases <- new.env(parent = emptyenv())

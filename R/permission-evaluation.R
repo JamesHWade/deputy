@@ -150,7 +150,7 @@ permission_check_callback <- function(
     error = function(e) {
       cli_warn(c(
         "Permission callback failed, denying for safety",
-        "x" = e$message
+        "x" = "{conditionMessage(e)}"
       ))
       PermissionResultDeny(reason = "Permission callback error")
     }
