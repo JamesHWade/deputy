@@ -724,6 +724,102 @@ test_that("a conversation survives being saved, restored and given back", {
   expect_length(calls$seen, 3L)
 })
 
+test_that("a finished call keeps its tool's name when the tools change", {
+  other <- lookup_tool(
+    "weather_forecast_v2",
+    "Forecast the weather.",
+    function() "rain",
+    list()
+  )
+  shown <- function(agent) {
+    turns <- agent$get_turns()
+    request <- tool_requests(turns)[[1L]]
+    list(
+      request@name,
+      request@arguments,
+      turns[[3L]]@contents[[1L]]@request@name
+    )
+  }
+  expected <- list(
+    "weather_forecast",
+    list(city = "Oslo"),
+    "weather_forecast"
+  )
+  make <- function(replies = forecast_replies()) {
+    server <- local_runtime_server(replies, .local_envir = parent.frame())
+    agent <- Agent$new(
+      runtime_chat(server),
+      tools = tools_on_request(forty_tools())
+    )
+    agent$run_sync("Go")
+    list(agent = agent, server = server)
+  }
+
+  # No tools, then other tools to look up.
+  agent <- make()$agent
+  agent$set_tools(list())
+  expect_identical(shown(agent), expected)
+  agent$set_tools(tools_on_request(list(other)))
+  expect_identical(shown(agent), expected)
+
+  # A compacted or saved copy holds no tool, and still knows the name.
+  path <- withr::local_tempfile(fileext = ".rds")
+  agent$save_session(path)
+  agent$compact(keep_last = 0L, summary = "Asked for a forecast.")
+  agent$set_tools(list())
+  expect_identical(shown(agent), expected)
+  empty <- local_runtime_server(list(runtime_reply()))
+  loaded <- Agent$new(runtime_chat(empty))
+  loaded$load_session(path)
+  expect_identical(shown(loaded), expected)
+
+  # Given back without the tools, the model's context has its own call.
+  used <- make(c(forecast_replies(), list(runtime_reply("again"))))
+  used$agent$set_tools(list())
+  used$agent$set_turns(used$agent$get_turns())
+  expect_identical(shown(used$agent), expected)
+  used$agent$run_sync("Again")
+  sent <- Filter(
+    function(message) length(message$tool_calls) > 0L,
+    used$server$requests()[[3L]]$body$messages
+  )[[1L]]$tool_calls[[1L]]$`function`
+  expect_identical(sent$name, "call_tool")
+  expect_identical(
+    jsonlite::parse_json(sent$arguments)$name,
+    "weather_forecast"
+  )
+})
+
+test_that("a clone's observers see calls to the clone's own tools", {
+  only_here <- lookup_tool(
+    "tide_table",
+    "Tides for a harbor.",
+    function() "high at noon",
+    list(),
+    title = "Tides"
+  )
+  server <- local_runtime_server(list(
+    call_reply("c1", "tide_table"),
+    runtime_reply()
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = tools_on_request(forty_tools())
+  )
+  seen <- list()
+  agent$on_tool_request(function(request) {
+    seen$request <<- request
+  })
+  agent$on_tool_result(function(result) seen$result <<- result@request)
+  copy <- agent$clone()
+  copy$set_tools(tools_on_request(list(only_here)))
+  copy$run_sync("Go")
+  for (request in seen[c("request", "result")]) {
+    expect_identical(request@name, "tide_table")
+    expect_identical(request@tool@annotations$title, "Tides")
+  }
+})
+
 test_that("results keep the real tool's name when they are cleared or offloaded", {
   big <- lookup_tool(
     "big_export",

@@ -664,7 +664,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         tool_name = if (is.null(content@request)) {
           "compaction_evidence"
         } else {
-          on_request_view(content@request)@name
+          on_request_view_past(content@request)@name
         }
       )
       if (!is.null(record)) {

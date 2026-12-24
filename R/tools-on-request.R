@@ -464,13 +464,20 @@ on_request_view <- function(request, tools = NULL) {
     return(request)
   }
   tool <- on_request_named_tool(request, tools)
+  if (is.null(tool)) {
+    return(request)
+  }
+  on_request_set_view(request, tool@name, tool)
+}
+
+on_request_set_view <- function(request, name, tool = NULL) {
   arguments <- on_request_parse(request@arguments[["arguments"]])
-  if (is.null(tool) || is.null(arguments)) {
+  if (is.null(arguments)) {
     return(request)
   }
   S7::set_props(
     request,
-    name = tool@name,
+    name = name,
     arguments = arguments,
     tool = tool,
     extra = utils::modifyList(
@@ -478,6 +485,43 @@ on_request_view <- function(request, tools = NULL) {
       list(deputy_on_request = on_request_names[["call"]])
     )
   )
+}
+
+# The same for a call already made, which keeps its tool's name after the
+# registered tools change. The request's own copy of `call_tool` knows it, then
+# the registered one, then the name noted when that copy was dropped.
+on_request_view_past <- function(request, tools = NULL) {
+  if (
+    !is_tool_request(request) ||
+      !identical(request@name, on_request_names[["call"]])
+  ) {
+    return(request)
+  }
+  name <- request@arguments[["name"]]
+  if (!is_nonempty_string(name)) {
+    return(request)
+  }
+  # A call to a tool whose MCP connection was since replaced is still its call.
+  for (call_tool in list(request@tool, tools[[on_request_names[["call"]]]])) {
+    tool <- on_request_catalog_of(call_tool)$tools[[name]]
+    if (!is.null(tool)) {
+      return(on_request_set_view(request, name, tool))
+    }
+  }
+  if (identical(request@extra$deputy_on_request, name)) {
+    return(on_request_set_view(request, name))
+  }
+  request
+}
+
+# Notes the tool a `call_tool` request called, for a copy of the request that
+# loses its tool. A viewed request has the two names the other way around.
+on_request_note <- function(request) {
+  viewed <- on_request_view_past(request)
+  if (is_tool_request(viewed) && !identical(viewed@name, request@name)) {
+    request@extra$deputy_on_request <- viewed@name
+  }
+  request
 }
 
 on_request_named_tool <- function(request, tools = NULL) {
@@ -591,17 +635,25 @@ on_request_schema_problem <- function(tool, problems) {
 
 # Shown and stored contents ---------------------------------------------------
 
-on_request_view_content <- function(content, tools) {
+on_request_view_content <- function(
+  content,
+  tools,
+  view = on_request_view
+) {
   if (is_tool_request(content)) {
-    return(on_request_view(content, tools))
+    return(view(content, tools))
   }
   if (is_tool_result(content) && is_tool_request(content@request)) {
-    viewed <- on_request_view(content@request, tools)
+    viewed <- view(content@request, tools)
     if (!identical(viewed@name, content@request@name)) {
       content@request <- viewed
     }
   }
   content
+}
+
+on_request_view_past_content <- function(content, tools) {
+  on_request_view_content(content, tools, on_request_view_past)
 }
 
 # The reverse, for turns that go back into the model's context: it called
@@ -617,8 +669,9 @@ on_request_restore_content <- function(content, tools) {
     return(content)
   }
   extra <- content@extra
-  extra$deputy_on_request <- NULL
+  extra$deputy_on_request <- content@name
   arguments <- content@arguments
+  call_tool <- tools[[on_request_names[["call"]]]]
   S7::set_props(
     content,
     name = on_request_names[["call"]],
@@ -626,7 +679,7 @@ on_request_restore_content <- function(content, tools) {
       name = content@name,
       arguments = if (length(arguments)) json_text(arguments) else "{}"
     ),
-    tool = tools[[on_request_names[["call"]]]],
+    tool = if (!is.null(on_request_catalog_of(call_tool))) call_tool,
     extra = extra
   )
 }
@@ -652,9 +705,6 @@ on_request_same_record <- function(saved, viewed) {
 }
 
 on_request_map_turns <- function(turns, tools, convert) {
-  if (is.null(on_request_catalog_of(tools[[on_request_names[["call"]]]]))) {
-    return(turns)
-  }
   lapply(turns, function(turn) {
     calls <- vapply(
       turn@contents,
@@ -673,7 +723,7 @@ on_request_map_turns <- function(turns, tools, convert) {
 }
 
 on_request_view_turns <- function(turns, tools) {
-  on_request_map_turns(turns, tools, on_request_view_content)
+  on_request_map_turns(turns, tools, on_request_view_past_content)
 }
 
 on_request_restore_turns <- function(turns, tools) {

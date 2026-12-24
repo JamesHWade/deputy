@@ -243,6 +243,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
 portable_session_turns <- function(turns) {
   strip_tool <- function(content) {
     if (inherits(content, "ellmer::ContentToolRequest")) {
+      content <- on_request_note(content)
       content@tool <- NULL
     } else if (inherits(content, "ellmer::ContentToolResult")) {
       if (!is.null(content@request)) {

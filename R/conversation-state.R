@@ -438,7 +438,7 @@ ConversationState <- R6::R6Class(
               next
             }
             name <- tryCatch(
-              on_request_view(content@request, chat$get_tools())@name,
+              on_request_view_past(content@request, chat$get_tools())@name,
               error = function(e) NULL
             )
             if (!is.null(name) && name %in% keep_tools) {
