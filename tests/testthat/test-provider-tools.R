@@ -697,7 +697,7 @@ test_that("provider calls stop a run before its next request", {
       ellmer::claude_tool_web_search(),
       note_tool(function() noted <<- noted + 1L)
     ),
-    usage_limits = UsageLimits(max_tool_calls = 2)
+    usage_limits = UsageLimits(max_tool_calls = 2, on_exceed = "stop")
   )
 
   result <- suppressWarnings(agent$run_sync("search"))
