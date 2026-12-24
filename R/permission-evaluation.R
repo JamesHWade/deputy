@@ -65,15 +65,16 @@ permission_prompt_is_available <- function(permissions) {
   TRUE
 }
 
+# Deputy's own tools that only read what the agent already has: the reader of
+# its offloaded results and the search over its tools on request.
 permission_is_allowlist_exempt <- function(tool_name, context) {
-  identical(
-    context$.deputy_internal_tool,
-    deputy_tool_result_reader_marker
-  ) &&
-    identical(
-      normalize_native_tool_id(tool_name),
-      "deputy_read_tool_result"
-    )
+  marker <- context$.deputy_internal_tool
+  identical(marker, deputy_tool_search_marker) ||
+    (identical(marker, deputy_tool_result_reader_marker) &&
+      identical(
+        normalize_native_tool_id(tool_name),
+        "deputy_read_tool_result"
+      ))
 }
 
 # An agent's own delegation tool: a LeadAgent's delegate_to_agent, or a

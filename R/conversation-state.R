@@ -437,7 +437,10 @@ ConversationState <- R6::R6Class(
             if (!S7::S7_inherits(content, ellmer::ContentToolResult)) {
               next
             }
-            name <- tryCatch(content@request@name, error = function(e) NULL)
+            name <- tryCatch(
+              on_request_view(content@request, chat$get_tools())@name,
+              error = function(e) NULL
+            )
             if (!is.null(name) && name %in% keep_tools) {
               next
             }

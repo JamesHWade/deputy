@@ -75,7 +75,7 @@ job_node_manifest <- function(agent) {
     system_prompt = agent$get_system_prompt(),
     working_dir = agent$working_dir,
     run_context = agent$run_context,
-    tools = lapply(tools, approval_tool_fingerprint),
+    tools = lapply(callable_tools(tools), approval_tool_fingerprint),
     permissions = approval_policy_record(agent$permissions),
     usage_limits = S7::props(agent$usage_limits),
     context_policy = policy,

@@ -218,6 +218,16 @@ S7::method(permissions_check, Permissions) <- function(
   if (!is.null(gating_result)) {
     return(gating_result)
   }
+  # Denying call_tool denies every tool the model can only call through it.
+  if (
+    !is.null(context$called_through) &&
+      permission_tool_name_in_list(
+        context$called_through,
+        permissions@tool_denylist
+      )
+  ) {
+    return(permission_check_tool_gating(permissions, context$called_through))
+  }
 
   # Allow the configured prompt tool so gated workflows can request
   # explicit human approval, provided it passed explicit tool gating. A

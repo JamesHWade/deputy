@@ -452,7 +452,10 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         ending = state$ending,
         finish_reason = state$finish_reason,
         response = response,
-        turns = private$.chat$get_turns(),
+        turns = on_request_view_turns(
+          private$.chat$get_turns(),
+          private$.chat$get_tools()
+        ),
         cost = state$cost %||% self$cost(),
         events = state$events,
         duration = as.numeric(Sys.time() - state$started_at, units = "secs"),

@@ -583,5 +583,5 @@ lead_filter_disallowed_tools <- function(tools, disallowed_tools) {
     logical(1)
   )
 
-  tools[keep]
+  on_request_without(tools[keep], disallowed)
 }

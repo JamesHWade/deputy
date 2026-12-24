@@ -43,6 +43,7 @@ r_session_tool_is_disallowed <- function(name, tool, source) {
   identical(name, "run_r_code") ||
     identical(name, "run_bash") ||
     identical(name, "deputy_read_tool_result") ||
+    !is.null(on_request_catalog_of(source)) ||
     !is.null(composition_tool_owner(tool)) ||
     !is.null(composition_tool_owner(source)) ||
     !is.null(attr(source, "deputy_r_session_owner", exact = TRUE))

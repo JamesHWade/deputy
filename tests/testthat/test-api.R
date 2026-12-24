@@ -113,6 +113,7 @@ test_that("public API is deliberate", {
     "tools_interactive",
     "tools_commons",
     "tools_mcp",
+    "tools_on_request",
     "mcp_console_connection",
     "mcp_console_control",
     "set_ask_user_callback"

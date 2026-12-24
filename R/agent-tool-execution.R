@@ -10,6 +10,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       had_result_reader <- "deputy_read_tool_result" %in% names(tools)
       tools[["deputy_read_tool_result"]] <- NULL
       tools <- validate_tool_batch(tools)
+      check_on_request_tools(tools)
       private$check_trusted_tools(tools)
       private$.chat$set_tools(lapply(tools, private$prepare_cloned_tool))
       private$.tool_result_reader_registered <- FALSE
@@ -117,7 +118,14 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       tool
     },
 
-    adapt_tool = function(tool) {
+    # `call_id` names the call a tool is adapted for, when it is known.
+    adapt_tool = function(tool, call_id = NULL) {
+      if (
+        identical(tool@name, on_request_names[["call"]]) &&
+          !is.null(on_request_catalog_of(tool))
+      ) {
+        return(private$adapt_on_request_call(tool))
+      }
       validate_composition_tool_owner(tool, self)
       validate_mcp_tool_owner(tool, self)
       validate_r_session_tool_owner(tool, self)
@@ -136,10 +144,78 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         process_result = private$process_tool_result,
         begin_execution = private$begin_tool_execution,
         execute = private$execute_tool,
-        invocation_id = private$tool_invocation_id,
+        invocation_id = if (is.null(call_id)) {
+          private$tool_invocation_id
+        } else {
+          function(tool, arguments) call_id
+        },
         bound = function(value, execution_id) {
           wrap_up_bound_call(self, value, execution_id)
         }
+      )
+    },
+
+    # `call_tool` runs the tool its request names, adapted as if it had been
+    # registered, so path resolution, execution, delivery and offloading are
+    # the tool's own.
+    adapt_on_request_call = function(tool) {
+      for (named in on_request_catalog_of(tool)$tools) {
+        validate_mcp_tool_owner(named, self)
+        validate_r_session_tool_owner(named, self)
+      }
+      runtime_wrap_tool(
+        tool,
+        resolve_arguments = function(tool_name, arguments) arguments,
+        process_result = function(tool_name, value, execution_id) value,
+        execute = function(tool, arguments, execution_id) {
+          private$execute_on_request_call()
+        },
+        invocation_id = function(tool, arguments) NULL
+      )
+    },
+
+    execute_on_request_call = function() {
+      context <- tryCatch(ellmer::tool_context(), error = function(error) NULL)
+      request <- on_request_view(
+        context$request,
+        private$.chat$get_tools()
+      )
+      # Only a call that passed the checks has a record waiting to run.
+      record <- if (!is.null(called_on_request(request))) {
+        Find(
+          function(record) {
+            !is.null(record$called_through) &&
+              identical(record$tool_name, request@name) &&
+              identical(
+                record$provider_tool_call_id %||% request@id,
+                request@id
+              ) &&
+              isTRUE(record$request_seen) &&
+              !isTRUE(record$result_seen) &&
+              !isTRUE(record$execution_started)
+          },
+          private$tool_call_records
+        )
+      }
+      if (is.null(record)) {
+        abort_tool_execution(
+          "{.val call_tool} runs only as a tool call the Agent has checked.",
+          tool_name = on_request_names[["call"]]
+        )
+      }
+      tool <- request@tool
+      arguments <- if (isTRUE(tool@convert)) {
+        typed_arguments(request@arguments, tool@arguments)
+      } else {
+        request@arguments
+      }
+      context$request <- request
+      ellmer::with_tool_context(
+        context,
+        do.call(
+          private$adapt_tool(tool, call_id = record$tool_call_id),
+          arguments
+        )
       )
     },
 

@@ -100,7 +100,7 @@ wrap_up_result_text <- function(path, chars) {
 }
 
 wrap_up_result_name <- function(content) {
-  request <- content@request
+  request <- on_request_view(content@request)
   name <- if (!is.null(request)) request@name else "a tool"
   id <- if (!is.null(request)) request@id else NULL
   paste0(

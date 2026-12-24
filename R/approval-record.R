@@ -430,7 +430,10 @@ validate_approval_record <- function(record) {
       !all(nzchar(ids)) ||
       anyDuplicated(ids) ||
       !request$id %in% ids ||
-      !identical(requests[[match(request$id, ids)]], pending$request)
+      !on_request_same_record(
+        requests[[match(request$id, ids)]],
+        pending$request
+      )
   ) {
     approval_abort("Approval pending request does not match its saved turn.")
   }

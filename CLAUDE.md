@@ -118,9 +118,11 @@ deputy/
 │   ├── tool-result-store.R # Offloaded tool-result storage, manifests and validation
 │   ├── tool-result-reader.R # Offloaded tool-result references, previews and chunk reader
 │   ├── tool-request-validation.R # Provider tool request validation
+│   ├── tool-argument-schema.R # Tool argument JSON Schema, checks and conversion
 │   ├── tools-execution.R   # Trusted one-shot R and shell tools
 │   ├── subprocess-env.R    # Allow-listed environment for model-code subprocesses
 │   ├── tools-bundles.R     # Tool presets (minimal, standard, dev, data, full)
+│   ├── tools-on-request.R  # Tools the model looks up: search_tools and call_tool
 │   ├── tools-commons.R     # Opt-in Commons 0.2.0 public search/measure adapter
 │   ├── tools-interactive.R # tool_ask_user for human-in-the-loop
 │   ├── tools-mcp.R         # MCP tool discovery through mcptools
@@ -937,6 +939,33 @@ replaces a worker. The live tests in `test-mcp-console-tools.R` run when
 Python for the R-only one.
 Inherited child Chats retain provider configuration but clear parent tools;
 the AgentDefinition supplies the child's executable registry.
+
+### Tools on request
+
+`tools_on_request(tools)` returns `search_tools` and `call_tool` for a list of
+tools the model isn't shown (ADR-0041, `R/tools-on-request.R`). The tool list
+never changes, so prompt caches stay valid. There is no nested call: Deputy
+reads a `call_tool` request as a request for the tool it names.
+
+- `on_request_view()` does the reading, at the top of `handle_tool_request()`,
+  `handle_tool_result()` and `extract_tool_request_data()`. From there one
+  request is one record under the real name, arguments, annotations and native
+  marker, with `called_through = "call_tool"` in the record, events and hook
+  context. A call it can't read (unknown name, not JSON) stays `call_tool` and
+  is rejected by `on_request_problem()` before any policy or hook sees it.
+- Execution: `adapt_on_request_call()` wraps `call_tool`; it finds the checked
+  record, converts the arguments with `typed_arguments()` (ellmer's own
+  converter is internal, so its rules are repeated in
+  `R/tool-argument-schema.R`) and runs the tool through the ordinary
+  `adapt_tool()`.
+- What a host sees is viewed (`on_request_view_content()`,
+  `on_request_view_turns()`): streams, observers, `get_turns()`, `last_turn()`,
+  results. What the model sees is raw: the wrapped Chat, `get_context_turns()`,
+  saved sessions. `set_turns()` and `add_turn()` restore `call_tool`, marked by
+  `extra$deputy_on_request`.
+- Code that looks a tool up by a request's name uses `callable_tools(tools)`,
+  not `get_tools()` alone. `check_on_request_tools()` runs beside
+  `check_trusted_tools()` wherever the complete registry changes.
 
 ### Hook Events
 

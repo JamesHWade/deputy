@@ -183,7 +183,7 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
     system_prompt = system_prompt,
     message = prepared$message,
     model = child$get_model() %||% "",
-    tools = unname(names(child$get_tools()) %||% character()),
+    tools = names(callable_tools(child$get_tools())) %||% character(),
     policies = policy,
     size = list(text_bytes = text_bytes, estimated_tokens = estimated),
     provider = delegation_chat_provider(child),
