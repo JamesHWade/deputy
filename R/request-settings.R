@@ -186,6 +186,17 @@ check_subagent_boundary <- function(
   )
 }
 
+# The settings a definition's chat starts from: those of the lead's chat, or of
+# a chat a fallback replaced when only that one is on the definition's provider.
+lead_settings_for <- function(definition, chat, left = list()) {
+  current <- chat_request_settings(chat)
+  Find(
+    function(settings) definition_on_provider(definition, settings),
+    Filter(Negate(is.null), c(list(current), left))
+  ) %||%
+    current
+}
+
 # Build the chat of a subagent whose definition names a "provider/model". On
 # the lead's provider it uses the lead's own connection (endpoint, credentials
 # and headers) with a new model. `left` holds the settings of chats a fallback
@@ -197,13 +208,9 @@ build_provider_model_chat <- function(
   left = list(),
   call = rlang::caller_env()
 ) {
-  current <- chat_request_settings(chat)
-  settings <- Find(
-    function(settings) definition_on_provider(definition, settings),
-    Filter(Negate(is.null), c(list(current), left))
-  )
-  on_provider <- !is.null(settings)
-  settings <- settings %||% current
+  settings <- lead_settings_for(definition, chat, left)
+  on_provider <- !is.null(settings) &&
+    definition_on_provider(definition, settings)
   fields <- settings$fields
   carried <- if (on_provider) {
     fields[names(fields) %in% account_request_fields]
