@@ -255,7 +255,7 @@ build_provider_model_chat <- function(
           c(
             "Failed to create chat for sub-agent {.val {definition$name}}",
             "x" = "Invalid model: {.val {definition$model}}",
-            "i" = conditionMessage(e)
+            "i" = "{conditionMessage(e)}"
           ),
           call = call
         )

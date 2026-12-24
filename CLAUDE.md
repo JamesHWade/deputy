@@ -366,7 +366,12 @@ dependencies have been qualified.
   user strings as interpolated values, never as cli templates, and return the
   object invisibly.
 - **Errors**: Signal with the `abort_*()` constructors in `R/errors.R` (e.g. `abort_permission_denied()`), never bare `stop()`
-- **Messages**: All user-facing output goes through cli — `cli_abort()`, `cli_warn()`, `cli_inform()`, never `stop()`/`warning()`/`message()`
+- **Messages**: All user-facing output goes through cli — `cli_abort()`, `cli_warn()`, `cli_inform()`, never `stop()`/`warning()`/`message()`.
+  cli runs what stands between braces in a message as R code, so text from a
+  model, tool, file, provider or error is always a value
+  (`"x" = "{conditionMessage(e)}"`), or goes through `cli_escape()` when the
+  message is built elsewhere. `test-cli-messages.R` checks every message in the
+  package for this.
 
 ### R6 Class Pattern
 

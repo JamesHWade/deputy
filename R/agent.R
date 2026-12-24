@@ -2042,7 +2042,7 @@ Agent <- R6::R6Class(
           abort_session_save(
             c(
               "Failed to save session file",
-              "x" = e$message
+              "x" = "{conditionMessage(e)}"
             ),
             path = path,
             parent = e
@@ -2083,7 +2083,7 @@ Agent <- R6::R6Class(
           abort_session_load(
             c(
               "Failed to load session file",
-              "x" = e$message
+              "x" = "{conditionMessage(e)}"
             ),
             path = path,
             parent = e

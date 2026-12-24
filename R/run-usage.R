@@ -1172,7 +1172,7 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       message <- usage_limit_message(status)
       if (identical(status$reason, "request_limit")) {
         abort_request_limit(
-          message,
+          "{message}",
           current_requests = status$actual,
           max_requests = status$limit,
           run_id = private$current_run_id
@@ -1180,13 +1180,13 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       }
       if (identical(status$reason, "cost_unavailable")) {
         abort_cost_unavailable(
-          message,
+          "{message}",
           max_cost = status$limit,
           run_id = private$current_run_id
         )
       }
       abort_budget_exceeded(
-        message,
+        "{message}",
         current_cost = if (identical(status$reason, "cost_limit")) {
           status$actual
         } else {

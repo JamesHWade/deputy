@@ -254,7 +254,7 @@ compaction_turn_role <- function(turn, context_label) {
     return("Assistant")
   }
   cli_warn(c(
-    paste0("Unknown turn type in ", context_label),
+    "Unknown turn type in {context_label}",
     "i" = "Got class: {.cls {class(turn)}}",
     "i" = "Defaulting to 'Unknown'"
   ))

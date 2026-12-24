@@ -131,7 +131,7 @@ mcp_worker_request <- function(operation, arguments) {
     try(upstream$mcp_transport_close(entry()$transport), silent = TRUE)
     cli::cli_abort(
       c(
-        problem,
+        "{problem}",
         "x" = "The server was closed; its session state is lost.",
         "i" = "Create a new connection to continue."
       ),

@@ -641,8 +641,10 @@ ConversationState <- R6::R6Class(
           error = function(error) {
             fail(
               c(
-                paste0("Invalid session file - ", what, " is malformed"),
-                "x" = conditionMessage(error)
+                cli_escape(
+                  paste0("Invalid session file - ", what, " is malformed")
+                ),
+                "x" = cli_escape(conditionMessage(error))
               ),
               parent = error
             )

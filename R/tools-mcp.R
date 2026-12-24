@@ -109,12 +109,10 @@ load_mcp_tools_result <- function(config, servers) {
     load_mcp_tools_with_metadata(config, servers),
     error = function(e) {
       error_class <- paste(class(e), collapse = ", ")
-      # Escape braces in error message to prevent cli glue interpretation
-      safe_msg <- gsub("\\{", "{{", gsub("\\}", "}}", conditionMessage(e)))
       cli::cli_warn(c(
         "Failed to fetch MCP tools",
-        "x" = safe_msg,
-        "i" = paste0("Error type: ", error_class),
+        "x" = "{conditionMessage(e)}",
+        "i" = "Error type: {error_class}",
         "i" = "Check your MCP configuration and server status"
       ))
       failed$error <- conditionMessage(e)
@@ -135,7 +133,7 @@ load_mcp_tools_result <- function(config, servers) {
           error = function(e) {
             cli::cli_warn(c(
               "Could not read name from MCP tool {.val {i}}",
-              "x" = conditionMessage(e)
+              "x" = "{conditionMessage(e)}"
             ))
             paste0("<unknown_", i, ">")
           }
@@ -216,7 +214,7 @@ agent_load_mcp <- function(
         cli::cli_abort(
           c(
             "Failed to register MCP tools",
-            "x" = conditionMessage(e),
+            "x" = "{conditionMessage(e)}",
             "i" = "Check for tool name conflicts with existing tools"
           ),
           call = call
@@ -237,7 +235,7 @@ agent_load_mcp <- function(
           error = function(e) {
             cli::cli_warn(c(
               "Could not read name from MCP tool {.val {i}}",
-              "x" = conditionMessage(e)
+              "x" = "{conditionMessage(e)}"
             ))
             paste0("<unknown_", i, ">")
           }

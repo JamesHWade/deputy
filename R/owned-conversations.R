@@ -1,6 +1,7 @@
 # Host-owned retained conversations share the ordinary delegation lifecycle.
+# `message` is plain text, not a cli template.
 conversation_abort <- function(message) {
-  abort_deputy(message, class = "conversation")
+  abort_deputy(cli_escape(message), class = "conversation")
 }
 
 conversation_entry <- function(owner, handle) {

@@ -94,7 +94,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       if (S7::S7_inherits(permission, PermissionResultDeny)) {
         cli_abort(c(
           "Provider-native tool {.val {tool_name}} was denied at registration.",
-          "x" = permission$reason,
+          "x" = "{permission$reason}",
           "i" = paste0(
             "Provider-native tools are authorized before a request because ",
             "they execute inside the provider."

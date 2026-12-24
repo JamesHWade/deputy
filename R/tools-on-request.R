@@ -175,7 +175,7 @@ on_request_check_tool <- function(tool) {
   } else if (!is.null(on_request_catalog_of(tool))) {
     "already looks up other tools"
   } else if (name %in% on_request_names) {
-    "has a name that {.fn tools_on_request} uses"
+    "has a name that `tools_on_request()` uses"
   } else if (
     !is.null(composition_tool_owner(tool)) || graph_tool_is_delegation(tool)
   ) {
@@ -189,7 +189,7 @@ on_request_check_tool <- function(tool) {
   if (!is.null(reason)) {
     on_request_abort(
       c(
-        paste0("Tool {.val {name}} ", reason, "."),
+        "Tool {.val {name}} {reason}.",
         "i" = "Register it directly instead."
       ),
       tool_name = name

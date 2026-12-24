@@ -49,11 +49,7 @@ validate_hook_callback <- function(event, callback) {
   ) {
     cli_abort(c(
       "Invalid callback for {.val {event}} hook.",
-      "i" = paste0(
-        "Expected signature: ",
-        signature,
-        " or a callback accepting `...`."
-      )
+      "i" = "Expected signature: {signature} or a callback accepting `...`."
     ))
   }
 

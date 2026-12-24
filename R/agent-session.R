@@ -112,7 +112,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
           abort_session_load(
             c(
               "Invalid session file - saved tool results failed validation",
-              "x" = error$message
+              "x" = "{conditionMessage(error)}"
             ),
             path = source,
             parent = error
@@ -132,7 +132,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
           abort_session_load(
             c(
               "Invalid session file - run_context is unsafe",
-              "x" = error$message
+              "x" = "{conditionMessage(error)}"
             ),
             path = source,
             parent = error
@@ -198,7 +198,7 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
           abort_session_load(
             c(
               "Failed to restore session conversation state",
-              "x" = error$message
+              "x" = "{conditionMessage(error)}"
             ),
             path = source,
             parent = error

@@ -3,8 +3,9 @@ NULL
 
 # Runtime binding for host-scheduled jobs. Persistence stays in agent-job*.R;
 # execution stays in the ordinary governed Agent kernel.
+# `message` is plain text, not a cli template.
 job_runtime_abort <- function(message) {
-  abort_deputy(message, class = "job_error")
+  abort_deputy(cli_escape(message), class = "job_error")
 }
 
 job_agents <- function(agent) {

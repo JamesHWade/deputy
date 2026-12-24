@@ -1,5 +1,15 @@
 # Internal utility functions for deputy
 
+# cli runs what stands between braces in a message as R code. Text from a
+# model, a tool, a file, a provider or an error must therefore never be part of
+# a cli message. Give it as a value, such as "{conditionMessage(e)}", or pass
+# it through this when the whole message is only text.
+# @noRd
+cli_escape <- function(x) {
+  x[] <- gsub("}", "}}", gsub("{", "{{", x, fixed = TRUE), fixed = TRUE)
+  x
+}
+
 # Read an optional value without collapsing absence and read failures.
 #
 # @param reader Zero-argument function that reads the value.

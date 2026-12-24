@@ -5,8 +5,13 @@
 # pass ends: an answered run waits for them and gives the model their results
 # (background_hand_back()), and any other stops them (background_join()).
 
+# `message` is plain text, not a cli template.
 background_abort <- function(message, ...) {
-  abort_deputy(message, class = c("background_task", "conversation"), ...)
+  abort_deputy(
+    cli_escape(message),
+    class = c("background_task", "conversation"),
+    ...
+  )
 }
 
 #' Create tools for running retained agents in the background
