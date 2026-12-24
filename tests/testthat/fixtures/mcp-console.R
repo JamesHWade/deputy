@@ -10,7 +10,7 @@
 #   DEPUTY_CONSOLE_FIXTURE_CONFLICT  "1" reports a Python variable named `tools`
 # With `--control-socket PATH` it also emulates the tool commands of
 # `docs/INTEGRATOR_CONTROL.md`: cells call `py$tools$name(...)`, and
-# `later_tool("name", ...)` leaves the cell running while its call waits.
+# `later_tool("name", after, ...)` leaves the cell running while its call waits.
 `%||%` <- function(x, y) if (is.null(x)) y else x
 args <- commandArgs(trailingOnly = TRUE)
 if (!"--control-socket" %in% args) {
@@ -214,23 +214,36 @@ registerS3method("$", "fixture_tools", function(x, name) {
     )
   }
 })
-helpers$later_tool <- function(name, ...) {
+# Wait for a file the test creates, so that a call or a cancellation arrives
+# at the point the test means, however slow the machine is.
+await_file <- function(path) {
+  until <- Sys.time() + 20
+  while (!file.exists(path) && Sys.time() < until) {
+    Sys.sleep(0.005)
+  }
+}
+# This `send` is answered once the file `after` exists.
+helpers$later_tool <- function(name, after, ...) {
   control$later <- tool_send(name, control$session, kwargs = list(...))
+  await_file(after)
   invisible()
 }
-# The call reaches Deputy only after this `send` has been answered.
-helpers$deferred_tool <- function(name, ...) {
+# The call reaches Deputy only once this `send` has been answered and the file
+# `after` exists.
+helpers$deferred_tool <- function(name, after, ...) {
   kwargs <- list(...)
   control$deferred <- function() {
+    await_file(after)
     control$later <- tool_send(name, control$session, kwargs = kwargs)
     job$tool <<- control$later
   }
   control$later <- "deferred"
   invisible()
 }
-helpers$cancel_tool <- function(name, ...) {
+# The cell gives up on its call once the file `after` exists.
+helpers$cancel_tool <- function(name, after, ...) {
   id <- tool_send(name, control$session, kwargs = list(...))
-  Sys.sleep(0.3)
+  await_file(after)
   control_write(
     control$catalog[[paste0(control$session, "/", name)]],
     list(event = "tool_cancel", call_id = id)
@@ -380,7 +393,6 @@ serve <- function(line) {
   if (is.function(control$deferred)) {
     deferred <- control$deferred
     control$deferred <- NULL
-    Sys.sleep(0.2)
     deferred()
   }
 }

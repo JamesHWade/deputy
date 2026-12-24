@@ -309,7 +309,10 @@ test_that("denied, failed and malformed calls are errors the cell can catch", {
 
 test_that("a slow tool finishes inside the send that started it", {
   finished <- 0L
+  started <- withr::local_tempfile()
+  answered <- withr::local_tempfile()
   slow <- console_tool(function(region) {
+    file.create(started)
     promises::promise(function(resolve, reject) {
       later::later(
         function() {
@@ -322,10 +325,19 @@ test_that("a slow tool finishes inside the send that started it", {
   })
   case <- console_tool_agent(
     list(
-      list(r = "later_tool('fetch_orders', region = 'north')", timeout_ms = 50),
+      list(
+        r = sprintf(
+          "later_tool('fetch_orders', after = %s, region = 'north')",
+          encodeString(started, quote = "'")
+        ),
+        timeout_ms = 50
+      ),
       list(timeout_ms = 2000),
       list(
-        r = "deferred_tool('fetch_orders', region = 'south')",
+        r = sprintf(
+          "deferred_tool('fetch_orders', after = %s, region = 'south')",
+          encodeString(answered, quote = "'")
+        ),
         timeout_ms = 50
       ),
       list(timeout_ms = 2000)
@@ -350,6 +362,7 @@ test_that("a slow tool finishes inside the send that started it", {
 
   # A call made between two sends waits for the next one.
   case$agent$chat("Start another.")
+  file.create(answered)
   until <- Sys.time() + 1
   while (Sys.time() < until) {
     later::run_now(0.05)
@@ -363,10 +376,17 @@ test_that("a slow tool finishes inside the send that started it", {
 
 test_that("a call the cell gives up on is recorded and its result dropped", {
   late <- NULL
+  started <- withr::local_tempfile()
   case <- console_tool_agent(
-    list(list(r = "cancel_tool('fetch_orders', region = 'north')")),
+    list(list(
+      r = sprintf(
+        "cancel_tool('fetch_orders', after = %s, region = 'north')",
+        encodeString(started, quote = "'")
+      )
+    )),
     list(
       fetch_orders = console_tool(function(region) {
+        file.create(started)
         promises::promise(function(resolve, reject) {
           late <<- resolve
         })
