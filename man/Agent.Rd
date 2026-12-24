@@ -924,9 +924,11 @@ limits. An answer the provider cut off gives no data.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -975,9 +977,11 @@ An answer the provider cut off gives no data.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1079,9 +1083,11 @@ this run.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the usage limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the usage limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1123,9 +1129,11 @@ this run.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the usage limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the usage limits.}
     }
     \if{html}{\out{</div>}}
   }
@@ -2713,9 +2721,11 @@ An answer the provider cut off gives no data.}
 \code{TRUE} to accept it, or \code{FALSE} or a message to reject it; a message is
 sent to the model as feedback. An error or any other return value, such
 as \code{NA}, ends the run with an error.}
-      \item{\code{max_corrections}}{How many times to ask the model to fix a rejected
-value. Defaults to 0. If the value is still rejected, the run errors.
-Every attempt counts toward the run's limits.}
+      \item{\code{max_corrections}}{How many times to ask the model to fix a value that
+\code{validate} rejected, or a reply that isn't valid JSON. Defaults to 0:
+most providers hold the model to \code{type}, so corrections are for the
+rules in your own \code{validate}. If the last attempt is rejected too, the
+run errors. Every attempt counts toward the run's limits.}
     }
     \if{html}{\out{</div>}}
   }

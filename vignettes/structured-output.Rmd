@@ -51,6 +51,18 @@ status_type <- ellmer::type_from_schema(
 )
 ```
 
+List every property you want back. Claude Opus and Sonnet from 5.5, and Fable
+and Mythos from 5.1, can't return properties the type doesn't list. If the type
+allows others, Deputy stops with an error before it sends anything. When you
+can't know the names in advance, ask for an array of name and value pairs:
+
+```{r pairs}
+readings_type <- ellmer::type_array(ellmer::type_object(
+  name = ellmer::type_string(),
+  value = ellmer::type_string()
+))
+```
+
 ## Do the work, then extract
 
 Pass `type` to `run_sync()`, `run_async()` or `run()` and the agent works in
@@ -82,11 +94,12 @@ cut off, has no structured value. `result$ending` says which
 
 ## Check the value yourself
 
-ellmer makes sure the value has the right shape. Rules about its content are
-yours to check. Pass a `validate` function that returns `TRUE` when the value
-is acceptable, and `FALSE` or a string explaining the problem when it isn't.
-With `max_corrections` above zero, Deputy sends the explanation back to the
-model and asks again:
+Most providers hold the model to the type, so the value has the right shape.
+They can't enforce your own rules about its content. For those, pass a
+`validate` function that returns `TRUE` when the value is acceptable, and
+`FALSE` or a string explaining the problem when it isn't. With
+`max_corrections` above zero, Deputy sends the explanation back to the model
+and asks again:
 
 ```{r validation}
 data <- agent$chat_structured(

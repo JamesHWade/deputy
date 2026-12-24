@@ -43,6 +43,71 @@ structured_run_spec <- function(
   )
 }
 
+# Current Claude models can't return properties a type doesn't list. ellmer asks
+# for a type with additional properties through a forced tool call, which these
+# models refuse, and their own structured output takes no schema that allows
+# them. Left alone, the run fails at its last request, after the work is paid
+# for, so the type is refused before anything is sent.
+check_structured_type <- function(type, chat) {
+  if (!type_allows_unlisted(type) || !claude_refuses_forced_tools(chat)) {
+    return(invisible(NULL))
+  }
+  abort_deputy(c(
+    "{.arg type} allows properties it doesn't list, and {.val {chat$get_model()}} can't return those",
+    "i" = "List every property by name, in nested objects too.",
+    "i" = "If you can't know the names, use an array of name and value pairs: {.code type_array(type_object(name = type_string(), value = type_string()))}."
+  ))
+}
+
+type_allows_unlisted <- function(type) {
+  if (inherits(type, "ellmer::TypeObject")) {
+    type@additional_properties ||
+      any(vapply(type@properties, type_allows_unlisted, logical(1)))
+  } else if (inherits(type, "ellmer::TypeArray")) {
+    type_allows_unlisted(type@items)
+  } else if (inherits(type, "ellmer::TypeJsonSchema")) {
+    schema_allows_unlisted(type@json)
+  } else {
+    FALSE
+  }
+}
+
+# Follows only the keywords that hold schemas: a schema can list a property
+# that is itself named "additionalProperties".
+schema_allows_unlisted <- function(schema) {
+  if (!is.list(schema)) {
+    return(FALSE)
+  }
+  if (!identical(schema[["additionalProperties"]] %||% FALSE, FALSE)) {
+    return(TRUE)
+  }
+  nested <- c(
+    schema[["properties"]],
+    schema[["$defs"]],
+    schema[["definitions"]],
+    schema[["anyOf"]],
+    schema[["allOf"]],
+    list(schema[["items"]])
+  )
+  any(vapply(nested, schema_allows_unlisted, logical(1)))
+}
+
+# Anthropic lists the models that refuse a forced tool call: every one after
+# 5.0 except Haiku.
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use
+# Later versions of these families count before they are listed. A type refused
+# by mistake costs nothing and has a fix; one let through costs the whole run.
+# Bedrock or a gateway may answer differently, so only Anthropic's own API counts.
+claude_refuses_forced_tools <- function(chat) {
+  provider <- chat$get_provider()
+  identical(provider@name, "Anthropic") &&
+    grepl("^https://api\\.anthropic\\.com(/|$)", provider@base_url) &&
+    grepl(
+      "^claude-(fable|mythos|opus|sonnet)-(5-[1-9]\\d?|[6-9]|[1-9]\\d)(-|$)",
+      chat$get_model()
+    )
+}
+
 # Hoisted at package load so coro caches the state machine across runs.
 governed_structured_request_async <- coro::async(function(
   agent,
