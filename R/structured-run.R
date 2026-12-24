@@ -139,9 +139,9 @@ governed_structured_request_async <- coro::async(function(
     }
     messages <- list(run_instruction(
       paste(
-        "Correct the structured result using the existing conversation.",
-        "Do not repeat the completed task. Validation feedback:",
+        "Your structured result was not accepted:",
         feedback,
+        "Send a corrected one, using what is already in this conversation.",
         sep = "\n"
       ),
       "structured_correction"

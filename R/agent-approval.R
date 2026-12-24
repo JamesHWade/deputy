@@ -137,7 +137,11 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
       )
       if (any(executed) || signature %in% denied) {
         ellmer::tool_reject(
-          "This operation was already executed or denied in the continuation; it will not be replayed."
+          if (any(executed)) {
+            "Not run: this same call has already run."
+          } else {
+            "Not run: this same call was denied."
+          }
         )
       }
       expected <- private$.approval_tools[[request@name]]
@@ -163,7 +167,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
           !identical(expected, approval_tool_fingerprint(request@tool))
       ) {
         ellmer::tool_reject(
-          "Tool is outside the saved continuation registry or its definition changed."
+          paste(
+            "Not run: this tool was added or changed after the run paused for",
+            "approval, so this run cannot use it."
+          )
         )
       }
       invisible(NULL)
@@ -184,7 +191,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         tool_name,
         tool_input,
         context,
-        fallback_reason = "Outside the continuation authority ceiling."
+        fallback_reason = "This call is not allowed."
       )
       invisible(NULL)
     },

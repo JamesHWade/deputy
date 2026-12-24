@@ -148,7 +148,11 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
   if (text_bytes > private$delegation_max_bytes) {
     delegation_input_abort(
       "oversized",
-      "Initial instructions exceed the host admission ceiling."
+      paste(
+        "The agent's instructions and this task are over the limit of",
+        "{private$delegation_max_bytes} bytes (delegation_max_bytes).",
+        "Send a shorter task."
+      )
     )
   }
   estimated <- tryCatch(
@@ -162,7 +166,10 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
   ) {
     delegation_input_abort(
       "oversized",
-      "Initial context exceeds ContextPolicy$max_tokens."
+      paste(
+        "The agent's instructions and this task do not fit its context of",
+        "{context$max_tokens} tokens (max_tokens). Send a shorter task."
+      )
     )
   }
   fields <- list(
@@ -205,7 +212,11 @@ prepare_delegation_manifest <- function(lead, definition, prepared, child) {
     abort_fn = function() {
       delegation_input_abort(
         "oversized",
-        "Initial manifest exceeds the host admission ceiling."
+        paste(
+          "The agent's instructions, this task and its evidence are over the",
+          "limit of {private$delegation_max_bytes} bytes",
+          "(delegation_max_bytes). Send less."
+        )
       )
     }
   )

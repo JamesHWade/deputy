@@ -236,14 +236,7 @@ ask_user_tool_impl <- function(
       if (inherits(e, "deputy_human_input_unavailable")) {
         rlang::cnd_signal(e)
       }
-      error_class <- paste(class(e), collapse = ", ")
-      ellmer::tool_reject(paste0(
-        "Failed to get user input: ",
-        conditionMessage(e),
-        " [",
-        error_class,
-        "]"
-      ))
+      ask_user_reject_unanswered(e)
     }
   )
 }
@@ -292,9 +285,15 @@ ask_user_promise_failure <- function(e) {
   if (inherits(e, c("deputy_human_input_unavailable", "ellmer_tool_reject"))) {
     rlang::cnd_signal(e)
   }
+  ask_user_reject_unanswered(e)
+}
+
+# What the model is told when a handler gave no answers it could use.
+ask_user_reject_unanswered <- function(e) {
   ellmer::tool_reject(paste0(
-    "Failed to get user input: ",
-    conditionMessage(e)
+    "The questions were not answered: ",
+    sub("[.[:space:]]*$", "", conditionMessage(e)),
+    ". You can ask in your reply instead."
   ))
 }
 
@@ -443,10 +442,9 @@ AskUserDeferred <- S7::new_class(
   ),
   constructor = function(
     instructions = paste(
-      "The questions are now displayed to the person.",
-      "End your turn with at most one short sentence.",
-      "Do not answer the questions for them or assume a choice;",
-      "their answers will arrive in their next message."
+      "The user can see the questions and will answer in their next message.",
+      "End your turn now, with one short sentence at most,",
+      "and leave the answers to them."
     ),
     extra = list()
   ) {
@@ -486,13 +484,11 @@ new_ask_user_tool <- function(
     },
     name = "ask_user",
     description = paste(
-      "Ask the user clarifying questions when you need more information to proceed.",
-      "Present 1-4 different questions with 2-4 options each,",
-      "as an array of objects rather than JSON text.",
-      "The user picks one option, or several when multiSelect is true,",
-      "and may also type their own answer.",
-      "The result lists each question with `selected` (the chosen option labels)",
-      "and `other_text` (what the user typed, or null)."
+      "Ask the user for a decision, an approval or a fact that only they can",
+      "give. If there is a sensible default, use it and say so instead.",
+      "The user picks from the options you offer or types an answer.",
+      "The result gives, for each question, `selected` (the labels they chose)",
+      "and `other_text` (what they typed, or null)."
     ),
     arguments = list(questions = ask_user_questions_type()),
     convert = FALSE,

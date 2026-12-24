@@ -122,12 +122,8 @@ tool_result_reference_text <- function(record) {
     "[Tool result offloaded by Deputy]",
     paste0("reference: ", record$uri),
     paste0("bytes: ", record$bytes),
-    paste0("sha256: ", record$sha256),
     paste0("preview:\n", record$preview),
-    paste0(
-      "Call deputy_read_tool_result(reference, offset) for bounded chunks; ",
-      "the host can recover the R value with Agent$resolve_tool_result()."
-    ),
+    "Call deputy_read_tool_result(reference, offset) to read more of it.",
     sep = "\n"
   )
 }
@@ -329,22 +325,23 @@ tool_result_reader_tool <- function(read_chunk) {
     },
     name = "deputy_read_tool_result",
     description = paste(
-      "Read a bounded chunk of a large tool result offloaded by Deputy.",
-      "Use next_offset to continue until complete is true."
+      "Read part of a tool result that was too long to show in full.",
+      "Read on from `next_offset` only as far as you need;",
+      "`complete` is TRUE at the end of the result."
     ),
     arguments = list(
       reference = ellmer::type_string(
         paste(
-          "The deputy://tool-result reference returned by a tool",
-          "or cited by a subagent's report."
+          "The deputy://tool-result reference, as a tool result or a",
+          "subagent's report gave it."
         )
       ),
       offset = ellmer::type_integer(
-        "Zero-based character offset.",
+        "How many characters to skip. Defaults to 0.",
         required = FALSE
       ),
       max_chars = ellmer::type_integer(
-        "Maximum characters to return, up to 16384.",
+        "How many characters to return, up to 16384. Defaults to 8192.",
         required = FALSE
       )
     ),
@@ -397,9 +394,10 @@ parse_tool_result_text_reference <- function(reference) {
   )
   captured <- regmatches(reference, match)[[1]]
   if (length(captured) != 3L) {
-    cli_abort(
-      "{.arg reference} is not a chunkable Deputy tool-result reference"
-    )
+    cli_abort(paste(
+      "{.arg reference} must be a {.code deputy://tool-result/...} reference,",
+      "exactly as a tool result gave it."
+    ))
   }
   list(
     id = captured[[2]],
@@ -441,7 +439,6 @@ is_tool_result_reference_text <- function(value, policy, session_id) {
     tool_result_reference_text(list(
       uri = tool_result_uri(envelope$id, envelope$text_sha256),
       bytes = envelope$bytes,
-      sha256 = envelope$sha256,
       preview = tool_result_preview(evidence)
     ))
   )

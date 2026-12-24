@@ -393,7 +393,11 @@ test_that("tool-call limits reject execution and return a typed stop", {
   expect_identical(result$usage$tool_calls, 1L)
   expect_length(result_tool_calls(result), 1L)
   expect_length(result_tool_results(result), 1L)
-  expect_match(result_tool_results(result)[[1]]$tool_error, "Run limit reached")
+  expect_match(
+    result_tool_results(result)[[1]]$tool_error,
+    "Not run: the limit on tool calls was reached.",
+    fixed = TRUE
+  )
 })
 
 test_that("error mode signals structured limit conditions", {

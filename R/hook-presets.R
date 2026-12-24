@@ -243,10 +243,18 @@ hook_block_dangerous_bash <- function(
     callback = function(tool_name, tool_input, context) {
       command <- tool_input$command %||% ""
 
-      if (grepl(combined_pattern, command, ignore.case = TRUE)) {
+      found <- regmatches(
+        command,
+        regexpr(combined_pattern, command, ignore.case = TRUE)
+      )
+      if (length(found)) {
         return(HookResultPreToolUse(
           permission = "deny",
-          reason = "Blocked: potentially dangerous command pattern detected"
+          reason = paste0(
+            "Not run: the command contains `",
+            substr(trimws(found[[1L]]), 1L, 80L),
+            "`, which is blocked as possibly dangerous."
+          )
         ))
       }
       # No objection: let later PreToolUse hooks decide.

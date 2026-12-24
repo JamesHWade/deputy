@@ -665,7 +665,7 @@ test_that("read-only and plan owners call retained agents held to their mode", {
     expect_length(reviewer_server$requests(), 2L)
     expect_match(
       jsonlite::toJSON(reviewer_server$requests()[[2L]]$body),
-      "readonly mode|Plan mode",
+      "in (readonly|plan) mode",
       info = mode
     )
     denied <- Filter(

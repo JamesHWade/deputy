@@ -42,6 +42,18 @@ lead_check_definition_params <- function(
   invisible(definition)
 }
 
+# A task reserves its request limit from the lead's budget before it starts,
+# or all that is left when its definition sets none, and then the next task in
+# the same reply gets nothing. So the lead is told that tasks can run at once
+# only when every agent has a limit.
+lead_can_delegate_at_once <- function(sub_agents) {
+  all(vapply(
+    sub_agents,
+    function(def) !is.null(def$max_requests),
+    logical(1)
+  ))
+}
+
 lead_build_prompt <- function(base_prompt, sub_agents) {
   lines <- character()
 
@@ -53,10 +65,15 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
     lines <- c(
       lines,
       deputy_lead_routing_start_marker,
-      "# Available Sub-Agents",
+      "# Subagents",
       "",
-      "You can delegate specialized tasks to these sub-agents using the",
-      "`delegate_to_agent` tool:",
+      "You can give a task to one of these agents with `delegate_to_agent`.",
+      if (lead_can_delegate_at_once(sub_agents)) {
+        c(
+          "Several can work at the same time if you call it more than once in",
+          "one reply."
+        )
+      },
       ""
     )
 
@@ -64,15 +81,7 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
       lines <- c(lines, paste0("## ", def$name), def$description, "")
     }
 
-    lines <- c(
-      lines,
-      "When delegating, provide a clear task description. The sub-agent",
-      "will complete the task and return results to you.",
-      "",
-      "# End Available Sub-Agents",
-      deputy_lead_routing_end_marker,
-      ""
-    )
+    lines <- c(lines, deputy_lead_routing_end_marker, "")
   }
 
   paste(lines, collapse = "\n")
@@ -209,14 +218,24 @@ lead_create_delegate_tool <- function(lead_agent, private) {
         })
     },
     name = "delegate_to_agent",
-    description = "Delegate a task to a specialized sub-agent. The sub-agent will complete the task and return results.",
+    description = paste(
+      "Give a task to one of the agents listed in your instructions and get",
+      "its reply back, in the result's `answer`.",
+      "This is worth it for a sizable piece of work that stands on its own, or",
+      "for work the agent is set up for and you are not.",
+      "For a few quick steps, work directly: each task costs model requests of",
+      "its own.",
+      "The agent sees its own instructions and what you send here, not this",
+      "conversation or earlier tasks."
+    ),
     arguments = list(
-      agent_name = ellmer::type_string(
-        "Name of the sub-agent to delegate to"
+      agent_name = ellmer::type_string("The agent's name, as listed."),
+      task = ellmer::type_string(
+        "What to do, with the facts, paths and earlier results the agent needs."
       ),
-      task = ellmer::type_string("The task to delegate to the Subagent"),
       constraints = ellmer::type_array(
         ellmer::type_string(),
+        "Rules the work has to follow.",
         required = FALSE
       ),
       evidence = ellmer::type_array(
@@ -224,11 +243,16 @@ lead_create_delegate_tool <- function(lead_agent, private) {
           source_id = ellmer::type_string(),
           revision = ellmer::type_string()
         ),
+        "Sources you were told you can pass on. Leave out if there are none.",
         required = FALSE
       ),
-      deliverable = ellmer::type_string(required = FALSE),
+      deliverable = ellmer::type_string(
+        "What the reply should contain, and in what form.",
+        required = FALSE
+      ),
       stop_conditions = ellmer::type_array(
         ellmer::type_string(),
+        "When to stop, even if the task is not finished.",
         required = FALSE
       )
     ),

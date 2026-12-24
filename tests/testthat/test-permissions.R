@@ -111,7 +111,7 @@ test_that("permission check blocks path traversal", {
     context
   )
   expect_s7_class(result, PermissionResultDeny)
-  expect_true(grepl("traversal", result$reason, ignore.case = TRUE))
+  expect_match(result$reason, "cannot use a path with `..`", fixed = TRUE)
 })
 
 test_that("path-scoped writes allow names that contain two dots", {
@@ -132,7 +132,7 @@ test_that("path-scoped writes allow names that contain two dots", {
 
   escaped <- check("drafts/../../escape.txt")
   expect_s7_class(escaped, PermissionResultDeny)
-  expect_match(escaped$reason, "traversal")
+  expect_match(escaped$reason, "cannot use a path with `..`", fixed = TRUE)
 })
 
 test_that("path-scoped writes reject dangling symlinks outside the root", {
@@ -197,9 +197,9 @@ test_that("path-scoped writes cover native write tools", {
     expect_s7_class(inside, PermissionResultAllow)
     expect_s7_class(outside, PermissionResultDeny)
     expect_s7_class(traversal, PermissionResultDeny)
-    expect_match(traversal$reason, "traversal")
+    expect_match(traversal$reason, "cannot use a path with `..`", fixed = TRUE)
     expect_s7_class(missing, PermissionResultDeny)
-    expect_match(missing$reason, "requires a path")
+    expect_match(missing$reason, "needs a path")
   }
 })
 
@@ -256,7 +256,7 @@ test_that("relative writes use context working_dir for every write tool", {
       S7::S7_inherits(traversal, PermissionResultDeny),
       info = case$name
     )
-    expect_match(traversal$reason, "traversal")
+    expect_match(traversal$reason, "cannot use a path with `..`", fixed = TRUE)
   }
 })
 
@@ -292,7 +292,7 @@ test_that("readonly fails closed for unknown unannotated tools", {
   )
 
   expect_s7_class(result, PermissionResultDeny)
-  expect_match(result$reason, "destructive")
+  expect_match(result$reason, "can only read")
 })
 
 test_that("readonly still enforces capability fields before annotations", {

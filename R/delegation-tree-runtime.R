@@ -139,6 +139,12 @@ wrap_up_descendants <- function(agent, reason) {
     owner <- root
     ids <- setdiff(graph_descendants(root, id), id)
   }
+  # The agent's own limit or tool loop, with its counts, is not true of its
+  # subagents, so they are told only that the run they work for is ending.
+  pending <- private$current_run_state$wrap_up_pending
+  if (!is.null(pending) && !identical(pending$reason, "wrap_up_requested")) {
+    reason <- "The run you are working for is wrapping up."
+  }
   asked <- FALSE
   for (child_id in ids) {
     asked <- isTRUE(wrap_up_delegation(owner, child_id, reason)) || asked

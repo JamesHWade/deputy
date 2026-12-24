@@ -377,7 +377,7 @@ test_that("dependency preparation needs both host and Agent permission", {
   )
   expect_console(
     permissions_check(Permissions(web = TRUE), "send", input, context)@reason,
-    "shell-class"
+    "may not run shell commands"
   )
   expect_s7_class(
     permissions_check(
@@ -432,7 +432,7 @@ test_that("dependency preparation needs both host and Agent permission", {
     if (!grant) {
       expect_console(
         conditionMessage(fixture_chat$state$rejection),
-        "package installation is not allowed"
+        "Package installation is not allowed"
       )
     } else {
       expect_console(

@@ -392,25 +392,20 @@ tree_admit <- function(tree, id, parent_delegation_id = NULL) {
   }
   if (depth > tree$max_depth) {
     conversation_abort(paste0(
-      "Delegation ",
-      id,
-      " exceeds the maximum depth of ",
-      tree$max_depth,
-      "."
+      "Not sent: this task has been passed on as often as it may be ",
+      "(max_depth). Do it yourself."
     ))
   }
   if (tree$count >= tree$max_delegations) {
     conversation_abort(paste0(
-      "The delegation tree has reached its maximum of ",
-      tree$max_delegations,
-      " admitted children."
+      "Not sent: these agents were given as many tasks as they may be ",
+      "(max_delegations). Do this one yourself."
     ))
   }
   if (tree_active_count(tree) >= tree$max_concurrency) {
     conversation_abort(paste0(
-      "The delegation tree has reached its maximum concurrency of ",
-      tree$max_concurrency,
-      "."
+      "Not sent: as many tasks are running as may run at once ",
+      "(max_concurrency). Do this one yourself, or send it again later."
     ))
   }
 

@@ -71,7 +71,7 @@ unfinished_call_result <- function(grace) {
           "Not finished: the run was wrapping up and stopped waiting for ",
           "this call after ",
           format(round(grace, 1)),
-          " seconds. Its result, if it comes, is not used."
+          " seconds. It may still have taken effect."
         ),
         extra = list(deputy_interrupted = TRUE)
       )

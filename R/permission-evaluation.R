@@ -1,5 +1,44 @@
 # Policy evaluation is separate from the read-only Permissions value.
 
+# A denial's reason goes to the model as the call's result, and to the host in
+# hooks, notifications and permissions_check(). So it states the facts, with
+# the names of the tool and of the setting that decided, and one fact has one
+# wording in every mode.
+permission_denied_text <- function(tool_name, because) {
+  paste0("`", tool_name, "` is not allowed: ", because, ".")
+}
+
+permission_readonly_text <- function(tool_name) {
+  permission_denied_text(
+    tool_name,
+    "this agent is in readonly mode and can only read"
+  )
+}
+
+permission_plan_text <- function(tool_name) {
+  permission_denied_text(
+    tool_name,
+    "this agent is in plan mode and can only use tools marked read-only"
+  )
+}
+
+permission_open_world_text <- function(tool_name) {
+  permission_denied_text(
+    tool_name,
+    "it may reach outside systems, and this agent has no web access"
+  )
+}
+
+permission_write_path_text <- function(permissions, problem = NULL) {
+  paste0(
+    if (!is.null(problem)) paste0("File writing ", problem, ". "),
+    "Files can only be written inside ",
+    permissions@file_write
+  )
+}
+
+permission_unchecked_text <- "This call could not be checked, so it is not allowed"
+
 permission_normalize_tool_names <- function(names_vec) {
   if (is.null(names_vec)) {
     return(NULL)
@@ -97,10 +136,7 @@ permission_check_tool_gating <- function(
       reason = permission_gating_reason(
         permissions,
         tool_name,
-        paste0(
-          "Tool not allowed by denylist: ",
-          tool_name
-        )
+        permission_denied_text(tool_name, "it is on the tool_denylist")
       )
     ))
   }
@@ -111,10 +147,7 @@ permission_check_tool_gating <- function(
         reason = permission_gating_reason(
           permissions,
           tool_name,
-          paste0(
-            "Tool not in allowlist: ",
-            tool_name
-          )
+          permission_denied_text(tool_name, "it is not on the tool_allowlist")
         )
       ))
     }
@@ -152,7 +185,7 @@ permission_check_callback <- function(
         "Permission callback failed, denying for safety",
         "x" = e$message
       ))
-      PermissionResultDeny(reason = "Permission callback error")
+      PermissionResultDeny(reason = permission_unchecked_text)
     }
   )
   if (S7::S7_inherits(result, PermissionResult)) {
@@ -160,7 +193,7 @@ permission_check_callback <- function(
   }
 
   cli_warn("Permission callback returned invalid type, denying for safety")
-  PermissionResultDeny(reason = "Invalid callback result")
+  PermissionResultDeny(reason = permission_unchecked_text)
 }
 
 permission_apply_callback_veto <- function(
@@ -186,8 +219,17 @@ permission_check_tool_specific <- function(
 ) {
   if (is_mcp_tool_context(context)) {
     return(
-      permission_check_mcp_console(permissions, tool_input, context) %||%
-        permission_check_annotation_capabilities(permissions, context)
+      permission_check_mcp_console(
+        permissions,
+        tool_name,
+        tool_input,
+        context
+      ) %||%
+        permission_check_annotation_capabilities(
+          permissions,
+          tool_name,
+          context
+        )
     )
   }
   result <- permission_check_named_capability(
@@ -204,7 +246,7 @@ permission_check_tool_specific <- function(
   ) {
     return(result)
   }
-  permission_check_annotation_capabilities(permissions, context)
+  permission_check_annotation_capabilities(permissions, tool_name, context)
 }
 
 # The directory a write tool's path was checked against. This mirrors
@@ -265,17 +307,17 @@ permission_check_named_capability <- function(
           !nzchar(trimws(path))
       ) {
         return(PermissionResultDeny(
-          reason = paste0(
-            "File writing requires a path when restricted to: ",
-            permissions@file_write
-          )
+          reason = permission_write_path_text(permissions, "needs a path")
         ))
       }
 
       # Check for path traversal attempts first
       if (has_path_traversal(path)) {
         return(PermissionResultDeny(
-          reason = "Path traversal patterns not allowed in file paths"
+          reason = permission_write_path_text(
+            permissions,
+            "cannot use a path with `..` or `~`"
+          )
         ))
       }
 
@@ -293,8 +335,9 @@ permission_check_named_capability <- function(
             !nzchar(trimws(working_dir))
         ) {
           return(PermissionResultDeny(
-            reason = paste0(
-              "Relative file writes require a valid working directory"
+            reason = permission_write_path_text(
+              permissions,
+              "needs an absolute path"
             )
           ))
         }
@@ -302,7 +345,10 @@ permission_check_named_capability <- function(
         working_dir <- expand_and_normalize(working_dir)
         if (is.na(working_dir)) {
           return(PermissionResultDeny(
-            reason = "Could not resolve the working directory"
+            reason = permission_write_path_text(
+              permissions,
+              "needs an absolute path"
+            )
           ))
         }
         path_for_check <- file.path(working_dir, path)
@@ -316,10 +362,7 @@ permission_check_named_capability <- function(
         )
       ) {
         return(PermissionResultDeny(
-          reason = paste(
-            "File writing only allowed in:",
-            permissions@file_write
-          )
+          reason = permission_write_path_text(permissions)
         ))
       }
     }
@@ -365,22 +408,27 @@ permission_check_named_capability <- function(
     return(PermissionResultAllow())
   }
 
-  permission_check_annotation_capabilities(permissions, context)
+  permission_check_annotation_capabilities(permissions, tool_name, context)
 }
 
 # MCP Console submits code with shell-class capability. Its dependency
 # preparation runs outside the worker sandbox with server permissions, so a
 # call that declares requirements also needs the package-installation grant.
-permission_check_mcp_console <- function(permissions, tool_input, context) {
+permission_check_mcp_console <- function(
+  permissions,
+  tool_name,
+  tool_input,
+  context
+) {
   execution <- context$tool_metadata$source$execution
   if (!identical(execution$backend, "mcp-console")) {
     return(NULL)
   }
   if (!isTRUE(permissions@bash)) {
     return(PermissionResultDeny(
-      reason = paste(
-        "MCP Console runs code with shell-class capability;",
-        "shell execution (bash) is not allowed"
+      reason = permission_denied_text(
+        tool_name,
+        "it runs code, and this agent may not run shell commands (bash)"
       )
     ))
   }
@@ -388,8 +436,8 @@ permission_check_mcp_console <- function(permissions, tool_input, context) {
     if (!isTRUE(permissions@install_packages)) {
       return(PermissionResultDeny(
         reason = paste(
-          "MCP Console dependency preparation runs outside its sandbox;",
-          "package installation is not allowed"
+          "Package installation is not allowed.",
+          "Send the code without `requirements`."
         )
       ))
     }
@@ -397,7 +445,11 @@ permission_check_mcp_console <- function(permissions, tool_input, context) {
   NULL
 }
 
-permission_check_annotation_capabilities <- function(permissions, context) {
+permission_check_annotation_capabilities <- function(
+  permissions,
+  tool_name,
+  context
+) {
   # Unknown and MCP tools use conservative defaults for missing annotations.
   annotations <- effective_tool_annotations(context$tool_annotations)
   if (
@@ -406,13 +458,19 @@ permission_check_annotation_capabilities <- function(permissions, context) {
       !permissions@bash
   ) {
     return(PermissionResultDeny(
-      reason = "Tool is marked as destructive and write operations are disabled"
+      reason = permission_denied_text(
+        tool_name,
+        paste(
+          "it may change or delete things for good,",
+          "and this agent may not write files or run commands"
+        )
+      )
     ))
   }
   # External access needs its capability even for read-only tools.
   if (isTRUE(annotations$open_world_hint) && !permissions@web) {
     return(PermissionResultDeny(
-      reason = "Tool can access external resources but web access is disabled"
+      reason = permission_open_world_text(tool_name)
     ))
   }
 
@@ -430,10 +488,7 @@ permission_check_plan_mode <- function(
 
   if (!is_mcp_tool_context(context) && permission_is_write_tool(tool_name)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Plan mode does not allow write or execute tools: ",
-        tool_name
-      )
+      reason = permission_plan_text(tool_name)
     ))
   }
 
@@ -450,11 +505,7 @@ permission_check_plan_mode <- function(
   # Plan mode is intentionally conservative: no annotation means deny.
   if (length(annotations) == 0L) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Plan mode only allows annotated read-only tools. ",
-        tool_name,
-        " has no annotations."
-      )
+      reason = permission_plan_text(tool_name)
     ))
   }
 
@@ -464,20 +515,13 @@ permission_check_plan_mode <- function(
 
   if (isTRUE(annotations$destructive_hint)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Plan mode does not allow destructive tools: ",
-        tool_name
-      )
+      reason = permission_plan_text(tool_name)
     ))
   }
 
   if (isTRUE(annotations$open_world_hint) && !isTRUE(permissions@web)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Plan mode cannot use open-world tools when web access is ",
-        "disabled: ",
-        tool_name
-      )
+      reason = permission_open_world_text(tool_name)
     ))
   }
 
@@ -489,10 +533,7 @@ permission_check_plan_mode <- function(
 
   if (!isTRUE(annotations$read_only_hint)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Plan mode only allows read-only tools: ",
-        tool_name
-      )
+      reason = permission_plan_text(tool_name)
     ))
   }
 
@@ -521,10 +562,9 @@ permission_check_mode <- function(
       )
   ) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Permission denied: MCP Console executes code and ",
-        permissions@mode,
-        " mode is active"
+      reason = permission_denied_text(
+        tool_name,
+        paste0("it runs code, and this agent is in ", permissions@mode, " mode")
       )
     ))
   }
@@ -579,23 +619,17 @@ permission_check_readonly_mode <- function(
   # incorrect. MCP tools are classified by metadata, not remote names.
   if (!is_mcp_tool_context(context) && permission_is_write_tool(tool_name)) {
     return(PermissionResultDeny(
-      reason = "Permission denied: readonly mode active"
+      reason = permission_readonly_text(tool_name)
     ))
   }
   if (isTRUE(annotations$destructive_hint)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Permission denied: tool is destructive and readonly mode ",
-        "is active"
-      )
+      reason = permission_readonly_text(tool_name)
     ))
   }
   if (isTRUE(annotations$open_world_hint) && !isTRUE(permissions@web)) {
     return(PermissionResultDeny(
-      reason = paste0(
-        "Permission denied: tool can access external resources and ",
-        "web access is disabled"
-      )
+      reason = permission_open_world_text(tool_name)
     ))
   }
 
@@ -621,7 +655,7 @@ permission_check_readonly_mode <- function(
   ) {
     if (!isTRUE(permissions@web)) {
       return(PermissionResultDeny(
-        reason = "Web access is not allowed in readonly mode"
+        reason = "Web access is not allowed"
       ))
     }
     if (permission_trusts_native_name(context)) {
@@ -637,9 +671,12 @@ permission_check_readonly_mode <- function(
     return(PermissionResultAllow())
   }
   PermissionResultDeny(
-    reason = paste0(
-      "Permission denied: readonly mode requires a known read tool ",
-      "or an explicit tool allowlist entry"
+    reason = permission_denied_text(
+      tool_name,
+      paste(
+        "this agent is in readonly mode, and the tool is neither one of the",
+        "built-in read tools nor on the tool_allowlist"
+      )
     )
   )
 }
