@@ -24,6 +24,14 @@ factory_chat <- function(
   chat
 }
 
+# A mock lead chat on a provider's public API, which a subagent on another
+# provider may leave.
+on_public_api <- function(chat) {
+  provider <- create_mock_provider(base_url = "https://api.anthropic.com/v1")
+  chat$get_provider <- function() provider
+  chat
+}
+
 delegate_run <- function(lead, name = "a", task = "task") {
   response <- resolve_async_value(
     lead$get_tools()$delegate_to_agent(name, task),
@@ -238,7 +246,7 @@ test_that("a provider/model definition's params reach ellmer::chat()", {
     .package = "ellmer"
   )
   lead <- LeadAgent$new(
-    create_parallel_chat(state),
+    on_public_api(create_parallel_chat(state)),
     sub_agents = list(agent_definition(
       "a",
       "A",
@@ -264,7 +272,7 @@ test_that("a provider/model definition's params reach ellmer::chat()", {
   # Without params the call is as before.
   seen <- NULL
   lead <- LeadAgent$new(
-    create_parallel_chat(state),
+    on_public_api(create_parallel_chat(state)),
     sub_agents = list(agent_definition("a", "A", "a", model = "openai/gpt-x"))
   )
   delegate_run(lead)
@@ -306,7 +314,10 @@ test_that("params for a copy of the lead's chat need a chat function", {
     model = "openai/gpt-test",
     params = params
   )
-  lead <- LeadAgent$new(create_mock_chat(), sub_agents = list(remote))
+  lead <- LeadAgent$new(
+    on_public_api(create_mock_chat()),
+    sub_agents = list(remote)
+  )
   expect_length(lead$sub_agent_defs, 1L)
   lead <- LeadAgent$new(
     create_mock_chat(),

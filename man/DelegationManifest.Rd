@@ -42,7 +42,10 @@ definition's \code{initial_prompt} and the evidence.}
 \item{tools}{Names of the subagent's tools.}
 
 \item{policies}{A summary of the permission, context and \link{DelegationPolicy}
-settings, with hashes that identify them. Callbacks are not recorded.}
+settings, with hashes that identify them. Callbacks are not recorded.
+\code{binding$chat_settings} names the settings of the lead's chat that the
+subagent has (\code{carried}) and runs without (\code{left_out}), never their
+values.}
 
 \item{size}{\code{text_bytes}, \code{manifest_bytes} and \code{estimated_tokens} (\code{NULL}
 when unknown). The token count is an estimate, not a billed count.}

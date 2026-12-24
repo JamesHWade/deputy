@@ -123,8 +123,22 @@ way; to let its model keep working while a specialist runs, see
   and credentials with a different model, for example a cheaper one for simple
   work.
 - `"provider/model"`, such as `"openai/gpt-6.2-sol"` or
-  `"google_gemini/gemini-4-neon"`, creates a new chat with `ellmer::chat()`.
-  Use this form for model ids that contain `/`.
+  `"google_gemini/gemini-4-neon"`, creates a new chat. Use this form for model
+  ids that contain `/`.
+
+A `"provider/model"` on the lead's own provider keeps the lead's endpoint,
+credentials, headers and account settings, such as data residency, a user
+identifier or a service tier. Settings that belong to a model, such as Claude's
+`thinking`, aren't copied. Azure and Bedrock chats are the exception: ellmer
+connects to those for each model, so credentials come from your environment.
+
+A `"provider/model"` on another provider starts from that provider's defaults.
+Deputy warns once with the names of the settings the subagent runs without. It
+refuses the definition when the lead's chat limits where requests go: it has
+`inference_geo` or OpenRouter's `provider` setting, or it uses a gateway, a
+cloud account, a regional endpoint or a local server. To allow such a subagent,
+build its chat yourself with `DelegationPolicy(chat = )` (see
+`vignette("delegation")`).
 
 `params` sets the subagent's request parameters, such as its reasoning
 effort, with `ellmer::params()`:
@@ -144,7 +158,9 @@ researcher <- agent_definition(
 with `params` and one of those models is refused unless the lead's
 `DelegationPolicy()` has a `chat` function that builds each subagent's chat
 (see `vignette("delegation")`). `$get_subagent_contexts()` shows the provider,
-model and parameters each subagent started with.
+model and parameters each subagent started with. It also names the lead's
+settings the subagent kept and ran without, in
+`policies$binding$chat_settings`, but never their values.
 
 ## Permissions and budgets
 

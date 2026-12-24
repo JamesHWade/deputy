@@ -449,6 +449,22 @@
   gateway client. It builds `$parallel_delegate()` responders' chats too
   (#237).
 
+* A subagent whose `model` is a `"provider/model"` on the lead's provider now
+  keeps the lead's endpoint, credentials and headers. It also keeps account
+  settings such as data residency, user identifiers and service tier. Before,
+  it went to the provider's public address with none of them. A
+  `"provider/model"` on another provider is now an error when the lead's chat
+  uses a gateway, a cloud account, a regional or local endpoint, or a data
+  residency setting. Build that chat with `DelegationPolicy(chat = )` instead.
+  Other settings a subagent runs without are named in a warning, once, and in
+  `$get_subagent_contexts()` (#336).
+
+* `fallback_chats` on another provider no longer get the first provider's web
+  tools and reasoning, which could make the provider refuse the request. A plain
+  web search or fetch tool is replaced by the new provider's own. A tool with
+  settings such as `allowed_domains`, or with no match, is left out. A warning
+  and the `"fallback"` event's `tools_left_out` name it (#323).
+
 * `agent_definition()` gains `params`, request parameters made with
   `ellmer::params()`. They apply to `"provider/model"` models and are saved in
   definition files. A definition with `params` whose model copies the lead's

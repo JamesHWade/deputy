@@ -26,6 +26,9 @@ NULL
 #' @param tools Names of the subagent's tools.
 #' @param policies A summary of the permission, context and [DelegationPolicy]
 #'   settings, with hashes that identify them. Callbacks are not recorded.
+#'   `binding$chat_settings` names the settings of the lead's chat that the
+#'   subagent has (`carried`) and runs without (`left_out`), never their
+#'   values.
 #' @param size `text_bytes`, `manifest_bytes` and `estimated_tokens` (`NULL`
 #'   when unknown). The token count is an estimate, not a billed count.
 #' @param schema_version Format version; must be `2L`.
@@ -279,6 +282,7 @@ redact_delegation_manifest <- function(manifest) {
           "approval",
           "human_input",
           "chat",
+          "chat_settings",
           "cleanup"
         )]
       )

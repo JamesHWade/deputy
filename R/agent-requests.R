@@ -425,6 +425,82 @@ fallback_transport_error <- function(condition) {
     ))
 }
 
+# Chats that send the same kind of request. ellmer gives a provider with more
+# than one API, such as Posit, a class for each.
+same_provider_api <- function(from, to) {
+  from <- from$get_provider()
+  to <- to$get_provider()
+  identical(from@name, to@name) && identical(class(from), class(to))
+}
+
+# The web tools ellmer has for each provider that runs its own, as ellmer makes
+# them when no argument is set.
+default_web_tools <- function() {
+  google <- list(
+    web_search = ellmer::google_tool_web_search(),
+    web_fetch = ellmer::google_tool_web_fetch()
+  )
+  list(
+    "Anthropic" = list(
+      web_search = ellmer::claude_tool_web_search(),
+      web_fetch = ellmer::claude_tool_web_fetch()
+    ),
+    "Google/Gemini" = google,
+    "Google/Vertex" = google,
+    "OpenAI" = list(web_search = ellmer::openai_tool_web_search())
+  )
+}
+
+# Gemini before version 3, and any model on Vertex, refuses a request that has
+# both kinds of tools.
+refuses_mixed_tools <- function(chat) {
+  switch(
+    get_provider_name(chat),
+    "Google/Gemini" = grepl("^gemini-[12]([^0-9]|$)", chat$get_model()),
+    "Google/Vertex" = TRUE,
+    FALSE
+  )
+}
+
+# The tools a fallback Chat can use. A provider-run tool is written for one
+# provider, and another rejects the whole request over it. A web tool with no
+# settings of its own is replaced by the new provider's. One with settings,
+# such as allowed domains, is left out: providers don't share those settings,
+# and a search without them could reach more than the host allowed.
+fallback_tools <- function(tools, from, to) {
+  native <- vapply(tools, inherits, logical(1), what = "ellmer::ToolBuiltIn")
+  if (!any(native) || same_provider_api(from, to)) {
+    return(list(tools = tools, left_out = character()))
+  }
+  defaults <- default_web_tools()
+  available <- if (!refuses_mixed_tools(to) || all(native)) {
+    defaults[[get_provider_name(to)]]
+  }
+  adapted <- lapply(tools, function(tool) {
+    if (!inherits(tool, "ellmer::ToolBuiltIn")) {
+      return(tool)
+    }
+    id <- normalize_native_tool_id(tool@name)
+    unchanged <- any(vapply(
+      defaults,
+      function(own) {
+        !is.null(own[[id]]) && identical(own[[id]]@json, tool@json)
+      },
+      logical(1)
+    ))
+    if (unchanged) available[[id]]
+  })
+  left_out <- vapply(adapted, is.null, logical(1))
+  list(
+    tools = adapted[!left_out],
+    left_out = vapply(
+      unname(tools[left_out]),
+      function(tool) tool@name,
+      character(1)
+    )
+  )
+}
+
 try_chat_fallback <- function(agent, condition) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
@@ -473,14 +549,44 @@ try_chat_fallback <- function(agent, condition) {
     private$.chat$get_system_prompt(),
     reconcile = FALSE
   )
-  replacement$set_turns(state$dispatch_turns)
+  # Another provider can't read this one's reasoning. ellmer itself leaves out
+  # the searches another provider ran.
+  turns <- state$dispatch_turns
+  kept <- seq_along(turns)
+  if (!same_provider_api(private$.chat, replacement)) {
+    turns <- portable_turns(turns)
+    kept <- attr(turns, "kept")
+    attr(turns, "kept") <- NULL
+  }
+  replacement$set_turns(turns)
   # Adapt the current registry again to retain the same authority and working
   # directory. The replacement never imports executable tools from a template.
-  replacement$set_tools(lapply(private$.chat$get_tools(), private$adapt_tool))
+  adapted <- fallback_tools(
+    private$.chat$get_tools(),
+    private$.chat,
+    replacement
+  )
+  replacement$set_tools(lapply(adapted$tools, private$adapt_tool))
   remove_request_callbacks(private$.chat)
   unmark_chat_owner(private$.chat, agent)
   mark_chat_owner(replacement, agent)
+  private$.fallback_settings <- c(
+    list(chat_request_settings(private$.chat)),
+    private$.fallback_settings
+  )
   private$.chat <- replacement
+  dropped <- length(state$dispatch_turns) - length(turns)
+  state$dispatch_turns <- turns
+  if (dropped > 0L) {
+    follow_kept_turns(private, kept)
+    # A fallback happens before the run's first reply, so every turn here was
+    # there when the run began.
+    state$turns_before <- max(0L, state$turns_before - dropped)
+    state$transcript_turns_before <- max(
+      0L,
+      state$transcript_turns_before - dropped
+    )
+  }
   replacement$on_tool_request(private$handle_tool_request)
   replacement$on_tool_result(private$handle_tool_result)
   rebind_tool_observers(agent)
@@ -497,8 +603,19 @@ try_chat_fallback <- function(agent, condition) {
     provider = agent$provider()$name,
     model = agent$get_model(),
     condition = condition,
-    usage = usage
+    usage = usage,
+    tools_left_out = adapted$left_out
   ))
+  if (length(adapted$left_out)) {
+    cli_warn(
+      c(
+        "The agent continues without {.val {adapted$left_out}} on its fallback chat.",
+        "x" = "The first provider runs {cli::qty(adapted$left_out)}{?this tool/these tools}, and Deputy can't move {?it/them} to {agent$provider()$name}.",
+        "i" = "Use {.code tools_web()} for web tools that work with every provider."
+      ),
+      class = "deputy_tools_left_out"
+    )
+  }
   TRUE
 }
 
@@ -633,23 +750,13 @@ replace_agent_chat <- function(agent, chat) {
     )
     rlang::cnd_signal(moved)
   }
-  # Microcompacted results are keyed by position; dropped turns shift them.
-  # Remap the state only after the destination Chat has been rewired.
-  private$.conversation_state$remap_context(kept)
-  private$.activity_overlay <- overlay_remap(
-    private$.activity_overlay,
-    kept,
-    offset = length(private$.conversation_state$retained_turns())
-  )
-  private$.note_overlay <- overlay_remap(
-    private$.note_overlay,
-    kept,
-    offset = length(private$.conversation_state$retained_turns())
-  )
+  # Only after the destination Chat has been rewired.
+  follow_kept_turns(private, kept)
   unmark_chat_owner(old, agent)
   mark_chat_owner(chat, agent)
   # Fallbacks start again from the new primary Chat.
   private$.fallback_position <- 0L
+  private$.fallback_settings <- list()
   private$mark_usage_stale()
   # The Agent now runs on the new Chat, so failing to clear the old one is
   # reported rather than presented as a failed swap.
@@ -671,6 +778,24 @@ replace_agent_chat <- function(agent, chat) {
     )
   }
   invisible(agent)
+}
+
+# Microcompacted results, activity cards and host notes are keyed by their
+# turn's position. Turns dropped on the way to another Chat shift them.
+follow_kept_turns <- function(private, kept) {
+  private$.conversation_state$remap_context(kept)
+  offset <- length(private$.conversation_state$retained_turns())
+  private$.activity_overlay <- overlay_remap(
+    private$.activity_overlay,
+    kept,
+    offset = offset
+  )
+  private$.note_overlay <- overlay_remap(
+    private$.note_overlay,
+    kept,
+    offset = offset
+  )
+  invisible(NULL)
 }
 
 # Reasoning content carries a signature or encrypted state that only the

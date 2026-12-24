@@ -50,7 +50,8 @@ NULL
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
-#'   `fallback_index`, `condition`, `usage`.
+#'   `fallback_index`, `provider`, `model`, `condition`, `usage`, and
+#'   `tools_left_out`, the names of provider tools it can't use.
 #' * `"structured_attempt"`: one attempt at structured output, with the
 #'   `value`, whether it was `valid` and any `feedback`. It may hold sensitive
 #'   data.

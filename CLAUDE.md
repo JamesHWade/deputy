@@ -55,6 +55,7 @@ deputy/
 │   ├── delegation-manifest.R # Initial receipts and context inspection
 │   ├── context-fork.R       # Authorized host-selected native history snapshots
 │   ├── delegation-binding.R # Host governance and child resource ownership
+│   ├── request-settings.R  # Lead chat settings a provider/model subagent keeps or is refused over
 │   ├── delegation-content-records.R # Portable content record/replay, duration and sizing
 │   ├── delegation-inspection.R # Compact outcomes, authorized history and disclosure
 │   ├── delegation-lifecycle.R # Shared live records and child settlement
@@ -529,6 +530,10 @@ count tokens, `ContextPolicy(estimator = "auto")` estimates locally from the
 latest reported usage plus characters (`R/context-estimation.R`); kept-turn
 subsets and usage reported before a compaction use characters only. Evaluation cases and the
 future history-retrieval comparison are described in `dev/compaction-evaluation.md`.
+`fallback_chats` on another provider get history without reasoning
+(`portable_turns()`) and the new provider's plain web tools; a provider tool
+with settings or no equivalent is dropped with a warning and listed in the
+`"fallback"` event's `tools_left_out` (`fallback_tools()`).
 `Agent$get_turns()` and `turns()` expose the complete selected conversation;
 `get_context_turns()` exposes the compacted model input. `get_turns()` returns
 tool errors as plain conditions (message; base, `ellmer_tool_reject` and
@@ -569,7 +574,11 @@ every subagent's Chat (parallel responders included); the result is treated
 like a clone and refused if it is the lead's or owned by a live Agent.
 `AgentDefinition(params = )` holds standard `ellmer::params()`; clone-form
 definitions with params need that factory. Manifests (schema 2) record
-`provider` and `params` (ADR-0037).
+`provider` and `params` (ADR-0037). Without that factory, a `provider/model`
+definition on the lead's provider reuses the lead's `Provider` and its
+`account_request_fields`; on another provider it is refused when the lead has a
+residency field or a non-public endpoint (`R/request-settings.R`). Settings left
+out are reported by name, never by value.
 
 ### Child inspection
 

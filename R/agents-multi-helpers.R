@@ -42,6 +42,28 @@ lead_check_definition_params <- function(
   invisible(definition)
 }
 
+# Tell the host when it configures the lead, not the model when it delegates.
+# The check runs again on the way to a request, because the lead's chat can
+# change in between.
+lead_check_definition_boundary <- function(
+  private,
+  definition,
+  chat,
+  call = rlang::caller_env()
+) {
+  if (
+    !definition_copies_lead_chat(definition) &&
+      !is.function(private$.delegation_policy$chat)
+  ) {
+    check_subagent_boundary(
+      definition,
+      chat_request_settings(chat),
+      call = call
+    )
+  }
+  invisible(definition)
+}
+
 lead_build_prompt <- function(base_prompt, sub_agents) {
   lines <- character()
 
@@ -255,12 +277,13 @@ lead_build_subagent_chat <- function(
   # also clones it, keeping the lead's provider, endpoint and credentials, and
   # switches only the model: the way to run a child on a cheaper model of a
   # provider that ellmer::chat() cannot name, such as a gateway client built
-  # outside ellmer.
+  # outside ellmer. A "provider/model" gets a chat of its own, with the lead's
+  # connection when it names the lead's provider (R/request-settings.R).
   if (is.function(private$.delegation_policy$chat)) {
     return(delegation_factory_chat(self, def, correlation))
   }
   if (definition_copies_lead_chat(def)) {
-    return(tryCatch(
+    chat <- tryCatch(
       clone_clean_subagent_chat(private$.chat, model = def$model),
       error = function(e) {
         cli_abort(
@@ -276,24 +299,25 @@ lead_build_subagent_chat <- function(
           call = call
         )
       }
-    ))
+    )
+    settings <- list(carried = chat_setting_names(chat), left_out = character())
+  } else {
+    built <- build_provider_model_chat(
+      def,
+      private$.chat,
+      left = private$.fallback_settings,
+      call = call
+    )
+    chat <- built$chat
+    settings <- built[c("carried", "left_out")]
+    warn_settings_left_out(def, settings$left_out)
   }
-  tryCatch(
-    ellmer::chat(
-      def$model,
-      params = if (length(def$params)) def$params
-    ),
-    error = function(e) {
-      cli_abort(
-        c(
-          "Failed to create chat for sub-agent {.val {def$name}}",
-          "x" = "Invalid model: {.val {def$model}}",
-          "i" = conditionMessage(e)
-        ),
-        call = call
-      )
-    }
-  )
+  # The subagent's manifest names the lead's settings it runs with.
+  id <- correlation$delegation_id
+  if (is_nonempty_string(id)) {
+    private$delegation_bindings[[id]]$manifest$chat_settings <- settings
+  }
+  chat
 }
 
 lead_create_sub_agent <- function(

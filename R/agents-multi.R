@@ -154,7 +154,7 @@ LeadAgent <- R6::R6Class(
       }
       private$.sub_agent_defs <- normalize_agent_definitions(sub_agents)
       for (definition in private$.sub_agent_defs) {
-        private$check_definition_params(definition)
+        private$check_definition_chat(definition, chat)
       }
 
       # Build enhanced system prompt
@@ -342,7 +342,7 @@ LeadAgent <- R6::R6Class(
       }
 
       definition <- copy_agent_definition(definition)
-      private$check_definition_params(definition)
+      private$check_definition_chat(definition)
       name <- definition$name
       previous <- private$.sub_agent_defs[[name]]
       if (!is.null(previous) && !replace) {
@@ -513,8 +513,9 @@ LeadAgent <- R6::R6Class(
   ),
 
   private = list(
-    check_definition_params = function(definition) {
+    check_definition_chat = function(definition, chat = private$.chat) {
       lead_check_definition_params(private, definition)
+      lead_check_definition_boundary(private, definition, chat)
     },
 
     build_lead_prompt = function(base_prompt, sub_agents) {

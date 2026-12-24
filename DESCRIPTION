@@ -158,6 +158,7 @@ Collate:
     'r-session-tools.R'
     'r-session-worker.R'
     'r-session.R'
+    'request-settings.R'
     'run-context.R'
     'run-instruction.R'
     'skill.R'

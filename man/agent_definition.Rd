@@ -53,8 +53,8 @@ tools.}
 \item{model}{Model to use. \code{"inherit"} (the default) uses a copy of the
 lead's chat. A bare model id such as \code{"gpt-6.2-sol"} keeps the lead's
 provider and credentials but switches the model. A \code{"provider/model"}
-string such as \code{"anthropic/claude-sonnet-5-5"} creates a new chat with
-\code{\link[ellmer:chat]{ellmer::chat()}}.}
+string such as \code{"anthropic/claude-sonnet-5-5"} creates a new chat; see
+"Settings from the lead's chat".}
 
 \item{skills}{List of \link{Skill} objects or skill directory paths to load.}
 
@@ -106,6 +106,31 @@ state in its closure shares that state wherever the definition is used. To
 save a definition as YAML, use \code{\link[=agent_definition_write]{agent_definition_write()}} and
 \code{\link[=agent_definition_read]{agent_definition_read()}}.
 }
+\section{Settings from the lead's chat}{
+
+With \code{"inherit"} or a bare model id, the subagent has all the settings of
+the lead's chat. With a \code{"provider/model"}:
+\itemize{
+\item On the lead's provider, the subagent keeps the lead's endpoint,
+credentials, headers and service tier. It also keeps request fields about
+the account or its user, such as \code{inference_geo}, \code{store}, \code{metadata},
+\code{user} and \code{safety_settings}. Fields that belong to a model, such as
+Claude's \code{thinking}, are left out. ellmer makes a new connection for each
+Azure, Bedrock and Portkey model, so credentials for those come from the
+environment.
+\item On another provider, the subagent starts from that provider's defaults.
+This is an error when the lead's chat limits where its requests go. That
+means it has an \code{inference_geo} or OpenRouter \code{provider} field, or its
+endpoint isn't the public API of a company that serves its own models:
+for example a gateway, a cloud account, a regional endpoint or a local
+server.
+}
+
+A warning names the settings a subagent runs without, once per session. To
+choose the settings yourself, or to allow a subagent that is refused, use
+the \code{chat} function of \code{\link[=DelegationPolicy]{DelegationPolicy()}}.
+}
+
 \examples{
 # Define a code review agent
 code_reviewer <- agent_definition(
