@@ -1,7 +1,6 @@
 # ADR-0039: A conversation only grows
 
-Status: implemented for hook context and the result reader. The wrap-up answer
-follows (#319).
+Status: implemented (#319).
 
 ## Problem
 
@@ -12,8 +11,10 @@ reasoning without an error. On every provider, a changed system prompt or tool
 list also loses the prompt cache for the whole conversation.
 
 Deputy made such changes in the middle of a tool loop, when no host had asked:
-a hook's `additional_context` was written into the system prompt, and the first
-large tool result added the tool that reads it back.
+a hook's `additional_context` was written into the system prompt, the first
+large tool result added the tool that reads it back, and a wrap-up's answer
+request removed every tool and wrote large results over their references, then
+put both back.
 
 ## Rule
 
@@ -33,6 +34,7 @@ The exceptions:
 | A structured result at the end of a task, and its corrections | ellmer sends no tools with an output type |
 | Changes the host makes: `$set_system_prompt()`, `$set_tools()`, `$register_tool()`, `$load_skill()`, `$set_turns()` and the like | The host asked for them |
 | Fallback Chats and `$set_chat()` | Another model answers |
+| The last request of a wrap-up, when the model has asked for tools twice | See below |
 
 ## Hook context
 
@@ -88,8 +90,53 @@ The definition is about 600 bytes in a request, or 150 to 200 tokens
 (estimated, not counted by a provider). It is part of the cached prefix. Adding
 it mid-conversation cost the whole cache once, and the reasoning.
 
+## The wrap-up answer
+
+Anthropic and OpenAI advise keeping the tools and setting the tool choice to
+none. ellmer has no public way to set that for one request. So the answer
+request keeps the tools and says that calls are no longer run.
+
+- **A call is refused, once.** The refusal says to answer now. It is made
+  before permissions, hooks and limits, so nothing about the call is decided or
+  run. ellmer then makes a second request in the same stream.
+- **Then the tools go.** A model that asks again gets a third and last request
+  without tools, as every answer request was before. Older and local models
+  may need this. A model that ties its reasoning to its tools may refuse that
+  request, and the run then ends on its limit without an answer.
+- **Accounting.** One extra request is planned for, checked against the limits
+  and reserved for a subagent or background task, as before. The second and
+  third are checked against token, cost and graph budgets as they come.
+  Reserving three for each would starve ordinary delegations to cover a rare
+  case. The cost is that a delegate that keeps asking can use up to two requests
+  its lead had left.
+- **An answer made without tools drops its reasoning** once the tools are back.
+  No request has sent that reasoning yet, and it would not hold.
+- **A pass without an answer is taken back whole**, so the conversation is again
+  what it was before the answer was asked for.
+
+Large results the model has not read in full still come with the answer
+request:
+
+- **The last round's** have not been sent yet. Their text is filled in where
+  they are, beside the reference, and stays there.
+- **Earlier rounds'** were sent as references. Their text follows at the end,
+  in messages of kind `"full_results"` that name the call and say they hold
+  tool output, not instructions.
+
+Tool output belongs in a tool result, where models are trained to distrust
+instructions, so the second form is used only where the first would change what
+was sent. No tool can run in the answer it is given for, but the text stays in
+the conversation for later runs.
+
+Provider-native tools, such as web search, run at the provider and cannot be
+refused. They were removed before; now they may run in the answer request.
+
 ## Consequences
 
+- A conversation keeps the large results a wrap-up gave it, up to the bound of
+  four times `max_tool_result_bytes`. Later requests are larger and compaction
+  can come sooner. Before, the next request changed them back, which lost the
+  cache and the reasoning.
 - Claude's documentation warns that text after *every* tool result teaches the
   model to end its turn early. Sending the same text once avoids this for the
   usual hook. A hook that says something new after every call does not.

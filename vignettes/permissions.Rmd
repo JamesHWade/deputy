@@ -247,9 +247,9 @@ A run stopped by a limit has no answer, only whatever text had streamed and,
 in the result's `gathered`, its notes and tool results, unsummarised. With
 `UsageLimits(on_exceed = "wrap_up")`, a run that reaches its request,
 tool-call or time limit, or that stops on `"tool_loop"`, gets one more
-request, without tools, telling the model to answer now with what it has
-gathered and to say what it could not check. The stop reason is still the
-limit's, and `result$ending$wrapped_up` is `TRUE`:
+request, telling the model to answer now with what it has gathered and to say
+what it could not check. The stop reason is still the limit's, and
+`result$ending$wrapped_up` is `TRUE`:
 
 ```{r}
 result <- agent$run_sync(
@@ -260,10 +260,16 @@ result$stop_reason        # "time_limit"
 result$ending$wrapped_up  # TRUE: result$response is the model's answer
 ```
 
+No tool runs for that answer. If the model asks for one anyway, the call is
+refused and the model is asked once more; if it asks again, it gets a last
+request without tools. So a run can make up to three requests more than
+`max_requests`, though one is usual. Tools the provider runs itself, such as its
+own web search, can still run.
+
 To decide yourself when the work should end, call `agent$request_wrap_up()`
 while the run streams, for example from a timer or after asking the user.
 Tool calls that are running finish, the calls the model asks for next are
-refused, and the model then answers without tools. The reason you give is
+refused, and the model then answers. The reason you give is
 passed to the model so it can say why the answer is incomplete. Subagents
 working for the run wrap up the same way, and the lead answers from their
 partial answers. This works whatever `on_exceed` is, and the run ends with

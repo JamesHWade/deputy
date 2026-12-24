@@ -11,10 +11,12 @@ ContentRunInstruction(text = character(), kind = "wrap_up")
 
 \item{kind}{What the instruction is for. Deputy uses:
 \itemize{
-\item \code{"wrap_up"}: the instruction to answer now, without tools, after a
-limit or \code{Agent$request_wrap_up()}.
+\item \code{"wrap_up"}: the instruction to answer now, after a limit or
+\code{Agent$request_wrap_up()}.
 \item \code{"background_tasks"}: the background tasks the model had not
 collected, given with that instruction.
+\item \code{"full_results"}: the text of a large tool result the model had been
+given in part, for that answer. It is the tool's output.
 \item \code{"shortened_results"}: which large tool results were shortened for
 that answer.
 \item \code{"stop_hook"}: the message of a \code{\link[=HookResultStop]{HookResultStop()}} that sends a run on.
@@ -34,8 +36,8 @@ A \code{ContentRunInstruction} object.
 }
 \description{
 Some user messages in an agent's conversation are written by Deputy, not
-by a person: the instruction to answer without tools when a run wraps up,
-a Stop hook's request to go on, and the like. Deputy sends them as
+by a person: the instruction to answer now when a run wraps up, a Stop
+hook's request to go on, and the like. Deputy sends them as
 \code{ContentRunInstruction} values. The class extends
 \link[ellmer:ContentText]{ellmer::ContentText}, so every provider sends exactly the same text to
 the model as for plain text, and recorded conversations replay it. A host
@@ -44,7 +46,7 @@ of the person's own, or show them differently.
 }
 \examples{
 instruction <- ContentRunInstruction(
-  "No more tools are available. Answer now.",
+  "Tool calls are no longer run. Answer now.",
   kind = "wrap_up"
 )
 S7::S7_inherits(instruction, ellmer::ContentText)

@@ -2119,14 +2119,16 @@ run rather than failed. A call whose \code{PreToolUse} or \code{PermissionReques
 hook is still waiting, for example for a person, is refused at once
 and the hook's later answer is ignored; the hook can learn of this
 through \code{context$on_wrap_up} (see \link{HookEvent}). Then, in place of its
-next request, the model gets one more request, without tools, telling
-it to answer now with what it has gathered and to say what it could not
-check or finish. That answer is the result's \code{response}. The run ends
+next request, the model gets one more request, telling it to answer now
+with what it has gathered and to say what it could not check or finish.
+It still sees its tools, but a call it makes is refused and it is asked
+once more; if it asks for tools again, it gets a last request without
+any. Its answer is the result's \code{response}. The run ends
 with \code{stop_reason} \code{"wrap_up_requested"} and a \link{RunEndingLimit}
 \code{ending} whose \code{wrapped_up} is \code{TRUE}. A run asked before the model's
 first response, or a stream made but not yet read, makes that one
-request in place of its first: the model gets the task with no tools
-and is told it was asked to answer before gathering anything.
+request in place of its first: the model gets the task and is told it
+was asked to answer before gathering anything.
 
 Subagents that are working for the run wrap up the same way, at the
 same time, and the lead gets their partial answers, marked as wrapped
@@ -2149,15 +2151,16 @@ them; the lead's answer request carries every task the model had not
 collected, with its answer. Tasks still running after that, and tasks
 still waiting for their turn, are stopped.
 
-The answer request has no tools, so the model cannot read the tool
-results a \link{ContextPolicy} keeps outside the conversation. For that
-request, the run's results the model has not read in full are given in
-full in their place, the latest first, up to four times the policy's
-\code{max_tool_result_bytes} (at least 64 KiB) and within its \code{max_tokens};
-the model is told which ones were shortened. The conversation keeps
-the references afterwards. The instruction to answer is a
-\link{ContentRunInstruction}, so a host can leave it out of the person's own
-messages.
+No tool runs for the answer, so the model cannot read the tool results
+a \link{ContextPolicy} keeps outside the conversation. The run's results the
+model has not read in full are given to it instead, the latest first,
+up to four times the policy's \code{max_tool_result_bytes} (at least 64 KiB)
+and within its \code{max_tokens}; the model is told which ones were
+shortened. Results of the last round are filled in where they are;
+those of earlier rounds follow as messages at the end, each naming its
+call. They stay in the conversation, so later requests are larger. These
+messages and the instruction to answer are \link{ContentRunInstruction}
+values, so a host can leave them out of the person's own messages.
 
 The host's request wins over request, tool-call and time limits,
 whatever the run's \code{on_exceed}: the answer request is made even when it
@@ -2181,8 +2184,8 @@ Shiny observer, while the run streams.
     \describe{
       \item{\code{reason}}{Optional text for the model, saying why it should stop,
 for example \code{"The time limit for this answer was reached."}. It is
-given with the instruction to answer and with each refused tool call,
-so the model can explain why its answer is incomplete.}
+given with the instruction to answer and with the calls refused before
+it, so the model can explain why its answer is incomplete.}
     }
     \if{html}{\out{</div>}}
   }

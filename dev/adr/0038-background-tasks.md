@@ -80,7 +80,9 @@ does, so:
   `delegation_tool()`. It is reserved in full before `task_start` returns.
 - The owner's own limit checks subtract the reservations of unsettled
   background tasks. Requests and tool calls are therefore exact: owner plus
-  tasks cannot exceed the run's limits.
+  tasks cannot exceed the run's limits. The exception is a task that wraps up
+  and whose model goes on asking for tools: one answer request is reserved,
+  and it can take two more (ADR-0039).
 - A start is refused when its reservation would leave the owner nothing in a
   dimension the run limits. In practice the host gives background tasks a
   finite limit in each dimension the owner's run has one.

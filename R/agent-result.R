@@ -40,8 +40,8 @@ NULL
 #'   [TrustedResults]). `result_id`, `result_type`, `tool_name`, `value`.
 #' * `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
 #'   compaction started, finished or failed.
-#' * `"limit_wrap_up"`: the model is given one more request, without tools,
-#'   to answer with what it has: a request, tool-call or time limit or a tool
+#' * `"limit_wrap_up"`: the model is given one more request to answer with
+#'   what it has: a request, tool-call or time limit or a tool
 #'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.

@@ -6,7 +6,7 @@
 # is that material as one text for the lead's model: what it wrote first, then
 # the results, the latest first, each labelled with its tool and arguments,
 # and results kept outside the context (see wrap-up-results.R) given as their
-# text, since the lead may have no tools left to read them with. It is bounded
+# text, since the lead may be past running a tool to read them. It is bounded
 # like the results a wrap-up answer request is given in full
 # (wrap_up_results_budget()). A lead's delegation outcome gives it in place
 # of the answer (lead_prepare_outcome()).

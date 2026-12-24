@@ -44,9 +44,9 @@ names the limit, such as \code{"request_limit"}, \code{"tool_call_limit"} or
 \code{"cost_limit"}. \code{"error"} ends the run the same way, then signals an error
 that inherits from \code{deputy_budget} (see \link{deputy-errors}). The result is
 still available from \verb{$last_run()}. \code{"wrap_up"} ends the run on the limit
-the same way as \code{"stop"}, but first makes one more request, without tools,
-so the model can answer with what it has; see the section above. Delegates
-inherit this choice.}
+the same way as \code{"stop"}, but first makes one more request, so the model
+can answer with what it has; see the section above. Delegates inherit this
+choice.}
 
 \item{on_unknown_cost}{What happens when \code{max_cost_usd} is set and the cost
 of a response is unknown. \code{"stop"} (the default) ends the run with
@@ -84,16 +84,25 @@ as that takes.
 By default a request, tool-call or time limit is a hard ceiling: the run
 stops and makes no further request. With \code{on_exceed = "wrap_up"}, a run that
 reaches \code{max_requests}, \code{max_tool_calls} or \code{max_seconds} before the model
-has answered gets one more request, with no tools, and a short instruction to
-answer now with what it has and say what it could not check. When the time
+has answered gets one more request, with a short instruction to answer now
+with what it has and say what it could not check. When the time
 limit is reached, tool calls that are running are left to finish and calls
 that have not started are refused. The same answer request follows a
 \code{"tool_loop"} stop (the model made the same tool call three times and got
-the same result each time). That request is
-made in addition to \code{max_requests}, so \strong{with \code{"wrap_up"} a run may make one
-request more than \code{max_requests}} (a run limited to 5 requests may make 6).
-It is counted in the run's usage, and its answer becomes the result's
-\code{response}. The \code{stop_reason} is still the limit's, and the result's
+the same result each time).
+
+The model still sees its tools in that request, because changing them would
+cost its reasoning and the prompt cache, but its calls are not run. A call
+it makes anyway is refused and it is asked once more to answer. If it asks
+for tools again, it gets a last request without any. These requests are made
+in addition to \code{max_requests}, so \strong{with \code{"wrap_up"} a run may make one
+request more than \code{max_requests}, and up to three when its model goes on
+asking for tools} (a run limited to 5 requests usually makes at most 6, and
+never more than 8). Tools the provider runs itself, such as its own web
+search, are not Deputy's to refuse and may still run in those requests.
+
+The requests are counted in the run's usage, and the answer becomes the
+result's \code{response}. The \code{stop_reason} is still the limit's, and the result's
 \code{ending$wrapped_up} is \code{TRUE}. Token and cost limits never get this
 request: a run that has reached \code{max_input_tokens}, \code{max_output_tokens},
 \code{max_total_tokens} or \code{max_cost_usd}, or that has less room left under
@@ -105,9 +114,10 @@ structured-output runs, for a run that has answered, and for a run that was
 stopped for another reason. Subagents, specialists and background tasks
 inherit the lead's \code{on_exceed}. Setting \code{"wrap_up"} on a graph applies to its
 routes. A lead's request count includes its delegates' wrap-up requests
-and can exceed its own \code{max_requests} by at most one. An explicit
+and can exceed its own \code{max_requests} by one, or by a few more when a model
+goes on asking for tools. An explicit
 hard request, tool-call or time limit on an agent, retained conversation or
-background task still applies. If the extra request fails, the run still
+background task still applies. If the model gives no answer, the run still
 ends on the limit.
 
 \code{Agent$request_wrap_up()} asks for the same answer request at a time the

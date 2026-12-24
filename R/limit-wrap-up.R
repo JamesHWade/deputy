@@ -2,10 +2,16 @@
 # `UsageLimits(on_exceed = "wrap_up")`, and for a host that asks for it with
 # `$request_wrap_up()`. When a request, tool-call or time limit, a tool loop
 # or the host's request ends a run in the middle of its work, the model gets
-# one more request, with no tools, to answer with what it has. Token and cost
-# ceilings are the exception: a run that has reached one, or that has too
-# little left of one for the request to fit, stops at once, because the extra
-# request is exactly what those limits are there to prevent.
+# one more request to answer with what it has. Token and cost ceilings are the
+# exception: a run that has reached one, or that has too little left of one for
+# the request to fit, stops at once, because the extra request is exactly what
+# those limits are there to prevent.
+#
+# The request carries the same tools as those before it, since a model's
+# reasoning and the prompt cache hold only for the tools they were made with.
+# No call is run: one the model still makes is refused with the instruction to
+# answer now, which takes a second request. A model that asks once more gets a
+# third and last request with the tools taken away.
 
 limit_wrap_up_reasons <- c(
   "request_limit",
@@ -25,9 +31,19 @@ limit_wrap_up_answer_now <- paste(
 )
 
 limit_wrap_up_instruction <- paste(
-  "A run limit was reached, so no more tools are available.",
+  "A run limit was reached, so tool calls are no longer run.",
   limit_wrap_up_answer_now
 )
+
+# What a call made in the answer request is told.
+limit_wrap_up_refusal <- paste(
+  "Not run: tool calls are no longer run.",
+  limit_wrap_up_answer_now
+)
+
+# The requests an answer may take: one, one more after its calls were refused,
+# and a last one without tools.
+limit_wrap_up_max_requests <- 3L
 
 # What the model is told in the answer request, by why it is made.
 limit_wrap_up_message <- function(status) {
@@ -35,26 +51,26 @@ limit_wrap_up_message <- function(status) {
     status$reason,
     time_limit = paste(
       "The time limit for this run was reached,",
-      "so no more tools are available.",
+      "so tool calls are no longer run.",
       limit_wrap_up_answer_now
     ),
     tool_loop = paste(
       "A tool kept returning the same result,",
-      "so no more tools are available.",
+      "so tool calls are no longer run.",
       limit_wrap_up_answer_now
     ),
     wrap_up_requested = if (isTRUE(status$before_work)) {
       paste(
         status$host_reason %||% "You were asked to stop working.",
         "You were asked to answer before gathering anything,",
-        "so no tools are available.",
+        "so tool calls are not run.",
         "Answer now from what you already know,",
         "and say what you could not check or finish."
       )
     } else {
       paste(
         status$host_reason %||% "You were asked to stop working.",
-        "No more tools are available.",
+        "Tool calls are no longer run.",
         limit_wrap_up_answer_now
       )
     },
@@ -298,8 +314,8 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
   turns <- private$.chat$get_turns()
   background <- background_wrap_up_message(agent)
   if (length(turns) <= state$turns_before) {
-    # Asked before the model had answered anything: it answers the task
-    # without tools.
+    # Asked before the model had answered anything: it answers the task from
+    # what it knows.
     if (
       !identical(status$reason, "wrap_up_requested") ||
         !length(state$run_messages)
@@ -349,9 +365,8 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
     results = results,
     background = background$tasks
   )
-  # The request has no tools to read offloaded results with, so the ones the
-  # model has not read are given in full, as far as the bound and context
-  # policy allow.
+  # No call is run to read offloaded results with, so the ones the model has
+  # not read are given in full, as far as the bound and context policy allow.
   expanded <- wrap_up_fit_full_results(agent, state, status, turns, results)
   if (!is.null(expanded)) {
     plan$results <- expanded$results
@@ -393,7 +408,11 @@ wrap_up_fit_full_results <- function(agent, state, status, turns, results) {
     if (is.null(full)) {
       return(NULL)
     }
-    with_full <- c(results, if (!is.null(full$note)) list(full$note))
+    with_full <- c(
+      results,
+      full$messages,
+      if (!is.null(full$note)) list(full$note)
+    )
     estimated <- limit_wrap_up_estimate_turns(
       agent,
       status,
@@ -441,7 +460,10 @@ wrap_up_results_room <- function(agent, status, results) {
   if (is.null(policy$max_tokens)) {
     return(budget)
   }
-  needed <- limit_wrap_up_estimate(agent, status, results)
+  needed <- limit_wrap_up_estimate(
+    agent,
+    c(results, list(limit_wrap_up_message(status)))
+  )
   if (is.na(needed)) {
     return(0)
   }
@@ -451,9 +473,7 @@ wrap_up_results_room <- function(agent, status, results) {
   )
 }
 
-# Whether the token and cost ceilings leave room for one more request: none
-# may be reached, and the input and total ceilings must leave more than the
-# conversation is estimated to take.
+# Whether the run's limits leave room for the answer request.
 limit_wrap_up_fits <- function(
   agent,
   state,
@@ -461,18 +481,30 @@ limit_wrap_up_fits <- function(
   results = list(),
   added = character()
 ) {
-  private <- agent$.__enclos_env__$private
-  limits <- state$limits
-  usage <- private$current_run_usage()
+  usage <- agent$.__enclos_env__$private$current_run_usage()
   # A delegate may already have used the extra request in this run's budget.
   # A host that asked for the answer is not held to the request count.
   if (
     !identical(status$reason, "wrap_up_requested") &&
-      isTRUE(usage$requests > limits$max_requests)
+      isTRUE(usage$requests > state$limits$max_requests)
   ) {
     return(FALSE)
   }
-  settings <- S7::props(limits)
+  # Results given in full in their place are counted whole, on top of the
+  # references they stand in for.
+  limit_wrap_up_affords(
+    agent,
+    state,
+    c(results, list(limit_wrap_up_message(status)), as.list(added))
+  )
+}
+
+# Whether the token and cost ceilings leave room for a request that adds
+# `messages`: none may be reached, and the input and total ceilings must leave
+# more than the conversation is estimated to take.
+limit_wrap_up_affords <- function(agent, state, messages) {
+  usage <- agent$.__enclos_env__$private$current_run_usage()
+  settings <- S7::props(state$limits)
   settings$max_requests <- NULL
   settings$max_tool_calls <- NULL
   ceilings <- do.call(UsageLimits, settings)
@@ -484,28 +516,21 @@ limit_wrap_up_fits <- function(
   if (!length(room)) {
     return(TRUE)
   }
-  # Results given in full are counted whole, on top of the references they
-  # stand in for.
-  needed <- limit_wrap_up_estimate(agent, status, c(results, as.list(added)))
-  isTRUE(needed < min(room))
+  isTRUE(limit_wrap_up_estimate(agent, messages) < min(room))
 }
 
-# The answer request's estimated size in tokens, or NA. Estimated here, from
-# the Chat as it stands, whichever estimator the context policy uses (a
-# provider count would be a request of its own) and without recording a
-# frame snapshot for a request that is not made.
-limit_wrap_up_estimate <- function(agent, status, results) {
+# The estimated size in tokens of a request that adds `messages`, or NA.
+# Estimated here, from the Chat as it stands, whichever estimator the context
+# policy uses (a provider count would be a request of its own) and without
+# recording a frame snapshot for a request that is not made.
+limit_wrap_up_estimate <- function(agent, messages) {
   private <- agent$.__enclos_env__$private
   tryCatch(
     local_context_estimate(
       system_prompt = private$.chat$get_system_prompt(),
-      tools = list(),
+      tools = private$.chat$get_tools(),
       turns = private$.chat$get_turns(),
-      messages = c(
-        waiting_hook_context(agent),
-        results,
-        list(limit_wrap_up_message(status))
-      ),
+      messages = c(waiting_hook_context(agent), messages),
       use_usage = TRUE,
       usage_after = private$.usage_stale_turns,
       frame_snapshots = private$.frame_snapshots
@@ -522,7 +547,7 @@ limit_wrap_up_estimate_turns <- function(agent, status, turns, results) {
   tryCatch(
     local_context_estimate(
       system_prompt = private$.chat$get_system_prompt(),
-      tools = list(),
+      tools = private$.chat$get_tools(),
       turns = turns,
       messages = c(
         waiting_hook_context(agent),
@@ -561,15 +586,15 @@ limit_wrap_up_start <- function(
   state$wrap_up_answered <- FALSE
   state$wrap_up_requests <- 0L
   state$wrap_up_saved <- list(
-    tools = chat$get_tools(),
     turns = plan$turns,
-    response_parts = state$response_parts,
-    swaps = plan$full$swaps
+    response_parts = state$response_parts
   )
+  # The run is wrapping up whatever limit it reached, so the calls refused
+  # from here on are not taken for a tool loop.
+  set_wrap_up_pending(state, plan$status)
   tryCatch(
     {
       background_wrap_up_collected(plan$background)
-      chat$set_tools(list())
       if (!is.null(plan$full)) {
         chat$set_turns(plan$full$turns)
       }
@@ -604,8 +629,57 @@ limit_wrap_up_start <- function(
   )
 }
 
-# Restore the tools and any unanswered turns. Keep a stop that arrived during
-# the answer pass, or restore the limit that prompted the pass.
+# Whether the run may ask for its answer now. The first request was checked as
+# it was planned; the limit that allowed it does not hold for those after it,
+# but the budgets it could not go past still do.
+limit_wrap_up_may_ask <- function(agent, state) {
+  asked <- state$wrap_up_requests
+  asked < limit_wrap_up_max_requests &&
+    is.null(tree_usage_status(agent)) &&
+    (asked == 0L || limit_wrap_up_affords(agent, state, list()))
+}
+
+# Counts an answer request that is about to be sent. The last one goes without
+# tools: the model asked for them in both requests before it.
+limit_wrap_up_ask <- function(agent, state) {
+  private <- agent$.__enclos_env__$private
+  state$wrap_up_requests <- state$wrap_up_requests + 1L
+  if (state$wrap_up_requests == 1L) {
+    private$record_run_event(private$agent_event(
+      "limit_wrap_up",
+      reason = state$wrap_up_reason,
+      request_number = state$request_number
+    ))
+  }
+  if (state$wrap_up_requests == limit_wrap_up_max_requests) {
+    state$wrap_up_saved$tools <- private$.chat$get_tools()
+    private$.chat$set_tools(list())
+  }
+  invisible(NULL)
+}
+
+# `turns` as the conversation keeps them after an answer that took more than
+# one request: the calls refused since `asked`, the turns the answer was asked
+# with, are marked as not run. An answer made without tools loses its
+# reasoning, which does not hold once they are back; no request has sent it.
+wrap_up_answered_turns <- function(state, turns, asked, without_tools) {
+  last <- length(turns)
+  for (t in setdiff(seq_len(last), seq_along(asked))) {
+    contents <- lapply(turns[[t]]@contents, mark_not_run_result, state = state)
+    if (without_tools && t == last) {
+      contents <- Filter(
+        function(content) !inherits(content, "ellmer::ContentThinking"),
+        contents
+      )
+    }
+    turns[[t]]@contents <- contents
+  }
+  turns
+}
+
+# Ends the answer pass: tools that were taken away come back, and requests
+# that gave no answer are taken back. Keep a stop that arrived during the
+# pass, or restore the limit that prompted it.
 limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
   private <- agent$.__enclos_env__$private
   saved <- state$wrap_up_saved
@@ -615,32 +689,37 @@ limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
   }
   state$wrap_up_saved <- NULL
   chat <- private$.chat
-  tools_error <- tryCatch(
-    {
-      chat$set_tools(saved$tools)
-      NULL
-    },
-    error = identity
-  )
-  turns_error <- NULL
-  if (isTRUE(state$wrap_up_answered)) {
-    # The answer is kept; the results given in full for it go back to their
-    # references, as the conversation had them.
-    turns_error <- tryCatch(
+  answered <- isTRUE(state$wrap_up_answered)
+  tools_error <- if (!is.null(saved$tools)) {
+    tryCatch(
       {
-        wrap_up_results_restore(chat, saved$swaps)
+        chat$set_tools(saved$tools)
         NULL
       },
       error = identity
     )
-  } else {
-    turns_error <- tryCatch(
+  }
+  turns_error <- if (!answered || state$wrap_up_requests > 1L) {
+    tryCatch(
       {
-        chat$set_turns(saved$turns)
+        chat$set_turns(
+          if (answered) {
+            wrap_up_answered_turns(
+              state,
+              chat$get_turns(),
+              asked = saved$turns,
+              without_tools = !is.null(saved$tools)
+            )
+          } else {
+            saved$turns
+          }
+        )
         NULL
       },
       error = identity
     )
+  }
+  if (!answered) {
     # An answer cut off part way is not the run's response, but it goes in
     # what the run hands back (run_handback()).
     state$wrap_up_partial <- paste(state$response_parts, collapse = "")

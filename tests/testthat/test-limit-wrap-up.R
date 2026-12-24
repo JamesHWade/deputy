@@ -21,6 +21,13 @@ request_text <- function(request) {
   as.character(jsonlite::toJSON(request$body$messages, auto_unbox = TRUE))
 }
 
+# Every request offers the model the same tools, the answer request too.
+expect_tools_kept <- function(requests) {
+  tools <- lapply(requests, function(request) request$body$tools)
+  expect_gt(length(tools[[1L]]), 0L)
+  expect_length(unique(tools), 1L)
+}
+
 # A provider takes one result for each call the model made, and no result
 # without its call. The fixtures reuse call ids across responses, so each
 # assistant message's calls are matched with the results that follow it.
@@ -49,7 +56,7 @@ expect_one_result_per_call <- function(request) {
   }
 }
 
-test_that("a request limit reached mid-run gets one answer request without tools", {
+test_that("a request limit reached mid-run gets one more request to answer", {
   server <- local_runtime_server(list(
     runtime_reply(tool = "export_findings"),
     runtime_reply(tool = "export_findings"),
@@ -73,14 +80,12 @@ test_that("a request limit reached mid-run gets one answer request without tools
   expect_identical(result$usage$requests, 3L)
   expect_identical(counter$effects, 1L)
   requests <- server$requests()
-  expect_false(is.null(requests[[2]]$body$tools))
-  expect_null(requests[[3]]$body$tools)
+  expect_tools_kept(requests)
   expect_match(request_text(requests[[3]]), "limit was reached", fixed = TRUE)
   expect_match(request_text(requests[[3]]), "could not check", fixed = TRUE)
   # The rejected call's result still travels with the answer request.
   expect_match(request_text(requests[[3]]), "tool_call_id", fixed = TRUE)
   expect_one_result_per_call(requests[[3]])
-  # The agent has its tools back for the next run.
   expect_true("export_findings" %in% names(agent$get_tools()))
   expect_false(agent$.__enclos_env__$private$run_active)
 })
@@ -104,7 +109,7 @@ test_that("a tool-call limit gets the same answer request", {
   expect_true(result$ending$wrapped_up)
   expect_identical(trimws(result$response), "Partial answer.")
   expect_identical(counter$effects, 1L)
-  expect_null(server$requests()[[3]]$body$tools)
+  expect_tools_kept(server$requests())
   # The call the limit refused keeps its refusal reason, and the older text
   # asking for a final answer belongs to a counter that the same limit always
   # trips second, so it is never what the model sees.
@@ -480,7 +485,7 @@ wrap_up_events <- function(result, type) {
   Filter(function(event) identical(event$type, type), result$events)
 }
 
-test_that("a wrap-up asked for during a tool call lets it finish and answers without tools", {
+test_that("a wrap-up asked for during a tool call lets it finish and then answers", {
   server <- local_runtime_server(list(
     runtime_reply(tool = "export_findings", calls = 2L),
     runtime_reply("I exported once before the time ran out.")
@@ -524,7 +529,7 @@ test_that("a wrap-up asked for during a tool call lets it finish and answers wit
   expect_match(result$response, "before the time ran out", fixed = TRUE)
   requests <- server$requests()
   expect_length(requests, 2L)
-  expect_null(requests[[2]]$body$tools)
+  expect_tools_kept(requests)
   text <- request_text(requests[[2]])
   expect_match(text, "export-0042", fixed = TRUE)
   expect_match(
@@ -570,7 +575,7 @@ test_that("a wrap-up asked for between responses rejects the next response's cal
   expect_true(result$ending$wrapped_up)
   requests <- server$requests()
   expect_length(requests, 2L)
-  expect_null(requests[[2]]$body$tools)
+  expect_tools_kept(requests)
   # The call the model asked for is answered with the reason it did not run.
   text <- request_text(requests[[2]])
   expect_match(text, "tool_call_id", fixed = TRUE)
@@ -810,7 +815,7 @@ test_that("a retained specialist wraps up with its lead and its answer reaches t
   expect_identical(searches, 1L)
   specialist_requests <- specialist_server$requests()
   expect_length(specialist_requests, 2L)
-  expect_null(specialist_requests[[2]]$body$tools)
+  expect_tools_kept(specialist_requests)
   expect_match(
     request_text(specialist_requests[[2]]),
     "The time limit for this answer was reached.",
@@ -822,7 +827,7 @@ test_that("a retained specialist wraps up with its lead and its answer reaches t
 
   lead_requests <- lead_server$requests()
   expect_length(lead_requests, 2L)
-  expect_null(lead_requests[[2]]$body$tools)
+  expect_tools_kept(lead_requests)
   lead_text <- request_text(lead_requests[[2]])
   expect_match(lead_text, "one source found", fixed = TRUE)
   expect_match(lead_text, "wrap_up_requested", fixed = TRUE)
@@ -974,11 +979,11 @@ test_that("a subagent of a LeadAgent wraps up with its lead", {
 
   child_requests <- child_server$requests()
   expect_length(child_requests, 2L)
-  expect_null(child_requests[[2]]$body$tools)
+  expect_tools_kept(child_requests)
   expect_match(request_text(child_requests[[2]]), "Time is up.", fixed = TRUE)
   lead_requests <- lead_server$requests()
   expect_length(lead_requests, 2L)
-  expect_null(lead_requests[[2]]$body$tools)
+  expect_tools_kept(lead_requests)
   expect_match(
     request_text(lead_requests[[2]]),
     "Partial review.",
@@ -1010,7 +1015,7 @@ test_that("a tool loop with on_exceed = 'wrap_up' answers and keeps its reason",
   expect_match(result$response, "same file", fixed = TRUE)
   requests <- server$requests()
   expect_length(requests, 4L)
-  expect_null(requests[[4]]$body$tools)
+  expect_tools_kept(requests)
   expect_match(request_text(requests[[4]]), "same result", fixed = TRUE)
   expect_true("export_findings" %in% names(agent$get_tools()))
 })
@@ -1108,7 +1113,7 @@ test_that("max_seconds with on_exceed = 'error' signals a budget error", {
   expect_length(server$requests(), 1L)
 })
 
-test_that("max_seconds with on_exceed = 'wrap_up' answers without tools", {
+test_that("max_seconds with on_exceed = 'wrap_up' answers before it stops", {
   clock <- local_fake_clock()
   server <- local_runtime_server(list(
     runtime_reply(tool = "export_findings", calls = 2L),
@@ -1136,7 +1141,7 @@ test_that("max_seconds with on_exceed = 'wrap_up' answers without tools", {
   expect_match(result$response, "before the time limit", fixed = TRUE)
   requests <- server$requests()
   expect_length(requests, 2L)
-  expect_null(requests[[2]]$body$tools)
+  expect_tools_kept(requests)
   expect_match(request_text(requests[[2]]), "time limit", fixed = TRUE)
 })
 
@@ -1282,7 +1287,7 @@ test_that("a call held in a hook is refused as soon as the run is asked to wrap 
     expect_true(result$ending$wrapped_up)
     requests <- server$requests()
     expect_length(requests, 2L)
-    expect_null(requests[[2]]$body$tools)
+    expect_tools_kept(requests)
     text <- request_text(requests[[2]])
     expect_match(text, "Not run: the run is wrapping up.", fixed = TRUE)
     expect_match(text, "The person asked for the answer.", fixed = TRUE)
@@ -1380,7 +1385,7 @@ test_that("a specialist's call held in a hook is refused when its lead wraps up"
   expect_identical(searches, 0L)
   specialist_requests <- specialist_server$requests()
   expect_length(specialist_requests, 2L)
-  expect_null(specialist_requests[[2]]$body$tools)
+  expect_tools_kept(specialist_requests)
   expect_match(
     request_text(specialist_requests[[2]]),
     "Time is up.",
@@ -1472,7 +1477,7 @@ test_that("delegates' answer requests do not take their lead's answer away", {
     expect_length(child_server$requests(), 4L)
     lead_requests <- lead_server$requests()
     expect_length(lead_requests, 2L)
-    expect_null(lead_requests[[2]]$body$tools)
+    expect_tools_kept(lead_requests)
     expect_match(request_text(lead_requests[[2]]), "Time is up.", fixed = TRUE)
     expect_identical(result$stop_reason, "wrap_up_requested")
     expect_true(result$ending$wrapped_up)
@@ -1507,7 +1512,7 @@ test_that("a wrap-up asked for before the first response still gets an answer", 
   expect_match(result$response, "had not started", fixed = TRUE)
   requests <- server$requests()
   expect_length(requests, 1L)
-  expect_null(requests[[1]]$body$tools)
+  expect_tools_kept(requests)
   text <- request_text(requests[[1]])
   expect_match(text, "Export the findings", fixed = TRUE)
   expect_match(text, "Answer straight away.", fixed = TRUE)
@@ -1528,7 +1533,7 @@ test_that("a stream asked to wrap up before it is read answers when it starts", 
   expect_identical(result$stop_reason, "wrap_up_requested")
   expect_true(result$ending$wrapped_up)
   expect_length(server$requests(), 1L)
-  expect_null(server$requests()[[1]]$body$tools)
+  expect_tools_kept(server$requests())
 })
 
 test_that("token ceilings stay hard when the host asks for a wrap-up", {
@@ -1622,7 +1627,7 @@ test_that("a lead's answer request reads its specialist's whole offloaded answer
   expect_identical(result$stop_reason, "wrap_up_requested")
   lead_requests <- lead_server$requests()
   expect_length(lead_requests, 2L)
-  expect_null(lead_requests[[2]]$body$tools)
+  expect_tools_kept(lead_requests)
   wrap_up_text <- request_text(lead_requests[[2]])
   # The whole answer, not only the preview of its first 4000 characters.
   # The delegation's outcome gives the first 8 KiB of the answer and a
@@ -1632,23 +1637,23 @@ test_that("a lead's answer request reads its specialist's whole offloaded answer
   expect_one_result_per_call(lead_requests[[2]])
   expect_match(wrap_up_text, "Answer now with what you have", fixed = TRUE)
 
-  # The conversation keeps the outcome as it was.
+  # The conversation keeps what the model was sent.
   results <- Filter(
     function(x) inherits(x, "ellmer::ContentToolResult"),
     unlist(lapply(owner$get_turns(), function(turn) turn@contents))
   )
   expect_length(results, 1L)
-  expect_match(results[[1]]@value, '"answer_truncated":true', fixed = TRUE)
-  expect_no_match(results[[1]]@value, "END-SPECIALIST", fixed = TRUE)
+  expect_match(results[[1]]@value, '"answer_truncated":false', fixed = TRUE)
+  expect_match(results[[1]]@value, "END-SPECIALIST", fixed = TRUE)
 
-  # The next turn has its tools back and a well-formed request.
+  # The next turn has the same tools and a well-formed request.
   owner$run_sync("And what about the second company?")
   lead_requests <- lead_server$requests()
   expect_length(lead_requests, 3L)
-  expect_false(is.null(lead_requests[[3]]$body$tools))
+  expect_tools_kept(lead_requests)
   follow_up_text <- request_text(lead_requests[[3]])
   expect_one_result_per_call(lead_requests[[3]])
-  expect_no_match(follow_up_text, "END-SPECIALIST", fixed = TRUE)
+  expect_match(follow_up_text, "END-SPECIALIST", fixed = TRUE)
   expect_match(follow_up_text, "Answer now with what you have", fixed = TRUE)
 })
 
@@ -1701,20 +1706,22 @@ test_that("offloaded results given in full stay within a bound, the latest first
     }
     NULL
   }
-  # The latest call in full; the one before shortened to the room left; the
-  # first left as its preview and reference.
+  # The latest call in full; the one before shortened to the room left, with
+  # the way to read the rest; the first left as its preview and reference.
   expect_match(tool_text("call_fixture_3"), "END-PAGEC", fixed = TRUE)
   second <- tool_text("call_fixture_2")
   expect_no_match(second, "END-PAGEB", fixed = TRUE)
   expect_match(second, "Shortened for this answer", fixed = TRUE)
-  expect_lte(nchar(second), 5000L + 200L)
+  expect_match(second, "Call deputy_read_tool_result(", fixed = TRUE)
+  # Each keeps its reference, in a header of about 500 characters.
+  expect_lte(nchar(second), 5000L + 600L)
   expect_match(
     tool_text("call_fixture_1"),
     "Tool result offloaded by Deputy",
     fixed = TRUE
   )
   added <- nchar(tool_text("call_fixture_3")) + nchar(second)
-  expect_lte(added, 11000L + 200L)
+  expect_lte(added, 11000L + 1200L)
   # The request says which results were not given in full, ahead of the
   # unchanged instruction.
   text <- request_text(requests[[2]])
@@ -1723,7 +1730,7 @@ test_that("offloaded results given in full stay within a bound, the latest first
   expect_match(
     text,
     paste(
-      "Please stop here. No more tools are available.",
+      "Please stop here. Tool calls are no longer run.",
       "Answer now with what you have gathered so far,",
       "and say what you could not check or finish."
     ),
@@ -1734,7 +1741,7 @@ test_that("offloaded results given in full stay within a bound, the latest first
     unlist(lapply(agent$get_turns(), function(turn) turn@contents))
   )
   expect_length(shortened, 1L)
-  # Every result is offloaded again in the conversation.
+  # A host can still find and restore every result.
   results <- Filter(
     function(x) inherits(x, "ellmer::ContentToolResult"),
     unlist(lapply(agent$get_turns(), function(turn) turn@contents))
@@ -1885,7 +1892,7 @@ test_that("a call still running after the grace period is reported unfinished", 
   expect_true(result$ending$wrapped_up)
   requests <- server$requests()
   expect_length(requests, 2L)
-  expect_null(requests[[2]]$body$tools)
+  expect_tools_kept(requests)
   text <- request_text(requests[[2]])
   expect_match(text, "Not finished", fixed = TRUE)
   expect_no_match(text, "LATE-RESULT", fixed = TRUE)
@@ -2431,7 +2438,7 @@ test_that("a subagent stopped while it gathers hands its lead what it gathered",
   expect_true(isTRUE(outcome$runtime$handed_back))
   lead_requests <- fixture$lead_server$requests()
   expect_length(lead_requests, 2L)
-  expect_null(lead_requests[[2]]$body$tools)
+  expect_tools_kept(lead_requests)
   text <- request_text(lead_requests[[2]])
   expect_match(text, "What it had gathered, unsummarised", fixed = TRUE)
   expect_match(text, "EVIDENCE-ALPHA", fixed = TRUE)
@@ -2441,7 +2448,7 @@ test_that("a subagent stopped while it gathers hands its lead what it gathered",
   fixture$owner$run_sync("And now?")
   lead_requests <- fixture$lead_server$requests()
   expect_length(lead_requests, 3L)
-  expect_false(is.null(lead_requests[[3]]$body$tools))
+  expect_tools_kept(lead_requests)
   expect_one_result_per_call(lead_requests[[3]])
   expect_no_match(request_text(lead_requests[[3]]), "LATE-SOURCE", fixed = TRUE)
 })
@@ -2551,7 +2558,7 @@ test_that("offloaded results are handed back as content, latest first, within th
   gathered <- fixture$analyst$last_run()$gathered
   budget <- wrap_up_results_budget(fixture$analyst$context_policy)
   expect_lte(nchar(gathered), budget)
-  # Content, not references the lead could not open without tools.
+  # Content, not references the lead's answer request could not open.
   expect_no_match(gathered, "deputy://tool-result", fixed = TRUE)
   expect_no_match(gathered, "deputy_read_tool_result(", fixed = TRUE)
   # The latest first: three whole, the fourth shortened, the first left out.
@@ -2780,7 +2787,7 @@ test_that("multi-tool round hitting tool_call_limit preserves completed results 
   expect_identical(counter$effects, 1L)
   requests <- server$requests()
   expect_length(requests, 2L)
-  expect_null(requests[[2]]$body$tools)
+  expect_tools_kept(requests)
   wrap_up_text <- request_text(requests[[2]])
   expect_match(wrap_up_text, "export-0042", fixed = TRUE)
   expect_match(wrap_up_text, "Run limit reached for tool calls", fixed = TRUE)
@@ -2895,7 +2902,7 @@ test_that("delegation graph shared request limit beats pending wrap-up under on_
   expect_identical(lead$last_run()$ending$field, "max_requests")
 })
 
-test_that("offloaded native content results expand for the wrap-up answer and restore afterwards", {
+test_that("offloaded native content results are given in full for the wrap-up answer", {
   offload_dir <- withr::local_tempdir()
   long_output <- paste0(
     "START-NATIVE ",
@@ -2948,7 +2955,7 @@ test_that("offloaded native content results expand for the wrap-up answer and re
   expect_match(wrap_up_text, "END-NATIVE-MARKER", fixed = TRUE)
   expect_match(wrap_up_text, "image/png", fixed = TRUE)
 
-  # Original offloaded reference and retained image are restored after wrap-up.
+  # The conversation keeps the image, and the reference beside the text.
   results <- Filter(
     function(x) inherits(x, "ellmer::ContentToolResult"),
     unlist(lapply(agent$get_turns(), function(turn) turn@contents))

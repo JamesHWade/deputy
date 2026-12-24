@@ -51,6 +51,16 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         refuse_not_run_call(run_state, request, reason)
       }
       reject_while_wrapping_up <- function() {
+        # Checked before the limits, which the answer request is past already.
+        if (isTRUE(run_state$wrap_up_active)) {
+          refuse_not_run(
+            if (isTRUE(private$should_stop)) {
+              "The run was stopped."
+            } else {
+              limit_wrap_up_refusal
+            }
+          )
+        }
         pending <- run_state$wrap_up_pending
         if (!is.null(pending) && !isTRUE(private$should_stop)) {
           refuse_not_run(usage_limit_message(pending))

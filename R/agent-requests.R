@@ -135,6 +135,16 @@ has_tool_results <- function(turn) {
     ))
 }
 
+has_tool_requests <- function(turn) {
+  inherits(turn, "ellmer::AssistantTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolRequest"
+    ))
+}
+
 retain_pending_tool_results <- function(agent, request_turns) {
   pending <- utils::tail(request_turns, 1L)[[1L]]
   if (!has_tool_results(pending)) {
@@ -204,10 +214,9 @@ check_model_request <- function(agent) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (isTRUE(state$wrap_up_active)) {
-    # The one request the limit leaves for an answer; it is not checked
-    # against the limit that allowed it. Recheck the shared budget now that
-    # any pending hooks have settled.
-    if (state$wrap_up_requests >= 1L || !is.null(tree_usage_status(agent))) {
+    # A request the limit leaves for an answer; it is not checked against the
+    # limit that allowed it. Checked now that any pending hooks have settled.
+    if (!limit_wrap_up_may_ask(agent, state)) {
       cli_abort(
         "The governed run has stopped",
         class = c("deputy_run_stopped", "deputy_error")
@@ -247,12 +256,7 @@ begin_model_request <- function(agent) {
   state$settled_results <- NULL
   check_model_request(agent)
   if (isTRUE(state$wrap_up_active)) {
-    state$wrap_up_requests <- state$wrap_up_requests + 1L
-    private$record_run_event(private$agent_event(
-      "limit_wrap_up",
-      reason = state$wrap_up_reason,
-      request_number = state$request_number
-    ))
+    limit_wrap_up_ask(agent, state)
   }
   private$current_outer_requests <- private$current_outer_requests + 1L
   state$request_number <- state$request_number + 1L
@@ -278,10 +282,12 @@ end_model_request <- function(agent, turn) {
   state$response_seen <- TRUE
   settle_hook_context(agent)
   # ellmer ends a request that was stopped part way with the partial turn:
-  # an answer cut off is not the answer, and the run hands back instead.
+  # an answer cut off is not the answer, and the run hands back instead. Nor
+  # is a turn that asks for more tools.
   if (
     isTRUE(state$wrap_up_active) &&
-      !inherits(turn, "ellmer::AssistantPartialTurn")
+      !inherits(turn, "ellmer::AssistantPartialTurn") &&
+      !has_tool_requests(turn)
   ) {
     state$wrap_up_answered <- TRUE
   }

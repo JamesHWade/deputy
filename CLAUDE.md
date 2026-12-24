@@ -520,7 +520,12 @@ it. Never change those from inside a run; put what Deputy has to say in a
 ends ellmer's stream before the request and `governed_run_stream()` goes on in
 a new one. `install_tools()` is the only way to set an Agent's tools: it adds
 `deputy_read_tool_result` last when the tools and policy, a retained agent or
-the conversation call for it, so no tool call adds it. Test such paths with `local_wire_model()` and `expect_only_grows()`
+the conversation call for it, so no tool call adds it. A wrap-up's answer
+request keeps the tools: `handle_tool_request()` refuses its calls first of
+all, and only a third request (`limit_wrap_up_ask()`) goes without them. Large
+results are filled in only in the turn not yet sent; the others follow as
+`"full_results"` instructions. Test such paths with `local_wire_model()` and
+`expect_only_grows()`
 (`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
 the Claude and OpenAI Responses formats. Compaction, structured extraction and
 host-made changes are the exceptions.
@@ -803,7 +808,8 @@ resolves, and joins the tasks when the owner's pass ends.
 - Accounting: a task's allocation is reserved in full before `task_start`
   returns, and the owner's own limit checks subtract unsettled reservations
   (`background_limit_status()`), so requests and tool calls are exact across
-  owner plus tasks. `background_admission()` refuses a start that would leave
+  owner plus tasks, but for up to two requests of a task that wraps up while
+  its model goes on asking for tools. `background_admission()` refuses a start that would leave
   the owner nothing in a limited dimension. Token and cost limits stay
   observed, one response of overshoot per concurrent producer.
 - Governance is unchanged and checked per subagent tool call: the agent's
