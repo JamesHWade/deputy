@@ -16,15 +16,15 @@ test_that("native shinychat history retains later replies across repeated compac
       "Alternate later question" = runtime_reply("Alternate branch answer")
     )
     function(request, count) {
-      if (is.null(request$tools)) {
-        return(replies$summary)
-      }
       users <- Filter(
         function(message) identical(message$role, "user"),
         request$messages
       )
       # After a compaction the summary comes before the question.
       question <- tail(tail(users, 1L)[[1L]]$content, 1L)[[1L]]$text
+      if (grepl("a summary that you write now", question, fixed = TRUE)) {
+        return(replies$summary)
+      }
       if (
         question %in%
           c("First later question", "Second later question") &&
@@ -158,7 +158,7 @@ test_that("native shinychat history retains later replies across repeated compac
   expect_identical(agent$last_compaction()$automatic, TRUE)
   requests <- server$requests()
   later_requests <- Filter(
-    function(request) !is.null(request$body$tools),
+    function(request) !asks_for_summary(request$body),
     requests
   )[-1L]
   expect_identical(length(later_requests), 4L)

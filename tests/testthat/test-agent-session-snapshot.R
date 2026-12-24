@@ -40,8 +40,8 @@ test_that("a session snapshot restores into a fresh agent", {
   receiver$compact(keep_last = 1L)
 
   expect_match(
-    probe$summary_call$prompt,
-    "Existing summary from earlier compactions:\nFirst summary",
+    probe$summary_call$turns[[1L]]@contents[[1L]]@text,
+    "First summary",
     fixed = TRUE
   )
   expect_identical(receiver$compaction_summary(), "Merged summary")

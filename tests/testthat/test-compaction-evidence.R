@@ -179,6 +179,8 @@ test_that("structured tool evidence keeps field names and relationships", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {
@@ -266,6 +268,8 @@ test_that("compaction offloads oversized explicit tool results before formatting
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {
@@ -370,6 +374,8 @@ test_that("compaction bounds real tool-request arguments without losing their pa
     server <- local_runtime_server(list(
       runtime_reply(tool = "write_file", arguments = arguments),
       runtime_reply("File written."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (mode == "llm") {
         runtime_reply("Write completed.", stream = FALSE)
       } else {
@@ -466,6 +472,8 @@ test_that("aborted compaction removes only provisional evidence files", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       failure,
       runtime_reply("Fresh context."),
       runtime_reply("Evidence summarized.", stream = FALSE)
@@ -929,6 +937,8 @@ test_that("compaction bounds public error diagnostics", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("The source request failed."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {

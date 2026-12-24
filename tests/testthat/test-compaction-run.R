@@ -111,60 +111,96 @@ test_that("failed compaction retains history and a complete terminal lifecycle",
   expect_identical(agent$.__enclos_env__$private$run_active, FALSE)
 })
 
-test_that("request and unknown-cost limits prevent summary recovery and task dispatch", {
+test_that("an unknown-cost limit prevents summary recovery and task dispatch", {
   withr::local_options(ellmer_max_tries = 1)
-  for (case in list(
-    list(limits = UsageLimits(max_requests = 1), reason = "request_limit"),
-    list(limits = UsageLimits(max_cost_usd = 1), reason = "cost_unavailable")
-  )) {
-    server <- local_runtime_server(list(runtime_failure()))
-    backup <- local_runtime_server(list(runtime_reply()))
-    chat <- runtime_compaction_chat(server)
-    before <- chat$get_turns()
-    agent <- Agent$new(
-      chat,
-      usage_limits = case$limits,
-      context_policy = ContextPolicy(
-        max_tokens = 50,
-        fallback = "text",
-        summary_fallback_chats = list(runtime_chat(backup))
-      )
-    )
-
-    result <- agent$run_sync("Continue")
-
-    expect_identical(result$stop_reason, case$reason)
-    expect_identical(result$usage$requests, 1L)
-    expect_identical(agent$get_turns(), before)
-    expect_length(backup$requests(), 0L)
-    expect_null(agent$last_compaction())
-    expect_length(runtime_events(agent, "stop"), 1L)
-  }
-})
-
-test_that("an accepted summary survives a limit before task execution", {
-  server <- local_runtime_server(list(runtime_reply(
-    "Accepted continuation summary."
-  )))
+  server <- local_runtime_server(list(runtime_failure()))
+  backup <- local_runtime_server(list(runtime_reply()))
+  chat <- runtime_compaction_chat(server)
+  before <- chat$get_turns()
   agent <- Agent$new(
-    runtime_compaction_chat(server, name = "OpenAI"),
-    usage_limits = UsageLimits(max_requests = 1),
-    context_policy = ContextPolicy(max_tokens = 50)
+    chat,
+    usage_limits = UsageLimits(max_cost_usd = 1),
+    context_policy = ContextPolicy(
+      max_tokens = 50,
+      fallback = "text",
+      summary_fallback_chats = list(runtime_chat(backup))
+    )
   )
 
   result <- agent$run_sync("Continue")
 
-  expect_identical(result$stop_reason, "request_limit")
+  expect_identical(result$stop_reason, "cost_unavailable")
   expect_identical(result$usage$requests, 1L)
-  expect_equal(result$usage$total_tokens, 15)
-  expect_gt(result$usage$cost_usd, 0)
-  expect_null(result$response)
-  expect_identical(
-    trimws(agent$last_compaction()$summary),
-    "Accepted continuation summary."
-  )
+  expect_identical(agent$get_turns(), before)
+  expect_length(backup$requests(), 0L)
+  expect_null(agent$last_compaction())
+  expect_length(runtime_events(agent, "stop"), 1L)
+})
+
+test_that("compaction leaves the run a request to answer with", {
+  withr::local_options(ellmer_max_tries = 1)
+  limited <- function(server, max_requests, fallback = "error", ...) {
+    Agent$new(
+      runtime_compaction_chat(server, name = "OpenAI"),
+      usage_limits = UsageLimits(max_requests = max_requests),
+      context_policy = ContextPolicy(max_tokens = 50, fallback = fallback, ...)
+    )
+  }
+
+  # One request: it goes to the answer.
+  server <- local_runtime_server(list(runtime_reply("The answer.")))
+  agent <- limited(server, 1)
+  result <- agent$run_sync("Continue")
+  expect_identical(trimws(result$response), "The answer.")
+  expect_identical(result$stop_reason, "complete")
+  expect_null(agent$last_compaction())
   expect_length(server$requests(), 1L)
-  expect_length(runtime_events(agent, "compaction"), 1L)
+  expect_length(runtime_events(agent, "compaction_start"), 0L)
+
+  # A summary that takes no request is still used.
+  for (method in c("text", "hook")) {
+    agent <- limited(server, 1, if (method == "text") "text" else "error")
+    if (method == "hook") {
+      agent$add_hook(HookMatcher(
+        event = "PreCompact",
+        timeout = 0,
+        callback = function(...) HookResultPreCompact(summary = "From a hook.")
+      ))
+    }
+    result <- suppressWarnings(agent$run_sync("Continue"))
+    expect_identical(trimws(result$response), "The answer.")
+    expect_identical(result$usage$requests, 1L)
+    expect_identical(agent$last_compaction()$method, method)
+    expect_length(agent$last_compaction()$attempts, 0L)
+  }
+
+  # Two requests: a summary and the answer.
+  server <- local_runtime_server(list(
+    runtime_reply("The summary."),
+    runtime_reply("The answer.")
+  ))
+  agent <- limited(server, 2)
+  result <- agent$run_sync("Continue")
+  expect_identical(trimws(result$response), "The answer.")
+  expect_identical(agent$last_compaction()$method, "llm")
+
+  # The first summary request failed: the second is kept for the answer.
+  server <- local_runtime_server(list(
+    runtime_failure(),
+    runtime_reply("The answer.")
+  ))
+  backup <- local_runtime_server(list(runtime_reply()))
+  agent <- limited(
+    server,
+    2,
+    "text",
+    summary_fallback_chats = list(runtime_chat(backup))
+  )
+  result <- suppressWarnings(agent$run_sync("Continue"))
+  expect_identical(trimws(result$response), "The answer.")
+  expect_identical(agent$last_compaction()$method, "text")
+  expect_length(agent$last_compaction()$attempts, 1L)
+  expect_length(backup$requests(), 0L)
 })
 
 test_that("summary token and cost overages stop before task execution", {
@@ -208,14 +244,14 @@ test_that("summary limits signal only after saving terminal run evidence", {
   server <- local_runtime_server(list(runtime_reply("Accepted summary.")))
   agent <- Agent$new(
     runtime_compaction_chat(server),
-    usage_limits = UsageLimits(max_requests = 1, on_exceed = "error"),
+    usage_limits = UsageLimits(max_total_tokens = 15, on_exceed = "error"),
     context_policy = ContextPolicy(max_tokens = 50)
   )
 
   error <- tryCatch(agent$run_sync("Continue"), error = identity)
 
-  expect_s3_class(error, "deputy_request_limit")
-  expect_identical(agent$last_run()$stop_reason, "request_limit")
+  expect_s3_class(error, "deputy_error")
+  expect_identical(agent$last_run()$stop_reason, "total_token_limit")
   expect_identical(agent$last_run()$usage$requests, 1L)
   expect_length(runtime_events(agent, "stop"), 1L)
   expect_identical(agent$.__enclos_env__$private$run_active, FALSE)
@@ -288,11 +324,7 @@ test_that("successive automatic compactions preserve the summary and reset run u
   expect_equal(first$usage$cost_usd, second$usage$cost_usd)
   expect_identical(trimws(second$response), "Second response")
   summary_input <- jsonlite::toJSON(server$requests()[[3]]$body$messages)
-  expect_match(
-    summary_input,
-    "Existing summary from earlier compactions",
-    fixed = TRUE
-  )
+  expect_match(summary_input, "Context from the application", fixed = TRUE)
   expect_match(summary_input, "preserve export-0042", fixed = TRUE)
   expect_identical(agent$last_compaction()$run_id, second$run_id)
 })
@@ -386,7 +418,7 @@ test_that("stopped compaction retains settled results through save, load, and re
       permissions = permissions_full(),
       context_policy = ContextPolicy(max_tokens = 50),
       usage_limits = UsageLimits(
-        max_requests = if (outcome == "budget") 2 else 25
+        max_total_tokens = if (outcome == "budget") 30
       )
     )
     if (outcome == "cancel") {
@@ -409,7 +441,7 @@ test_that("stopped compaction retains settled results through save, load, and re
         outcome,
         failure = "error",
         cancel = "interrupted",
-        budget = "request_limit"
+        budget = "total_token_limit"
       )
     )
     expect_identical(result$usage$requests, 2L)
@@ -701,8 +733,8 @@ test_that("between-round compaction preserves completed effects, tool results, a
   expect_length(runtime_events(agent, "tool_end"), 1L)
   expect_length(runtime_events(agent, "compaction"), 1L)
   requests <- lapply(server$requests(), `[[`, "body")
-  expect_null(requests[[2]]$tools)
-  expect_length(requests[[2]]$messages, 1L)
+  expect_identical(requests[[2]]$tools, requests[[1]]$tools)
+  expect_true(asks_for_summary(requests[[2]]))
   results <- Filter(
     function(message) identical(message$role, "tool"),
     requests[[3]]$messages
@@ -1106,6 +1138,7 @@ test_that("an interrupt while a compaction request's PostModelRequest hook is pe
 test_that("PostModelRequest fires for a compaction summary that is rejected as empty", {
   server <- local_runtime_server(list(
     runtime_reply(" "),
+    runtime_reply(" "),
     runtime_reply("Task response")
   ))
   agent <- Agent$new(
@@ -1123,11 +1156,11 @@ test_that("PostModelRequest fires for a compaction summary that is rejected as e
 
   result <- suppressWarnings(agent$run_sync("Continue"))
 
-  # The summary request got a response, so the hook is told of it, though
-  # the response was no use and the text fallback was taken.
+  # The summary requests got a response, so the hook is told of them, though
+  # the responses were no use and the text fallback was taken.
   expect_identical(agent$last_compaction()$method, "text")
-  expect_identical(result$usage$requests, 2L)
-  expect_identical(seen, c(1L, 2L))
+  expect_identical(result$usage$requests, 3L)
+  expect_identical(seen, 1:3)
 })
 
 # A token count that is over the threshold but under the ceiling for the
@@ -1216,9 +1249,8 @@ test_that("a run compacts at its start and past the ceiling mid-run", {
   expect_identical(result$usage$requests, 3L)
   expect_length(runtime_events(agent, "compaction"), 1L)
   requests <- lapply(server$requests(), `[[`, "body")
-  expect_null(requests[[1]]$tools)
-  expect_false(is.null(requests[[2]]$tools))
-  expect_false(is.null(requests[[3]]$tools))
+  asks <- vapply(requests, asks_for_summary, logical(1))
+  expect_identical(asks, c(TRUE, FALSE, FALSE))
   expect_identical(counter$effects, 1L)
 })
 

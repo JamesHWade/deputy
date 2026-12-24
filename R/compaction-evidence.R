@@ -274,7 +274,7 @@ compaction_handle_failure <- function(
     abort_deputy(
       c(
         "Conversation compaction failed.",
-        "x" = error_message,
+        "x" = "{error_message}",
         "i" = "Set ContextPolicy(fallback = 'text') to permit degraded compaction."
       ),
       class = "compaction_error",

@@ -585,7 +585,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       )
     },
 
-    # Generate a summary of turns using the LLM
+    # The request for a summary that quotes the turns as text.
     compaction_summary_prompt = function(turns) {
       turns <- private$compaction_excerpt(turns)
       turn_texts <- vapply(
@@ -599,72 +599,46 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       )
 
       conversation_text <- paste(turn_texts, collapse = "\n\n")
-      prior_summary <- private$.conversation_state$summary()
-      prior_summary_text <- if (is.null(prior_summary)) {
-        ""
-      } else {
-        paste0(
-          "Existing summary from earlier compactions:\n",
-          prior_summary,
-          "\n\n"
-        )
-      }
-
-      # Create the compaction prompt
-      paste0(
-        "Summarize the following conversation excerpt concisely. ",
-        "Focus on:\n",
-        "1. Key decisions made\n",
-        "2. Important findings or results\n",
-        "3. Files created, modified, or discussed\n",
-        "4. Any errors encountered and how they were resolved\n",
-        "5. Current state/progress of the task\n\n",
-        "Keep the summary under 500 words. Be factual and specific.\n\n",
-        prior_summary_text,
-        "Conversation excerpt to merge into the summary:\n",
-        "---\n",
+      compaction_text_prompt(
         conversation_text,
-        "\n---\n\n",
-        "Summary:"
+        private$.conversation_state$summary()
       )
     },
 
+    # The summary for `$compact()`, which can't wait for a stream. Automatic
+    # compaction asks in compaction_summary_requests().
     generate_compaction_summary = function(turns, fallback = "error") {
       fallback <- match.arg(fallback, c("error", "text"))
-      compaction_prompt <- private$compaction_summary_prompt(turns)
-      temp_chat <- tryCatch(
-        {
-          chat <- clone_compaction_chat(private$.chat)
-          # The clone carries the host's conversation id. A summary request
-          # is not part of that conversation: filed under it, it would be the
-          # latest model span a trajectory reader keeps.
-          chat$conversation_id <- private$.session_id
-          chat
-        },
-        error = function(e) e
-      )
-      response <- if (inherits(temp_chat, "error")) {
-        temp_chat
-      } else {
-        tryCatch(
-          temp_chat$chat(compaction_prompt, echo = "none"),
-          error = function(e) e
+      steps <- compaction_steps(private$.chat)
+      usage <- AgentUsage()
+      attempts <- list()
+      index <- 1L
+      while (!is.null(index)) {
+        attempt <- compaction_attempt_now(private, steps[[index]], turns)
+        usage <- agent_usage_add(usage, attempt$usage)
+        attempts <- c(attempts, list(compaction_attempt_record(attempt)))
+        if (is.null(attempt$condition)) {
+          return(list(
+            summary = attempt$summary,
+            method = "llm",
+            usage = usage,
+            attempts = attempts
+          ))
+        }
+        index <- compaction_next_step(
+          steps,
+          index,
+          attempt$condition,
+          unreachable = FALSE
         )
       }
-
-      if (!inherits(response, "error")) {
-        return(list(
-          summary = response,
-          method = "llm",
-          usage = agent_usage_snapshot(temp_chat)
-        ))
-      }
-
       compaction_handle_failure(
         private = private,
         turns = turns,
         fallback = fallback,
-        condition = response
+        condition = attempt$condition,
+        usage = usage,
+        attempts = attempts
       )
     },
 

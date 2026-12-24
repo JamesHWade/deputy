@@ -119,6 +119,7 @@ Collate:
     'chat-composition.R'
     'cli.R'
     'compaction-context.R'
+    'compaction-request.R'
     'compaction-run.R'
     'context-estimation.R'
     'context-fork.R'
