@@ -42,18 +42,6 @@ lead_check_definition_params <- function(
   invisible(definition)
 }
 
-# A task reserves its request limit from the lead's budget before it starts,
-# or all that is left when its definition sets none, and then the next task in
-# the same reply gets nothing. So the lead is told that tasks can run at once
-# only when every agent has a limit.
-lead_can_delegate_at_once <- function(sub_agents) {
-  all(vapply(
-    sub_agents,
-    function(def) !is.null(def$max_requests),
-    logical(1)
-  ))
-}
-
 lead_build_prompt <- function(base_prompt, sub_agents) {
   lines <- character()
 
@@ -85,6 +73,18 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
   }
 
   paste(lines, collapse = "\n")
+}
+
+# A task reserves its request limit from the lead's budget before it starts,
+# or all that is left when its definition sets none, and then the next task in
+# the same reply gets nothing. So the lead is told that tasks can run at once
+# only when every agent has a limit.
+lead_can_delegate_at_once <- function(sub_agents) {
+  all(vapply(
+    sub_agents,
+    function(def) !is.null(def$max_requests),
+    logical(1)
+  ))
 }
 
 lead_replace_prompt <- function(full_prompt, sub_agents) {

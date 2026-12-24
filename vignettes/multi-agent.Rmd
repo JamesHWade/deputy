@@ -119,6 +119,11 @@ the task it is sent. Use the lead's `system_prompt` to say which work in your
 app to hand over, and each definition's `description` to say what that
 subagent is for.
 
+Set `max_requests` on every definition if the lead should send several tasks
+at once; its model is then told that it can. A task without a limit of its own
+reserves all that is left of the lead's requests, and the next task in the same
+turn gets none.
+
 ### Choose each subagent's model
 
 `model` accepts three forms:
@@ -179,10 +184,7 @@ Subagents spend from the lead run's budget. Each delegated task gets whatever
 is left of the lead's `UsageLimits`, further capped by the definition's
 `max_requests`, and its usage is added to the lead's `result$usage`. When the
 model delegates several tasks at once, each reserves its share before it
-starts, so together they can't overspend. A task whose definition has no
-`max_requests` reserves everything that is left, and the next task in the same
-turn gets nothing. Set `max_requests` on every definition if the lead should
-send several tasks at once; its model is then told that it can.
+starts, so together they can't overspend.
 
 A few things subagents can't do. They can't use tools that run on the
 provider's side, because Deputy can't check those calls. They can't pause for
