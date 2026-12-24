@@ -41,7 +41,9 @@ test_that("the background tasks script runs and prints what a host sees", {
     script$tasks$state,
     c("completed", "cancelled", "completed")
   )
-  expect_identical(script$tasks$collected, c(TRUE, TRUE, TRUE))
+  # The run gave the lead the follow-up it had not waited for, but not the
+  # review it had cancelled.
+  expect_identical(script$tasks$collected, c(TRUE, FALSE, TRUE))
   expect_identical(
     script$tasks$previous_task_id,
     c(NA, NA, script$tasks$task_id[[1L]])
@@ -97,7 +99,7 @@ test_that("the background tasks script runs and prints what a host sees", {
   )
   expect_identical(
     section("Usage of the lead's run"),
-    "11 requests, 9 tool calls"
+    "11 requests, 8 tool calls"
   )
 })
 

@@ -552,8 +552,9 @@ Agent <- R6::R6Class(
     #' `"completed"`, `"failed"`, `"cancelled"`, `"stopped"` (a limit or a
     #' hook ended it) or `"rejected"` (refused when its turn came, with the
     #' reason in `error`). `"completed"` means the agent finished normally,
-    #' not that it did the task well. `collected` says whether the model read
-    #' the result with `task_wait`. A task the model cancelled has the
+    #' not that it did the task well. `collected` says whether the model has
+    #' been given the result, by `task_wait` or in a message after it answered.
+    #' A task the model cancelled has the
     #' `stop_reason` `"cancelled"` and the model's own reason, if it gave one,
     #' in `cancel_note`. Pass `delegation_id` to
     #' `$inspect_subagents()` or `$read_subagent_result()` for the task's
@@ -1927,7 +1928,9 @@ Agent <- R6::R6Class(
     #' `on_exceed = "error"` it signals the error as usual. The same goes for a
     #' delegation graph's shared budget, structured-output runs and runs
     #' waiting for an approval. If the model has already answered, the run
-    #' ends as it would have. Call it from anywhere, such as a timer or a
+    #' ends as it would have, unless it is waiting for background tasks: then
+    #' they wrap up and the model answers from what they have. Call it from
+    #' anywhere, such as a timer or a
     #' Shiny observer, while the run streams.
     #'
     #' @param reason Optional text for the model, saying why it should stop,

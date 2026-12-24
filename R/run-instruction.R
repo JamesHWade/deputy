@@ -29,8 +29,8 @@ run_instruction_kinds <- c(
 #' @param kind What the instruction is for. Deputy uses:
 #'   * `"wrap_up"`: the instruction to answer now, after a limit or
 #'     `Agent$request_wrap_up()`.
-#'   * `"background_tasks"`: the background tasks the model had not
-#'     collected, given with that instruction.
+#'   * `"background_tasks"`: the results of [background_tools()] tasks the
+#'     model had not read when it answered, or when a run wraps up.
 #'   * `"full_results"`: the text of a large tool result the model had been
 #'     given in part, for that answer. It is the tool's output.
 #'   * `"shortened_results"`: which large tool results were shortened for

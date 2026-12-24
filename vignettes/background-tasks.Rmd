@@ -20,12 +20,14 @@ waits for the answer before it does anything else. Background tasks remove
 the wait. The lead's model starts a task on a
 [retained agent](retained-agents.html), gets a task ID straight away, and
 keeps working. Later it collects whichever result is ready, sends the same
-agent a follow-up, or cancels a task it no longer needs.
+agent a follow-up, or cancels a task it no longer needs. If it answers while
+tasks are still open, the run waits for them and gives it their results.
 
 Use background tasks when the lead has useful work of its own to do while
 specialists run, when it should act on the first result without waiting for
 the rest, or when it may decide partway through that a task isn't needed.
-If the model should simply ask and wait, a `delegation_tool()` is simpler;
+If the lead can do nothing until it has the answer, a `delegation_tool()` is
+simpler;
 see [Which kind of delegation](#which-kind-of-delegation) below.
 
 Background tasks last only as long as the run that started them. For work
@@ -100,7 +102,8 @@ are fixed by your code.
 | `task_cancel(task_id, reason)` | Asks a task to stop | The task's state, at once |
 
 A typical run has the model call `task_start` once or more, do some work of
-its own, and then call `task_wait`.
+its own, and then call `task_wait`, or answer and be sent the results (see
+[When the lead answers](#when-the-lead-answers)).
 
 `task_wait` is a single tool call that stays open until a task finishes. The
 lead makes no model request while it waits, so waiting costs nothing. It
@@ -125,7 +128,7 @@ A task is in one of these states:
 | `cancelling` | Asked to stop, and finishing its current step |
 | `completed` | The specialist finished normally |
 | `failed` | The task ended with an error |
-| `cancelled` | Stopped by `task_cancel` or because the lead's run ended |
+| `cancelled` | Stopped by `task_cancel`, by your code or because the lead's run ended |
 | `stopped` | A limit or a hook ended it |
 | `rejected` | Refused when its turn came; the reason is reported |
 
@@ -144,12 +147,12 @@ tasks <- lead$background_tasks()
 tasks[, c("agent", "state", "collected", "previous_task_id")]
 ```
 
-`collected` says whether the model read the result with `task_wait`, and
-`previous_task_id` is set on a follow-up. A task the model cancelled has the
+`collected` says whether the model has been given the result, by `task_wait` or
+in a message after it answered. `previous_task_id` is set on a follow-up. A task the model cancelled has the
 `stop_reason` `"cancelled"`, with the reason the model gave, if any, in
 `cancel_note`; a task cancelled because the lead stopped has the lead's stop
-reason, such as `"parent_completed"`. The rows stay until the lead's next
-run starts.
+reason, such as `"time_limit"`. The rows stay until the lead's next run
+starts.
 
 Each task is an ordinary delegation, so the methods described in
 [Briefing and inspecting subagents](delegation.html) work with the
@@ -211,19 +214,58 @@ A task also can't exceed what its specialist has left of the budget given to
 or running at once, and `max_tasks` (default 16) caps the tasks in one run.
 Starts beyond either are refused until a task finishes.
 
-## When the lead stops
+## When the lead answers
 
-Tasks belong to the run that started them. When the lead's model stops, for
-any reason (it answered, a limit was reached, you called `lead$interrupt()`,
-or an error ended the run), Deputy cancels the tasks still queued, asks the
-running ones to stop, and waits for them before the run returns. Nothing
-keeps running after `run_sync()` returns or the promise from `run_async()`
-resolves, and the run's usage is complete.
+Models often start tasks, say so, and stop. The run isn't over then. It waits
+for the tasks still open, sends the model every result it hasn't read in one
+message, and lets it go on with all its tools. That includes tasks that failed
+or were rejected, so the model can say so. The model isn't sent the result of a
+task it cancelled. The run doesn't wait for one either, unless the next request
+needs the budget that task still holds. It then waits until the task has
+stopped.
 
-A model that answers without collecting a task therefore loses that task's
-result. The task still appears in `lead$background_tasks()` with
-`collected = FALSE`, and whatever the specialist did before it stopped stays
-in its conversation.
+The result's `response` is the model's last answer. An app that streams the run
+with `stream_async()` shows the first answer, then the later one below it.
+`Stop` and `SessionEnd` [hooks](hooks.html) run after the last one. The message
+is a `ContentRunInstruction()` of kind `"background_tasks"`, so an app that
+shows the conversation can tell it from what a person typed.
+
+While it waits, the run makes no request of its own. It records a
+`"background_wait"` event with the `task_ids` and `agents` it is waiting for,
+and calls `Notification` hooks with the code `"background_wait"`, so an app can
+say why nothing is happening:
+
+```{r}
+coro::loop(for (event in lead$run("Report on batch 12.")) {
+  switch(
+    event$type,
+    text = cat(event$text),
+    background_wait = message("Waiting for ", toString(event$agents))
+  )
+})
+```
+
+Waiting makes a run longer, and the message costs a request that includes the
+whole conversation. The run's limits still apply. If a limit leaves no request
+for another answer, the run doesn't wait: it ends on that limit, with the
+answer it has, and cancels its tasks. A run that starts more tasks each time it
+is sent results is held by `max_tasks` and its own limits. Set a `max_seconds`
+to bound the wait.
+
+## When the run ends another way
+
+Tasks belong to the run that started them. When the run reaches a limit, a hook
+stops it, you call `lead$interrupt()`, or an error ends it, Deputy cancels the
+tasks still queued, asks the running ones to stop, and waits for them before
+the run returns. This is also how a wait for tasks ends early. Nothing keeps
+running after `run_sync()` returns or the promise from `run_async()` resolves,
+and the run's usage is complete.
+
+The model doesn't see the results of these tasks. They still appear in
+`lead$background_tasks()` with `collected = FALSE`, and whatever the specialist
+did before it stopped stays in its conversation. To let the lead answer from
+what its tasks have so far, call `lead$request_wrap_up()` instead of
+`lead$interrupt()`, or give the run limits with `on_exceed = "wrap_up"`.
 
 Because the run waits for running tasks to stop, a specialist in the middle
 of a slow tool call delays the lead's result until that call returns.
@@ -262,24 +304,25 @@ or everything with `lead$interrupt()`.
 | | Blocking: `delegate_to_agent`, `delegation_tool()` | Background: `background_tools()` | Batch: `parallel_delegate()` |
 |---|---|---|---|
 | Started by | The model | The model | Your code |
-| While the work runs | The lead waits for the answer | The lead keeps working, and waits when it chooses | The lead makes no request |
+| While the work runs | The lead waits for the answer | The lead keeps working, and waits when it chooses or when it has answered | The lead makes no request |
 | Who does the work | A new subagent from a definition, or a retained agent | Retained agents | New subagents from definitions |
 | Tools for the subagent | Yes | Yes | No, and one request each |
 | Follow-up in the same conversation | With `delegation_tool()` | With `task_follow_up` | No |
 | The model can cancel | No | Yes | No |
 
 Choose blocking delegation when the lead needs the answer before it can do
-anything else: it is the simplest for the model to use well. Choose
-background tasks when the lead can make progress in the meantime or may not
-need every result. Choose `parallel_delegate()` when your code, not the
+anything else: it is the simplest for the model to use well. It isn't slower
+for several subagents, because the calls a model makes in one turn run side by
+side. Choose background tasks when the lead can make progress in the meantime,
+should act on the first result, or may not need every one. Choose `parallel_delegate()` when your code, not the
 model, decides to ask several subagents the same kind of question and each
 can answer in one reply without tools.
 
 ## A complete example
 
 The `background-tasks` example runs the whole sequence (two starts, the
-lead's own tool call, a wait, a follow-up, a cancellation) and prints what
-each of the methods above returns. It uses a local test server, so it needs
+lead's own tool call, a wait, a follow-up, a cancellation, and an answer before
+the follow-up is back) and prints what each of the methods above returns. It uses a local test server, so it needs
 no API key:
 
 ```{r}

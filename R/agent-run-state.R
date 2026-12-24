@@ -374,6 +374,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
           error = function(e) controller$cancel()
         )
       }
+      # A run that waits for its background tasks waits no longer.
+      background_wake(private$.background)
       invisible(reason)
     },
 
@@ -437,6 +439,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$interrupt_before_start <- NULL
       state$hook_context_due <- FALSE
       state$hook_context_prepared <- FALSE
+      # The run waits for its background tasks (background_hand_back()).
+      state$background_wait <- FALSE
       state
     },
 

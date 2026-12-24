@@ -13,8 +13,8 @@ ContentRunInstruction(text = character(), kind = "wrap_up")
 \itemize{
 \item \code{"wrap_up"}: the instruction to answer now, after a limit or
 \code{Agent$request_wrap_up()}.
-\item \code{"background_tasks"}: the background tasks the model had not
-collected, given with that instruction.
+\item \code{"background_tasks"}: the results of \code{\link[=background_tools]{background_tools()}} tasks the
+model had not read when it answered, or when a run wraps up.
 \item \code{"full_results"}: the text of a large tool result the model had been
 given in part, for that answer. It is the tool's output.
 \item \code{"shortened_results"}: which large tool results were shortened for

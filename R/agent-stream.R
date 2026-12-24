@@ -189,7 +189,8 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
-    resolve_promise = function(promise) {
+    # The value of `promise`, or `promise` itself once `until()` is TRUE.
+    resolve_promise = function(promise, until = function() FALSE) {
       if (!promises::is.promising(promise)) {
         return(promise)
       }
@@ -205,8 +206,14 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
           error <<- condition
           done <<- TRUE
         })
-      while (!done) {
+      # The event loop may keep this frame a little longer. It must not keep the
+      # caller's generator with it: an abandoned one ends its run when collected.
+      on.exit(rm(until))
+      while (!done && !until()) {
         run_now(0.1)
+      }
+      if (!done) {
+        return(promise)
       }
       if (!is.null(error)) {
         rlang::cnd_signal(error)
@@ -337,9 +344,25 @@ event_stream_generator <- function(
   next_event <- 1L
   exhausted <- FALSE
   closed <- FALSE
+  # The next chunk's promise, when the caller was given an event first.
+  pending <- NULL
   private <- agent$.__enclos_env__$private
+  # No chunk comes while a run waits for its background tasks, so the events of
+  # that time are given as they are recorded.
+  event_first <- function() {
+    isTRUE(state$background_wait) && next_event <= length(state$events)
+  }
   iter <- function(arg, close = FALSE) {
     if (isTRUE(close)) {
+      # A caller that leaves during the wait leaves a run that would go on by
+      # itself once the tasks finish.
+      if (
+        !closed &&
+          !is.null(pending) &&
+          identical(private$current_run_state, state)
+      ) {
+        private$request_stream_stop("abandoned", by = "abandoned")
+      }
       closed <<- TRUE
       return(coro::exhausted())
     }
@@ -361,8 +384,14 @@ event_stream_generator <- function(
         closed <<- TRUE
         return(coro::exhausted())
       }
-      chunk <- private$resolve_promise(async_stream())
-      exhausted <<- coro::is_exhausted(chunk)
+      awaited <- pending %||% async_stream()
+      pending <<- NULL
+      chunk <- private$resolve_promise(awaited, until = event_first)
+      if (promises::is.promising(chunk)) {
+        pending <<- chunk
+      } else {
+        exhausted <<- coro::is_exhausted(chunk)
+      }
     }
   }
   structure(iter, class = "coro_generator_instance")
@@ -462,6 +491,29 @@ close_model_stream <- function(stream) {
     tryCatch(stream(close = TRUE), error = function(error) NULL)
   }
   invisible(NULL)
+}
+
+# Another pass of an answered run, starting with `messages`.
+governed_stream_go_on <- function(
+  private,
+  stream_state,
+  messages,
+  tool_mode,
+  stream_mode,
+  stream_type
+) {
+  # The result's response is the last pass's text.
+  stream_state$response_parts <- character()
+  stream_state$structured_output <- NULL
+  governed_stream_start_pass(
+    private,
+    messages = messages,
+    tool_mode = tool_mode,
+    stream_mode = stream_mode,
+    structured = NULL,
+    stream_type = stream_type,
+    empty_on_stop = TRUE
+  )
 }
 
 # A Stop hook may send an answered run on. Nothing else is sent on: a run
@@ -740,6 +792,32 @@ governed_run_stream <- coro::async_generator(function(
         ))
       }
     }
+    # A model that answers before it has seen the end of its background tasks
+    # is given their results, once they have settled, and goes on.
+    repeat {
+      results <- background_hand_back(
+        agent,
+        stream_state,
+        structured,
+        extraction
+      )
+      if (!promises::is.promising(results)) {
+        break
+      }
+      coro::await(results)
+    }
+    if (length(results)) {
+      stream <- governed_stream_go_on(
+        private,
+        stream_state,
+        results,
+        tool_mode,
+        stream_mode,
+        stream_type
+      )
+      is_generator <- inherits(stream, "coro_generator_instance")
+      next
+    }
     # A run about to answer with what it has lets its background tasks wrap up
     # first, so their answers reach its own.
     if (limit_wrap_up_due(agent, stream_state, structured, extraction)) {
@@ -748,8 +826,9 @@ governed_run_stream <- coro::async_generator(function(
         coro::await(joined)
       }
     }
-    # The pass is over, so nothing can collect a background task now: they
-    # are stopped and settle before the run does, and its usage has theirs.
+    # The run goes no further, so nothing can collect a background task now:
+    # they are stopped and settle before the run does, and its usage has
+    # theirs.
     joined <- background_join(
       agent,
       if (private$should_stop) {
@@ -768,13 +847,17 @@ governed_run_stream <- coro::async_generator(function(
         # Data drawn from an answer that was cut off would look finished.
         !is_cut_off_finish_reason(private$run_finish_reason(stream_state))
     ) {
+      results <- background_results(agent)
       extracted_output <- tryCatch(
         coro::await(governed_structured_request(
           agent,
-          list(run_instruction(
-            "Extract the requested structured result from the completed task and conversation.",
-            "structured_extraction"
-          )),
+          c(
+            results$messages,
+            list(run_instruction(
+              "Extract the requested structured result from the completed task and conversation.",
+              "structured_extraction"
+            ))
+          ),
           extraction
         )),
         error = function(error) {
@@ -787,6 +870,9 @@ governed_run_stream <- coro::async_generator(function(
         }
       )
       stream_state$structured_output <- extracted_output
+      if (!private$should_stop) {
+        background_mark_collected(results$tasks)
+      }
     }
     # A request or tool-call limit that ended the run in the middle of its
     # work leaves the model one more request to answer.
@@ -822,17 +908,13 @@ governed_run_stream <- coro::async_generator(function(
     ) {
       stream_state$stop_hook_active <- TRUE
       stream_state$stop_hook_fired <- FALSE
-      # The result's response is the last pass's text.
-      stream_state$response_parts <- character()
-      stream_state$structured_output <- NULL
-      stream <- governed_stream_start_pass(
+      stream <- governed_stream_go_on(
         private,
-        messages = list(run_instruction(stop_answer@message, "stop_hook")),
-        tool_mode = tool_mode,
-        stream_mode = stream_mode,
-        structured = NULL,
-        stream_type = stream_type,
-        empty_on_stop = TRUE
+        stream_state,
+        list(run_instruction(stop_answer@message, "stop_hook")),
+        tool_mode,
+        stream_mode,
+        stream_type
       )
       is_generator <- inherits(stream, "coro_generator_instance")
       next

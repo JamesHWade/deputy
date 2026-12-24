@@ -209,6 +209,21 @@ model_tool_results <- function(server, model = "lead") {
   results
 }
 
+# The tools and the conversation in the lead's `index`th request.
+lead_request_text <- function(setup, index) {
+  requests <- Filter(
+    function(entry) identical(entry$body$model, "lead"),
+    setup$server$requests()
+  )
+  list(
+    tools = requests[[index]]$body$tools,
+    text = as.character(jsonlite::toJSON(
+      requests[[index]]$body$messages,
+      auto_unbox = TRUE
+    ))
+  )
+}
+
 # No lease, reservation, waiter or active child outlives a run.
 expect_background_idle <- function(setup) {
   private <- setup$lead$.__enclos_env__$private
@@ -1104,22 +1119,347 @@ test_that("tasks settling in the same turn of the event loop are collected by on
   expect_length(waited$still_running, 0L)
 })
 
-test_that("a lead that answers early cancels its tasks and waits for them", {
+# A lead that starts both specialists and answers at once. The analyst is
+# inside its tool until `gate` opens, so the run has a task to wait for;
+# `on_background_wait()` is where a test acts during that wait. The last reply
+# of each agent is one that must not be asked for.
+early_answer_setup <- function(gate, ..., .local_envir = parent.frame()) {
+  background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", id = "c1"),
+          start_call("reviewer", id = "c2")
+        )),
+        runtime_reply("Both tasks are started."),
+        runtime_reply("The mean is 4.2 and the draft is fine."),
+        runtime_reply("must not be requested")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("The mean is 4.2."),
+        runtime_reply("must not be requested")
+      ),
+      reviewer = list(
+        runtime_reply("The draft is fine."),
+        runtime_reply("must not be requested")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "4.1, 4.3")),
+    ...,
+    .local_envir = .local_envir
+  )
+}
+
+# Calls `callback` when the lead starts to wait for its tasks, from the event
+# loop, as a host would act.
+on_background_wait <- function(lead, callback) {
+  lead$add_hook(HookMatcher(
+    "Notification",
+    callback = function(message, context, ...) {
+      if (identical(context$code, "background_wait")) {
+        later::later(function() callback(message, context))
+      }
+      NULL
+    }
+  ))
+}
+
+# What the lead was given of its tasks, message by message.
+handed_back <- function(lead) {
+  contents <- unlist(
+    lapply(lead$get_turns(), function(turn) turn@contents),
+    recursive = FALSE
+  )
+  given <- Filter(
+    function(content) {
+      S7::S7_inherits(content, ContentRunInstruction) &&
+        identical(content@kind, "background_tasks")
+    },
+    contents
+  )
+  vapply(given, function(content) content@text, character(1))
+}
+
+test_that("a lead that answers early is given its tasks' results and answers again", {
+  gate <- background_gate()
+  setup <- early_answer_setup(gate)
+  lead <- setup$lead
+  waited <- list()
+  on_background_wait(lead, function(message, context) {
+    waited[[length(waited) + 1L]] <<- list(
+      message = message,
+      task_ids = context$task_ids
+    )
+    gate$release()
+  })
+  ended <- list()
+  for (event in c("Stop", "SessionEnd")) {
+    local({
+      event <- event
+      lead$add_hook(HookMatcher(event, callback = function(context, ...) {
+        ended[[length(ended) + 1L]] <<- list(
+          event = event,
+          states = lead$background_tasks()$state,
+          requests = context$usage$requests
+        )
+        NULL
+      }))
+    })
+  }
+
+  result <- lead$run_sync("Report on batch 12.")
+
+  expect_identical(result$stop_reason, "complete")
+  # The result is the last answer, not both.
+  expect_identical(
+    trimws(result$response),
+    "The mean is 4.2 and the draft is fine."
+  )
+  tasks <- lead$background_tasks()
+  expect_identical(tasks$state, c("completed", "completed"))
+  expect_identical(tasks$collected, c(TRUE, TRUE))
+  # One message with both results, and one more request for it.
+  given <- handed_back(lead)
+  expect_length(given, 1L)
+  expect_match(given, "The mean is 4.2.", fixed = TRUE)
+  expect_match(given, "The draft is fine.", fixed = TRUE)
+  arrivals <- setup$server$arrivals_by_model()
+  expect_identical(sum(arrivals == "lead"), 3L)
+  expect_identical(result$usage$requests, length(arrivals))
+  expect_identical(result$usage$requests, 6L)
+  last <- lead_request_text(setup, 3L)
+  expect_match(last$text, "The mean is 4.2.", fixed = TRUE)
+  expect_identical(last$tools, lead_request_text(setup, 1L)$tools)
+  # A host hears of the wait once, with the tasks it is for.
+  expect_length(waited, 1L)
+  expect_identical(waited[[1L]]$message, "Waiting for 1 background task.")
+  expect_identical(waited[[1L]]$task_ids, tasks$task_id[[1L]])
+  event <- runtime_events(lead, "background_wait")
+  expect_length(event, 1L)
+  expect_identical(event[[1L]]$task_ids, tasks$task_id[[1L]])
+  expect_identical(event[[1L]]$agents, "analyst")
+  # The hooks that end a run see the finished one, once.
+  expect_identical(
+    ended,
+    lapply(c("Stop", "SessionEnd"), function(event) {
+      list(
+        event = event,
+        states = c("completed", "completed"),
+        requests = 6L
+      )
+    })
+  )
+  expect_background_idle(setup)
+})
+
+test_that("every way to run a lead waits for its tasks and gives both answers", {
+  both <- c("Both tasks are started.", "The mean is 4.2 and the draft is fine.")
+  ways <- list(
+    run = function(lead) {
+      events <- collect_agent_events(lead$run("go"))
+      vapply(
+        Filter(function(event) identical(event$type, "text"), events),
+        function(event) event$text,
+        character(1)
+      )
+    },
+    run_async = function(lead) {
+      await_promise(lead$run_async("go"), timeout = 30)$response
+    },
+    chat = function(lead) as.character(lead$chat("go", echo = "none")),
+    chat_async = function(lead) {
+      as.character(await_promise(lead$chat_async("go"), timeout = 30))
+    },
+    stream = function(lead) {
+      stream <- lead$stream("go")
+      unlist(coro::collect(stream))
+    },
+    stream_async = function(lead) {
+      unlist(collect_async_stream(lead$stream_async("go"), timeout = 30))
+    },
+    stream_async_content = function(lead) {
+      contents <- collect_async_stream(
+        lead$stream_async("go", stream = "content"),
+        timeout = 30
+      )
+      text <- Filter(
+        function(content) S7::S7_inherits(content, ellmer::ContentText),
+        contents
+      )
+      vapply(text, function(content) content@text, character(1))
+    }
+  )
+  for (way in names(ways)) {
+    gate <- background_gate()
+    setup <- early_answer_setup(gate)
+    on_background_wait(setup$lead, function(...) gate$release())
+    text <- paste(ways[[way]](setup$lead), collapse = "")
+    # A stream has shown the first answer by the time the second comes.
+    shown <- if (way %in% c("run_async", "chat", "chat_async")) {
+      both[[2L]]
+    } else {
+      both
+    }
+    expect_identical(
+      setdiff(trimws(strsplit(text, "\n", fixed = TRUE)[[1L]]), ""),
+      shown,
+      info = way
+    )
+    expect_identical(
+      setup$lead$background_tasks()$collected,
+      c(TRUE, TRUE),
+      info = way
+    )
+    expect_background_idle(setup)
+  }
+})
+
+test_that("finished tasks nobody collected are given back without a wait", {
+  setup <- early_answer_setup(background_gate_open())
+  lead <- setup$lead
+  result <- lead$run_sync("go")
+  expect_match(result$response, "The mean is 4.2 and", fixed = TRUE)
+  expect_identical(lead$background_tasks()$collected, c(TRUE, TRUE))
+  expect_background_idle(setup)
+
+  # A task the model has collected is not given to it again.
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("reviewer", "first", "c1"),
+          start_call("analyst", "second", "c2")
+        )),
+        function(request, ids) {
+          runtime_tool_calls_reply(list(list(
+            id = "c3",
+            name = "task_wait",
+            arguments = list(task_ids = list(ids$reviewer[[1L]]))
+          )))
+        },
+        runtime_reply("The draft is fine; the analyst is still at it."),
+        runtime_reply("Both are done.")
+      ),
+      analyst = list(runtime_reply("The mean is 4.2.")),
+      reviewer = list(runtime_reply("The draft is fine."))
+    )
+  )
+  result <- setup$lead$run_sync("go")
+  expect_match(result$response, "Both are done.", fixed = TRUE)
+  given <- handed_back(setup$lead)
+  expect_length(given, 1L)
+  expect_match(given, "The mean is 4.2.", fixed = TRUE)
+  expect_no_match(given, "The draft is fine.", fixed = TRUE)
+  expect_background_idle(setup)
+})
+
+test_that("a task the model cancelled is not waited for or given back", {
+  gate <- background_gate()
+  reviewed <- background_gate()
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", id = "c1"),
+          start_call("reviewer", id = "c2")
+        )),
+        runtime_tool_calls_reply(list(tool_call("lookup_spec", id = "c3"))),
+        # The reviewer has finished by now; the analyst is in its tool.
+        function(request, ids) {
+          runtime_tool_calls_reply(lapply(
+            c(ids$analyst, ids$reviewer),
+            function(id) {
+              list(
+                id = paste0("cancel_", id),
+                name = "task_cancel",
+                arguments = list(task_id = id)
+              )
+            }
+          ))
+        },
+        runtime_reply("I no longer need either."),
+        runtime_reply("must not be requested")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("must not be requested")
+      ),
+      reviewer = list(runtime_reply("The draft is fine."))
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "data")),
+    lead_tools = list(gated_tool("lookup_spec", reviewed, "tolerance 0.5"))
+  )
+  lead <- setup$lead
+  release_when(reviewed, function() {
+    identical(lead$background_tasks()$state[[2L]], "completed")
+  })
+  asked <- NULL
+  on_tool(lead, "PreToolUse", "^task_cancel$", function() {
+    asked <<- lead$background_tasks()$state
+  })
+  release_when(gate, function() {
+    identical(lead$background_tasks()$state[[1L]], "cancelling") &&
+      sum(setup$server$arrivals_by_model() == "lead") == 4L
+  })
+  result <- lead$run_sync("go")
+  expect_match(result$response, "no longer need either", fixed = TRUE)
+  expect_identical(asked[[2L]], "completed")
+  expect_length(runtime_events(lead, "background_wait"), 0L)
+  expect_length(handed_back(lead), 0L)
+  expect_identical(lead$background_tasks()$state, c("cancelled", "completed"))
+  expect_identical(lead$background_tasks()$collected, c(FALSE, FALSE))
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 4L)
+  expect_background_idle(setup)
+})
+
+test_that("the model is told of tasks that failed or were refused after it answered", {
   gate <- background_gate()
   setup <- background_setup(
     list(
       lead = list(
         runtime_tool_calls_reply(list(
           start_call("analyst", "first", "c1"),
-          start_call("reviewer", id = "c2")
+          start_call("analyst", "second", "c2")
         )),
-        function(request, ids) {
-          runtime_tool_calls_reply(list(list(
-            id = "c3",
-            name = "task_follow_up",
-            arguments = list(task_id = ids$analyst[[1L]], task = "second")
-          )))
-        },
+        runtime_reply("Both tasks are started."),
+        runtime_reply("Neither worked."),
+        runtime_reply("must not be requested")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_failure(403L)
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "data"))
+  )
+  lead <- setup$lead
+  # As if retained for one run: the second task is refused when its turn comes.
+  owned <- lead$.__enclos_env__$private$owned_conversations
+  owned[[setup$handles[["analyst"]]]]$max_runs <- 1L
+  on_background_wait(lead, function(...) gate$release())
+  result <- suppressWarnings(lead$run_sync("go"))
+  expect_match(result$response, "Neither worked.", fixed = TRUE)
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(lead$background_tasks()$state, c("failed", "rejected"))
+  given <- handed_back(lead)
+  expect_length(given, 1L)
+  expect_match(given, '"state":"failed"', fixed = TRUE)
+  expect_match(given, '"state":"rejected"', fixed = TRUE)
+  expect_match(given, "max_runs", fixed = TRUE)
+  expect_background_idle(setup)
+})
+
+test_that("interrupting a lead that waits for its tasks stops them all", {
+  gate <- background_gate()
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", "first", "c1"),
+          start_call("reviewer", id = "c2"),
+          start_call("analyst", "second", "c3")
+        )),
         runtime_reply("answered without collecting"),
         runtime_reply("a later run")
       ),
@@ -1147,6 +1487,11 @@ test_that("a lead that answers early cancels its tasks and waits for them", {
       NULL
     }
   ))
+  on_background_wait(lead, function(message, context) {
+    expect_identical(message, "Waiting for 3 background tasks.")
+    later::later(function() lead$interrupt("host stopped the lead"), 0.1)
+  })
+  # The interrupt has reached every task before any tool returns.
   release_when(gate, function() {
     identical(
       lead$background_tasks()$state,
@@ -1154,25 +1499,21 @@ test_that("a lead that answers early cancels its tasks and waits for them", {
     )
   })
   result <- suppressWarnings(lead$run_sync("go"))
-  expect_identical(result$stop_reason, "complete")
+  expect_identical(result$stop_reason, "host stopped the lead")
   expect_match(result$response, "answered without collecting")
   tasks <- lead$background_tasks()
   expect_identical(tasks$state, rep("cancelled", 3L))
-  expect_identical(tasks$stop_reason, rep("parent_completed", 3L))
+  expect_identical(tasks$stop_reason, rep("host stopped the lead", 3L))
   expect_identical(tasks$collected, rep(FALSE, 3L))
   # The run ended only after its tasks had: the hook saw them settled, and
   # the run's usage has the two requests they made.
   expect_identical(ended$states, rep("cancelled", 3L))
-  expect_identical(ended$requests, 5L)
-  expect_identical(result$usage$requests, 5L)
+  expect_identical(ended$requests, 4L)
+  expect_identical(result$usage$requests, 4L)
   arrivals <- setup$server$arrivals_by_model()
   expect_identical(sum(arrivals == "analyst"), 1L)
   expect_identical(sum(arrivals == "reviewer"), 1L)
-  runs <- lead$list_subagents()
-  expect_identical(runs$status, c("stopped", "stopped"))
-  expect_identical(runs$stop_reason, rep("parent_completed", 2L))
-  ending <- lead$inspect_subagents("host")[[1L]]$outcome$runtime
-  expect_identical(ending$stop_reason, "parent_completed")
+  expect_identical(lead$list_subagents()$status, c("stopped", "stopped"))
   expect_background_idle(setup)
 
   # Nothing is left holding the lead or the specialists: the lead runs again,
@@ -1188,6 +1529,418 @@ test_that("a lead that answers early cancels its tasks and waits for them", {
   expect_match(continued$response, "resumed and finished")
   expect_no_error(lead$release_agent(setup$handles[["analyst"]]))
   expect_no_error(lead$release_agent(setup$handles[["reviewer"]]))
+})
+
+test_that("a chat's stop button and a host that leaves both end the wait", {
+  # shinychat cancels the controller it passed to the stream.
+  gate <- background_gate()
+  setup <- early_answer_setup(gate)
+  lead <- setup$lead
+  controller <- ellmer::stream_controller()
+  waited <- 0L
+  on_background_wait(lead, function(...) {
+    waited <<- waited + 1L
+    controller$cancel("the user pressed stop")
+  })
+  release_when(gate, function() {
+    identical(lead$background_tasks()$state[[1L]], "cancelling")
+  })
+  text <- collect_async_stream(
+    lead$stream_async("go", controller = controller),
+    timeout = 30
+  )
+  expect_identical(waited, 1L)
+  expect_no_match(paste(unlist(text), collapse = ""), "The mean is 4.2")
+  expect_identical(lead$background_tasks()$state[[1L]], "cancelled")
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 2L)
+  expect_background_idle(setup)
+
+  # `$run()` gives the event as the wait starts, so a loop can act on it. One
+  # that breaks off there stops the run, which would otherwise go on alone.
+  gate <- background_gate()
+  setup <- early_answer_setup(gate)
+  lead <- setup$lead
+  coro::loop(
+    for (event in lead$run("go")) {
+      last <- event$type
+      if (identical(event$type, "background_wait")) {
+        expect_identical(gate$calls, 1L)
+        expect_identical(lead$background_tasks()$state[[1L]], "running")
+        break
+      }
+    }
+  )
+  expect_identical(last, "background_wait")
+  release_when(gate, function() {
+    identical(lead$background_tasks()$state[[1L]], "cancelling")
+  })
+  wait_until(
+    function() !isTRUE(lead$.__enclos_env__$private$run_active),
+    label = "the abandoned run"
+  )
+  expect_identical(lead$background_tasks()$state[[1L]], "cancelled")
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 2L)
+  expect_background_idle(setup)
+})
+
+test_that("a time limit ends the wait", {
+  # Stopping at the limit keeps the answer the lead gave.
+  gate <- background_gate()
+  setup <- early_answer_setup(
+    gate,
+    lead_limits = UsageLimits(
+      max_requests = 24,
+      max_seconds = 4,
+      on_exceed = "stop"
+    )
+  )
+  release_when(gate, function() {
+    identical(setup$lead$background_tasks()$state[[1L]], "cancelling")
+  })
+  result <- suppressWarnings(setup$lead$run_sync("go"))
+  expect_identical(result$stop_reason, "time_limit")
+  expect_match(result$response, "Both tasks are started.", fixed = TRUE)
+  expect_length(runtime_events(setup$lead, "background_wait"), 1L)
+  expect_identical(setup$lead$background_tasks()$state[[1L]], "cancelled")
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 2L)
+  expect_background_idle(setup)
+
+  # Wrapping up lets the tasks answer first, and the lead from what they say.
+  gate <- background_gate()
+  setup <- early_answer_setup(
+    gate,
+    lead_limits = UsageLimits(
+      max_requests = 24,
+      max_seconds = 4,
+      on_exceed = "wrap_up"
+    )
+  )
+  lead <- setup$lead
+  release_when(gate, function() {
+    isTRUE(lead$.__enclos_env__$private$should_stop)
+  })
+  result <- suppressWarnings(lead$run_sync("go"))
+  expect_identical(result$stop_reason, "time_limit")
+  expect_true(result$ending$wrapped_up)
+  expect_match(result$response, "The mean is 4.2 and", fixed = TRUE)
+  expect_identical(lead$background_tasks()$collected, c(TRUE, TRUE))
+  expect_background_idle(setup)
+})
+
+test_that("a lead asked to wrap up as it waits answers from what its tasks have", {
+  gate <- background_gate()
+  setup <- early_answer_setup(gate)
+  lead <- setup$lead
+  on_background_wait(lead, function(...) {
+    lead$request_wrap_up("Time is up.")
+    gate$release()
+  })
+  result <- suppressWarnings(lead$run_sync("go"))
+  expect_identical(result$stop_reason, "wrap_up_requested")
+  expect_true(result$ending$wrapped_up)
+  expect_match(result$response, "The mean is 4.2 and", fixed = TRUE)
+  expect_identical(lead$background_tasks()$collected, c(TRUE, TRUE))
+  expect_length(handed_back(lead), 1L)
+  answer <- lead_request_text(setup, 3L)$text
+  expect_match(answer, "The mean is 4.2.", fixed = TRUE)
+  expect_match(answer, "Time is up.", fixed = TRUE)
+  expect_background_idle(setup)
+})
+
+test_that("a lead with no request left does not wait", {
+  # One request for the analyst and two for the lead are all there are.
+  last_request <- function(on_exceed) {
+    gate <- background_gate()
+    setup <- background_setup(
+      list(
+        lead = list(
+          runtime_tool_calls_reply(list(start_call("analyst"))),
+          runtime_reply("The analyst has started."),
+          runtime_reply("The analyst did not finish.")
+        ),
+        analyst = list(
+          runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+          runtime_reply("The analyst's answer.")
+        )
+      ),
+      analyst_tools = list(gated_tool("load_measurements", gate, "data")),
+      lead_limits = UsageLimits(max_requests = 3, on_exceed = on_exceed),
+      task_limits = UsageLimits(max_requests = 1),
+      .local_envir = parent.frame()
+    )
+    release_when(gate, function() {
+      identical(setup$lead$background_tasks()$state, "cancelling") ||
+        isTRUE(setup$lead$.__enclos_env__$private$should_stop)
+    })
+    result <- suppressWarnings(setup$lead$run_sync("go"))
+    expect_length(runtime_events(setup$lead, "background_wait"), 0L)
+    expect_background_idle(setup)
+    list(setup = setup, result = result)
+  }
+
+  # Nobody would read the result: the run ends on the limit that prevents it,
+  # with the answer it has.
+  stopped <- last_request("stop")
+  expect_identical(stopped$result$stop_reason, "request_limit")
+  expect_match(stopped$result$response, "The analyst has started.")
+  expect_identical(sum(stopped$setup$server$arrivals_by_model() == "lead"), 2L)
+
+  # Wrapping up allows one more request, which has what became of the task.
+  wrapped <- last_request("wrap_up")
+  expect_identical(wrapped$result$stop_reason, "request_limit")
+  expect_true(wrapped$result$ending$wrapped_up)
+  expect_match(wrapped$result$response, "The analyst did not finish.")
+  expect_length(handed_back(wrapped$setup$lead), 1L)
+  expect_identical(wrapped$setup$lead$background_tasks()$collected, TRUE)
+})
+
+test_that("what running tasks have set aside does not end the wait", {
+  # Three requests for each task and two for the lead: until the tasks have
+  # finished, nothing seems to be left for a third request of the lead's.
+  gates <- list(analyst = background_gate(), reviewer = background_gate())
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", id = "c1"),
+          start_call("reviewer", id = "c2")
+        )),
+        runtime_reply("Both tasks are started."),
+        runtime_reply("The mean is 4.2 and the draft is fine.")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("The mean is 4.2.")
+      ),
+      reviewer = list(
+        runtime_tool_calls_reply(list(tool_call("read_draft"))),
+        runtime_reply("The draft is fine.")
+      )
+    ),
+    analyst_tools = list(
+      gated_tool("load_measurements", gates$analyst, "4.1, 4.3")
+    ),
+    reviewer_tools = list(gated_tool("read_draft", gates$reviewer, "draft")),
+    lead_limits = UsageLimits(max_requests = 8),
+    task_limits = UsageLimits(max_requests = 3)
+  )
+  lead <- setup$lead
+  on_background_wait(lead, function(...) gates$analyst$release())
+  # The first to finish has used all it was given; the other is still running.
+  release_when(gates$reviewer, function() {
+    identical(lead$background_tasks()$state, c("completed", "running"))
+  })
+  result <- lead$run_sync("go")
+  expect_identical(result$stop_reason, "complete")
+  expect_match(result$response, "The mean is 4.2 and", fixed = TRUE)
+  expect_identical(result$usage$requests, 8L)
+  expect_background_idle(setup)
+})
+
+test_that("a cancelled task gives its budget back before the lead goes on", {
+  # Nine requests: three for each task and three for the lead. The reviewer
+  # uses all of its own, so the lead's fourth has to come from the analyst's.
+  # The analyst was cancelled after one, but is still in its tool.
+  gates <- list(analyst = background_gate(), reviewer = background_gate())
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", id = "c1"),
+          start_call("reviewer", id = "c2")
+        )),
+        function(request, ids) {
+          runtime_tool_calls_reply(list(list(
+            id = "c3",
+            name = "task_cancel",
+            arguments = list(task_id = ids$analyst)
+          )))
+        },
+        runtime_reply("The reviewer is still working."),
+        runtime_reply("The draft is fine.")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("must not be requested")
+      ),
+      reviewer = list(
+        runtime_tool_calls_reply(list(tool_call("read_draft"))),
+        runtime_tool_calls_reply(list(tool_call("read_draft"))),
+        runtime_reply("I found no mistakes.")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gates$analyst, "4.1")),
+    reviewer_tools = list(gated_tool("read_draft", gates$reviewer, "draft")),
+    lead_limits = UsageLimits(max_requests = 9, on_exceed = "stop"),
+    task_limits = UsageLimits(max_requests = 3)
+  )
+  lead <- setup$lead
+  on_background_wait(lead, function(...) gates$reviewer$release())
+  release_when(gates$analyst, function() {
+    identical(lead$background_tasks()$state, c("cancelling", "completed"))
+  })
+  result <- lead$run_sync("go")
+  expect_identical(result$stop_reason, "complete")
+  expect_match(result$response, "The draft is fine.", fixed = TRUE)
+  # Four for the lead, one for the analyst and three for the reviewer.
+  expect_identical(result$usage$requests, 8L)
+  expect_identical(lead$background_tasks()$state, c("cancelled", "completed"))
+  expect_identical(lead$background_tasks()$collected, c(FALSE, TRUE))
+  expect_length(handed_back(lead), 1L)
+  expect_background_idle(setup)
+})
+
+test_that("a structured result is made after the tasks are back", {
+  verdict <- ellmer::type_object(verdict = ellmer::type_string("The verdict"))
+  structured_run <- function(lead_limits) {
+    gate <- background_gate()
+    setup <- background_setup(
+      list(
+        lead = list(
+          runtime_tool_calls_reply(list(start_call("analyst"))),
+          runtime_reply("The analyst has started."),
+          function(request, ids) {
+            runtime_reply(
+              if (is.null(request$response_format)) {
+                "The mean is 4.2."
+              } else {
+                '{"verdict":"4.2"}'
+              },
+              stream = isTRUE(request$stream)
+            )
+          }
+        ),
+        analyst = list(
+          runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+          runtime_reply("The analyst says 4.2.")
+        )
+      ),
+      analyst_tools = list(gated_tool("load_measurements", gate, "data")),
+      lead_limits = lead_limits,
+      .local_envir = parent.frame()
+    )
+    on_background_wait(setup$lead, function(...) gate$release())
+    result <- setup$lead$run_sync("go", type = verdict)
+    expect_identical(result$stop_reason, "complete")
+    expect_identical(result$structured_output$verdict, "4.2")
+    expect_identical(setup$lead$background_tasks()$collected, TRUE)
+    expect_length(handed_back(setup$lead), 1L)
+    expect_background_idle(setup)
+    setup
+  }
+
+  setup <- structured_run(UsageLimits(max_requests = 24))
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 4L)
+  expect_match(lead_request_text(setup, 3L)$text, "The analyst says 4.2.")
+
+  # With one request left, the one for the result has the task's answer too.
+  setup <- structured_run(UsageLimits(max_requests = 5))
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 3L)
+  expect_match(lead_request_text(setup, 3L)$text, "The analyst says 4.2.")
+})
+
+test_that("a lead that keeps starting tasks is bounded by max_tasks", {
+  setup <- background_setup(
+    list(
+      # Every reply starts a task or, once that is refused, answers.
+      lead = list(function(request, ids) {
+        asked <- request$messages[[length(request$messages)]]
+        if (identical(asked$role, "tool")) {
+          runtime_reply("One more is started.")
+        } else {
+          runtime_tool_calls_reply(list(list(
+            id = paste0("c", length(request$messages)),
+            name = "task_start",
+            arguments = list(agent = "reviewer", task = "again")
+          )))
+        }
+      }),
+      reviewer = list(runtime_reply("The draft is fine."))
+    ),
+    lead_limits = UsageLimits(max_requests = 40),
+    max_tasks = 3
+  )
+  # ellmer warns of the start that is refused.
+  result <- suppressWarnings(setup$lead$run_sync("go"))
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(nrow(setup$lead$background_tasks()), 3L)
+  expect_length(handed_back(setup$lead), 3L)
+  # Two for each task, and two in which the fourth is refused.
+  expect_identical(sum(setup$server$arrivals_by_model() == "lead"), 8L)
+  expect_background_idle(setup)
+})
+
+test_that("a lead that a Stop hook sends on waits for the tasks it starts then", {
+  gate <- background_gate()
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_reply("I did not check."),
+        runtime_tool_calls_reply(list(start_call("analyst"))),
+        runtime_reply("The analyst is checking."),
+        runtime_reply("Checked: the mean is 4.2.")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("The mean is 4.2.")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gate, "data"))
+  )
+  lead <- setup$lead
+  on_background_wait(lead, function(...) gate$release())
+  answers <- list()
+  lead$add_hook(HookMatcher("Stop", callback = function(context, ...) {
+    answers[[length(answers) + 1L]] <<- lead$background_tasks()$state
+    if (!isTRUE(context$stop_hook_active)) HookResultStop("Have it checked.")
+  }))
+  result <- lead$run_sync("go")
+  expect_match(result$response, "Checked: the mean is 4.2.", fixed = TRUE)
+  # Not asked about the answer the lead gave while its task was running.
+  expect_identical(answers, list(character(), "completed"))
+  expect_background_idle(setup)
+})
+
+test_that("handing results back only adds to the conversation", {
+  for (format in wire_formats) {
+    model <- local_wire_model(
+      format,
+      list(
+        wire_call("task_start", agent = "analyst", task = "the mean"),
+        "The analyst has started.",
+        "The mean is 4.2."
+      )
+    )
+    lead <- Agent$new(model$chat(), permissions = permissions_full())
+    analyst <- Agent$new(
+      local_wire_model(format, list("The analyst says 4.2."))$chat(),
+      permissions = permissions_full()
+    )
+    handle <- lead$retain_agent(analyst, UsageLimits(max_requests = 4))
+    lead$register_tools(background_tools(
+      lead,
+      c(analyst = handle),
+      UsageLimits(max_requests = 2)
+    ))
+    result <- lead$run_sync("go")
+    expect_match(result$response, "The mean is 4.2.", fixed = TRUE)
+    bodies <- model$bodies()
+    expect_only_grows(bodies, requests = 3L)
+    expect_match(
+      utils::tail(wire_parts(bodies[[3L]])$items, 1L),
+      "The analyst says 4.2.",
+      fixed = TRUE,
+      info = format
+    )
+
+    # A saved conversation still tells the message from one a person typed.
+    path <- withr::local_tempfile(fileext = ".rds")
+    suppressMessages(lead$save_session(path))
+    restored <- Agent$new(model$chat(), permissions = permissions_full())
+    suppressMessages(restored$load_session(path))
+    expect_identical(handed_back(restored), handed_back(lead), info = format)
+  }
 })
 
 # A lead asked to wrap up whose analyst is inside its tool with a second task
@@ -1218,20 +1971,6 @@ wrap_up_setup <- function(gate, .local_envir = parent.frame()) {
     setup$lead$request_wrap_up("Time is up.")
   })
   setup
-}
-
-lead_request_text <- function(setup, index) {
-  requests <- Filter(
-    function(entry) identical(entry$body$model, "lead"),
-    setup$server$requests()
-  )
-  list(
-    tools = requests[[index]]$body$tools,
-    text = as.character(jsonlite::toJSON(
-      requests[[index]]$body$messages,
-      auto_unbox = TRUE
-    ))
-  )
 }
 
 test_that("a lead asked to wrap up lets its running task wrap up and answers from it", {

@@ -334,13 +334,22 @@
   conversation; `task_cancel` asks a task to stop; and `task_status` reports
   progress. Each task's `usage_limits` are set aside from the run while it is
   pending, so the lead and its tasks together stay within the run's request
-  and tool-call limits. Tasks end with the run that started them: when the
-  model stops, tasks still waiting or running are cancelled and the run waits
-  for them. `Agent$background_tasks()` lists a run's tasks, and
+  and tool-call limits. Tasks end with the run that started them.
+  `Agent$background_tasks()` lists a run's tasks, and
   `$inspect_subagents()` and `$observe_subagents()` show their conversations
   and activity. Not available to an agent with a delegation graph or a
   `TrustedResults()` policy. See `vignette("background-tasks")` and the
   `background-tasks` example.
+
+* A lead whose model answers while its background tasks are running no longer
+  loses their results. The run waits for the tasks, gives the model every
+  result it has not read in one message, and lets it go on; the result's
+  `response` is its last answer. Tasks the model cancelled with `task_cancel`
+  are not waited for. Such a run takes longer and makes at least one more
+  request, within its limits; if a limit leaves no request for it, the run now
+  ends on that limit. `$interrupt()`, errors and limits still cancel the tasks.
+  A new `"background_wait"` event, and a `Notification` hook with that code,
+  say which tasks a run is waiting for (#331).
 
 * `Agent$add_note()` adds a note to a turn of the conversation: content such
   as a label saying whether an answer's citations were found in its sources.

@@ -49,6 +49,9 @@ NULL
 #'   reached in the middle of a run (see [UsageLimits]), or
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
+#' * `"background_wait"`: the model has answered, and the run waits for the
+#'   background tasks it started (see [background_tools()]). `task_ids`,
+#'   `agents`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
 #'   `fallback_index`, `provider`, `model`, `condition`, `usage`, and
 #'   `tools_left_out`, the names of provider tools it can't use.
