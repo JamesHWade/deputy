@@ -236,12 +236,12 @@ test_that("a call over a limit is said not to have run, without the counts", {
 })
 
 test_that("a subagent is not told its lead's own limit as its reason", {
-  # The lead's `look` returns the same result three times while its scout
-  # works, so the lead wraps up as a tool loop and the scout with it.
+  # The lead's `look` keeps returning the same result while its scout works,
+  # so the lead wraps up as a tool loop, and the scout with it.
   reply <- runtime_reply(
     tool = "look",
     arguments = list(task = "Search."),
-    calls = 4L
+    calls = 12L
   )
   reply$body <- sub(
     "\"name\":\"look\"",
