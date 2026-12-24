@@ -119,9 +119,14 @@ streamed_bodies <- function(server) {
   Filter(function(body) isTRUE(body$stream), bodies)
 }
 
+# Deputy's own tool for large results is not what these tests are about.
+reader_name <- "deputy_read_tool_result"
+
+own_tools <- function(agent) setdiff(names(agent$get_tools()), reader_name)
+
 provider_tools <- function(body) {
   Filter(
-    function(tool) !identical(tool$name, "lookup"),
+    function(tool) !isTRUE(tool$name %in% c("lookup", reader_name)),
     body$tools
   )
 }
@@ -176,7 +181,10 @@ test_that("a fallback on another provider gets a request it can read", {
 
     body <- streamed_bodies(backup)[[1L]]
     expect_equal(provider_tools(body), case$expected, info = label)
-    expect_length(body$tools, length(case$expected) + 1L)
+    expect_length(
+      Filter(function(tool) identical(tool$name, "lookup"), body$tools),
+      1L
+    )
     # Nothing in the history is in the first provider's format.
     history <- as_text(body[c("messages", "input")])
     expect_match(history, "Hi there", info = label)
@@ -187,7 +195,7 @@ test_that("a fallback on another provider gets a request it can read", {
     )
 
     expect_setequal(
-      names(agent$get_tools()),
+      own_tools(agent),
       c(vapply(case$tools, function(tool) tool@name, ""), "lookup")
     )
     event <- runtime_events(agent, "fallback")[[1L]]
@@ -211,7 +219,7 @@ test_that("a web tool with settings is left out of another provider's fallback",
   expect_identical(result$stop_reason, "complete")
   body <- streamed_bodies(backup)[[1L]]
   expect_length(provider_tools(body), 0L)
-  expect_identical(names(agent$get_tools()), "lookup")
+  expect_identical(own_tools(agent), "lookup")
   event <- runtime_events(agent, "fallback")[[1L]]
   expect_identical(event$tools_left_out, c("web_search", "web_fetch"))
 
@@ -269,13 +277,12 @@ test_that("Gemini gets web tools only where it takes them beside functions", {
     )
   }
   current <- request_tools("gemini-4-neon")
-  expect_length(current$sent, 2L)
   expect_match(as_text(current$sent), "google_search")
   expect_identical(current$left_out, character())
 
   older <- request_tools("gemini-2.5-flash")
-  expect_length(older$sent, 1L)
-  expect_identical(older$sent[[1L]]$name, "lookup")
+  expect_no_match(as_text(older$sent), "google_search")
+  expect_match(as_text(older$sent), "lookup")
   expect_identical(older$left_out, "web_search")
 })
 
