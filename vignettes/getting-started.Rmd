@@ -91,11 +91,12 @@ result$stop_reason
 result$usage
 ```
 
-`"complete"` means the model finished. A limit stops the run with a reason such
-as `"request_limit"` or `"tool_call_limit"`. The response is then the model's
-answer from the work it had done.
-`result$usage` counts requests, tool calls and tokens, and the cost when ellmer
-can price the model.
+`"complete"` means no limit or error stopped the run. The provider can still
+have refused the answer or cut it off, so check `result_is_success(result)`
+too. A limit stops the run with a reason such as `"request_limit"` or
+`"tool_call_limit"`. The response is then the model's answer from the work it
+had done. `result$usage` counts requests, tool calls and tokens, and the cost
+when ellmer can price the model.
 
 To see which files the agent read, list its tool calls and their results:
 

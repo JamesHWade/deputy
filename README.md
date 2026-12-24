@@ -51,9 +51,9 @@ result$response
 ```
 
 The agent can list directories and read any file your R session can
-read. It can’t write files or run code, and it stops after six model
-requests or eight tool calls, whichever comes first. The result tells
-you how the run went:
+read. It can’t write files or run code, and after six model requests or
+eight tool calls, whichever comes first, it makes one last request to
+answer with what it has. The result tells you how the run went:
 
 ``` r
 result$stop_reason        # "complete", or the limit that stopped the run

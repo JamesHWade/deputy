@@ -39,9 +39,9 @@ AgentResult(
 
 \item{duration}{Run time in seconds, or \code{NULL}.}
 
-\item{stop_reason}{Why the run stopped: \code{"complete"} if the model finished,
-otherwise a reason such as \code{"request_limit"}, \code{"interrupted"} or
-\code{"error"}.}
+\item{stop_reason}{Why the run stopped: \code{"complete"} if nothing stopped it
+(see \code{cut_off}), otherwise a reason such as \code{"request_limit"},
+\code{"interrupted"} or \code{"error"}.}
 
 \item{structured_output}{Extracted structured data, if any.}
 

@@ -69,8 +69,9 @@ over five months, so a good answer will mention both. Each run can take a
 different path, because the model chooses its next step from the results so
 far.
 
-The run stops after 15 model requests or $0.50, whichever comes first, and
-`result$stop_reason` says which.
+The run works for at most 15 model requests, then makes one more to answer with
+what it has. If it reaches $0.50 first, it stops without that request.
+`result$stop_reason` says which limit it reached.
 
 ## Watch it work
 

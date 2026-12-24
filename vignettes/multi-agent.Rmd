@@ -197,7 +197,8 @@ is left of the lead's `UsageLimits`, further capped by the definition's
 model delegates several tasks in one turn, they share what is left equally, so
 together they can't overspend. What a task doesn't use goes back to the lead. A
 subagent that reaches its limit answers with what it has, like any other run,
-and the lead always keeps one request back so that it can answer too.
+and the lead keeps one request back so that it can answer too. With
+`on_exceed = "stop"` neither happens.
 
 A few things subagents can't do. They can't use tools that run on the
 provider's side, because Deputy can't check those calls. They can't pause for

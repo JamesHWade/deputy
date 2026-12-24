@@ -16,9 +16,9 @@ without further checks.
 (\code{file_read}, \code{file_write}, \code{bash}, \code{r_code}, \code{web}, \code{install_packages})
 and custom tools against their annotations.
 \item \code{"readonly"}: allows the built-in file-reading tools, the web tools when
-\code{web = TRUE}, the agent's own delegation tools and tools on
-\code{tool_allowlist}. It denies writes, code execution, destructive tools
-and, unless \code{web = TRUE}, open-world tools.
+\code{web = TRUE}, the agent's own delegation tools, \code{load_skill},
+\code{search_tools} and tools on \code{tool_allowlist}. It denies writes, code
+execution, destructive tools and, unless \code{web = TRUE}, open-world tools.
 \item \code{"plan"}: allows only tools annotated as read-only, plus the approval
 prompt tool and the agent's own delegation tools. Open-world tools also
 need \code{web = TRUE}.

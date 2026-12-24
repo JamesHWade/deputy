@@ -308,7 +308,9 @@ permissions_from_mode <- function(mode, working_dir = getwd(), ...) {
 #' Creates a `"readonly"` policy. The agent can use the built-in file-reading
 #' tools such as `read_file`, `list_files` and `grep_files`, and can delegate
 #' to its subagents and retained agents, which are held to read-only mode too.
-#' Writes, code execution, web access and custom tools are denied.
+#' Writes, code execution, web access and custom tools are denied. `load_skill`
+#' from [skills_on_request()] and `search_tools` from [tools_on_request()] still
+#' work.
 #'
 #' @return A [Permissions] object.
 #'

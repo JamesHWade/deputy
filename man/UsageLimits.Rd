@@ -200,12 +200,12 @@ run's limits still apply to them.
 
 \section{Subagents}{
 
-A \link{LeadAgent}'s subagents use the lead's \code{on_exceed}. Each gets what is
+A \link{LeadAgent}'s subagents use the lead's \code{on_exceed}. A task gets what is
 left of the lead's budget, less the request the lead keeps for its own
-answer. Retained agents, background tasks and graph routes have limits of
-their own. The lowest of the limits that apply to a task counts, and a task
-stops hard when that limit was set with \code{"stop"}. \code{"stop"} on a delegation
-graph applies to all its routes.
+answer. Tasks sent in one reply share it equally. Retained agents, background
+tasks and graph routes have limits of their own. The lowest of the limits that
+apply to a task counts, and a task stops hard when that limit was set with
+\code{"stop"}. \code{"stop"} on a delegation graph applies to all its routes.
 }
 
 \section{Telling the model its limits}{
