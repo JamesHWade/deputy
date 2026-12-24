@@ -76,6 +76,16 @@
   providers, MCP servers and skill files, had the same problem. Update
   if you use any of these.
 
+- `write_file` keeps the line endings a model sends on Windows. It used
+  to turn each one into a Windows line ending, and damaged those that
+  already were. Text is always saved as UTF-8.
+
+- Security fix:
+  [`tool_write_file()`](https://jameshwade.github.io/deputy/reference/tool_write_file.md)
+  with `append = TRUE` no longer runs a `path` that starts with `|` as a
+  shell command. This affected calls made directly or from a plain
+  ellmer chat. An `Agent` was not affected.
+
 - A run stopped after a round of tool calls keeps each result with its
   call when calls share an ID, as all calls of one tool do with
   `chat_google_vertex()`. Every call was given the last result.
