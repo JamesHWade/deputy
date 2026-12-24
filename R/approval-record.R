@@ -456,6 +456,37 @@ validate_approval_record <- function(record) {
   ) {
     approval_abort("Approval pending request does not match its saved turn.")
   }
+  batch_tool_call_ids <- pending$batch_tool_call_ids
+  if (!is.null(batch_tool_call_ids)) {
+    if (
+      !is.character(batch_tool_call_ids) ||
+        length(batch_tool_call_ids) != length(requests) ||
+        anyNA(batch_tool_call_ids)
+    ) {
+      approval_abort("Approval pending batch correlation is invalid.")
+    }
+    for (idx in seq_along(batch_tool_call_ids)) {
+      if (
+        !is.null(batch_index) &&
+          identical(as.integer(idx), as.integer(batch_index))
+      ) {
+        next
+      }
+      sibling_call_id <- batch_tool_call_ids[[idx]]
+      if (!nzchar(sibling_call_id)) {
+        next
+      }
+      entry <- record$effects[[sibling_call_id]]
+      if (
+        is.null(entry) ||
+          !on_request_same_record(requests[[idx]], entry$request)
+      ) {
+        approval_abort(
+          "Approval pending batch effect does not match its saved turn."
+        )
+      }
+    }
+  }
   normalize_run_context(record$context)
   approval_static_policy(record$permissions)
   if (!is.list(record$ceilings) || !length(record$ceilings)) {

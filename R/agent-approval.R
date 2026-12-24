@@ -55,6 +55,35 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         match(request@id, ids)
       }
       call_id <- (if (!is.null(record)) record$tool_call_id) %||% request@id
+      current_round <- (if (!is.null(record)) record$request_number) %||%
+        (private$current_run_state$request_number %||% 0L)
+      batch_tool_call_ids <- vapply(
+        seq_along(batch),
+        function(idx) {
+          if (identical(as.integer(idx), as.integer(batch_index))) {
+            return(call_id)
+          }
+          matched <- Find(
+            function(entry) {
+              identical(entry$request_number, current_round) &&
+                identical(
+                  as.integer(entry$reply_position %||% NA_integer_),
+                  as.integer(idx)
+                )
+            },
+            rev(private$tool_call_records)
+          )
+          if (
+            !is.null(matched) &&
+              !is.null(private$.approval_journal[[matched$tool_call_id]])
+          ) {
+            matched$tool_call_id
+          } else {
+            ""
+          }
+        },
+        character(1)
+      )
       session <- private$build_session_payload()
       session <- map_conversation_snapshot(
         session,
@@ -72,6 +101,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
           request = approval_record_content(request),
           tool_call_id = call_id,
           batch_index = as.integer(batch_index),
+          batch_tool_call_ids = batch_tool_call_ids,
           reason = reason,
           kind = kind,
           fingerprint = approval_tool_fingerprint(request@tool)
@@ -401,6 +431,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
       )
       pending_index <- record$pending$batch_index %||%
         match(request@id, sibling_ids)
+      batch_tool_call_ids <- record$pending$batch_tool_call_ids
       results <- lapply(
         seq_along(siblings),
         function(idx) {
@@ -408,14 +439,30 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
           if (identical(as.integer(idx), as.integer(pending_index))) {
             return(value)
           }
-          entry <- Find(
-            function(item) {
-              !is.null(item$batch_index) &&
-                identical(as.integer(item$batch_index), as.integer(idx))
-            },
-            private$.approval_journal
-          ) %||%
-            private$.approval_journal[[sibling@id]]
+          entry <- if (
+            !is.null(batch_tool_call_ids) &&
+              idx <= length(batch_tool_call_ids)
+          ) {
+            sibling_call_id <- batch_tool_call_ids[[idx]]
+            if (nzchar(sibling_call_id)) {
+              private$.approval_journal[[sibling_call_id]]
+            } else {
+              NULL
+            }
+          } else {
+            sibling_record <- approval_record_content(sibling)
+            candidate <- private$.approval_journal[[sibling@id]]
+            if (
+              !is.null(candidate) &&
+                on_request_same_record(sibling_record, candidate$request) &&
+                (is.null(candidate$batch_index) ||
+                  identical(as.integer(candidate$batch_index), as.integer(idx)))
+            ) {
+              candidate
+            } else {
+              NULL
+            }
+          }
           if (!is.null(entry$result)) {
             return(ellmer::contents_replay(entry$result))
           }

@@ -451,3 +451,188 @@ test_that("durable approvals handle repeated provider IDs in a single batch (#38
   expect_identical(trimws(resumed$response), "all written")
   expect_identical(written, c("a", "b"))
 })
+
+test_that("durable approvals scope sibling journal lookups to the pending batch", {
+  approval_dir <- withr::local_tempdir()
+  server <- local_runtime_server(list(
+    # Round 1: two completed calls at positions 1 and 2.
+    shared_id_tool_reply(list(
+      list(
+        id = "r1_1",
+        name = "write_item",
+        arguments = list(value = "r1_a")
+      ),
+      list(
+        id = "r1_2",
+        name = "write_item",
+        arguments = list(value = "r1_b")
+      )
+    )),
+    # Round 2: position 1 completes, position 2 pauses, position 3 unexecuted.
+    shared_id_tool_reply(list(
+      list(
+        id = "r2_shared",
+        name = "write_item",
+        arguments = list(value = "r2_a")
+      ),
+      list(
+        id = "r2_shared",
+        name = "write_item",
+        arguments = list(value = "r2_b")
+      ),
+      list(
+        id = "r2_shared",
+        name = "write_item",
+        arguments = list(value = "r2_c")
+      )
+    )),
+    runtime_reply("round 2 done")
+  ))
+  written <- character()
+  write_item <- ellmer::tool(
+    function(value) {
+      written <<- c(written, value)
+      paste0("wrote:", value)
+    },
+    name = "write_item",
+    description = "Write an item",
+    arguments = list(value = ellmer::type_string("Value")),
+    convert = FALSE
+  )
+  callback <- function(tool_name, tool_input, context) {
+    if (identical(tool_input$value, "r2_b")) {
+      return(PermissionResultPending("Approve r2_b"))
+    }
+    PermissionResultAllow()
+  }
+  make_agent <- function() {
+    Agent$new(
+      runtime_chat(server),
+      tools = list(write_item),
+      permissions = Permissions(
+        mode = "full",
+        can_use_tool = callback
+      ),
+      approval_dir = approval_dir,
+      session_id = "sess_multi_round",
+      agent_id = "agent_multi_round"
+    )
+  }
+
+  paused <- make_agent()$run_sync("run both rounds")
+  expect_identical(paused$stop_reason, "approval_pending")
+  expect_identical(written, c("r1_a", "r1_b", "r2_a"))
+
+  approval_event <- Find(
+    function(e) identical(e$type, "approval"),
+    paused$events
+  )
+  resumed <- make_agent()$resume_approval(approval_event$path, "approve")
+  expect_identical(resumed$stop_reason, "complete")
+  expect_identical(written, c("r1_a", "r1_b", "r2_a", "r2_b"))
+
+  # Inspect the tool results sent on the wire for the resumed round 2 turn.
+  resumed_request <- tail(server$requests(), 1L)[[1L]]
+  tool_messages <- Filter(
+    function(msg) identical(msg$role, "tool"),
+    resumed_request$body$messages
+  )
+  expect_length(tool_messages, 5L)
+  round2_results <- vapply(
+    tail(tool_messages, 3L),
+    function(msg) msg$content,
+    character(1)
+  )
+  expect_identical(round2_results[[1L]], "wrote:r2_a")
+  expect_identical(round2_results[[2L]], "wrote:r2_b")
+  expect_match(round2_results[[3L]], "Not executed")
+})
+
+test_that("durable approvals do not substitute earlier-round effects for unexecuted siblings", {
+  approval_dir <- withr::local_tempdir()
+  server <- local_runtime_server(list(
+    # Round 1: two completed calls at positions 1 and 2.
+    shared_id_tool_reply(list(
+      list(
+        id = "r1_1",
+        name = "write_item",
+        arguments = list(value = "r1_a")
+      ),
+      list(
+        id = "r1_2",
+        name = "write_item",
+        arguments = list(value = "r1_b")
+      )
+    )),
+    # Round 2: position 1 pauses immediately, position 2 never runs.
+    shared_id_tool_reply(list(
+      list(
+        id = "r2_1",
+        name = "write_item",
+        arguments = list(value = "r2_a")
+      ),
+      list(
+        id = "r2_2",
+        name = "write_item",
+        arguments = list(value = "r2_b")
+      )
+    )),
+    runtime_reply("done")
+  ))
+  written <- character()
+  write_item <- ellmer::tool(
+    function(value) {
+      written <<- c(written, value)
+      paste0("wrote:", value)
+    },
+    name = "write_item",
+    description = "Write an item",
+    arguments = list(value = ellmer::type_string("Value")),
+    convert = FALSE
+  )
+  callback <- function(tool_name, tool_input, context) {
+    if (identical(tool_input$value, "r2_a")) {
+      return(PermissionResultPending("Approve r2_a"))
+    }
+    PermissionResultAllow()
+  }
+  make_agent <- function() {
+    Agent$new(
+      runtime_chat(server),
+      tools = list(write_item),
+      permissions = Permissions(
+        mode = "full",
+        can_use_tool = callback
+      ),
+      approval_dir = approval_dir,
+      session_id = "sess_unexec",
+      agent_id = "agent_unexec"
+    )
+  }
+
+  paused <- make_agent()$run_sync("run both rounds")
+  expect_identical(paused$stop_reason, "approval_pending")
+  expect_identical(written, c("r1_a", "r1_b"))
+
+  approval_event <- Find(
+    function(e) identical(e$type, "approval"),
+    paused$events
+  )
+  resumed <- make_agent()$resume_approval(approval_event$path, "approve")
+  expect_identical(resumed$stop_reason, "complete")
+  expect_identical(written, c("r1_a", "r1_b", "r2_a"))
+
+  resumed_request <- tail(server$requests(), 1L)[[1L]]
+  tool_messages <- Filter(
+    function(msg) identical(msg$role, "tool"),
+    resumed_request$body$messages
+  )
+  expect_length(tool_messages, 4L)
+  round2_results <- vapply(
+    tail(tool_messages, 2L),
+    function(msg) msg$content,
+    character(1)
+  )
+  expect_identical(round2_results[[1L]], "wrote:r2_a")
+  expect_match(round2_results[[2L]], "Not executed")
+})
