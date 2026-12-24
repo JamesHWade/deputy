@@ -24,13 +24,20 @@ The fixture's statements about approval are conversation content, not executable
 permission grants. Tests provide permissions through the host's Agent policy.
 
 `test-compaction-run.R` uses the real released ellmer producer against a local
-HTTP server with deterministic responses. It verifies summary isolation,
-explicit recovery destinations, shared request/token/cost accounting, lifecycle
+HTTP server with deterministic responses. It verifies that summary requests run
+no tools or agent callbacks, explicit recovery destinations, shared request/token/cost accounting, lifecycle
 correlation, cancellation, and preservation of tool results and completed effects.
 The between-round cases execute a counted export tool and require exactly one
 effect. Wire fixtures establish runtime behavior, not model recall accuracy.
 Stopped boundaries are also saved, loaded into a fresh Agent, and resumed;
 the provider receives each settled tool result once, with run-scoped usage.
+
+`test-compaction-context.R` covers where the context is cut and what stays: the
+system prompt, the tools, and the user's latest request with its images and
+files, also after 60 tool rounds. `test-compaction-wire.R` compares whole request
+bodies for Claude, OpenAI Responses and Gemini, between runs and inside one that
+compacts twice. It shows that a summary request extends an earlier request, so a
+provider can use its prompt cache. Whether one does needs a live call.
 
 Released ellmer 0.5.0's `get_tokens()` preview table assumes paired user and
 completed assistant turns. A retained, undispatched tool-result turn violates
@@ -44,7 +51,7 @@ these narrow accommodations when the released producer supports this history.
 Run these tests without credentials or external model requests:
 
 ```r
-devtools::test(filter = "compaction-run|context-policy|chat-fallback")
+devtools::test(filter = "compaction|context-policy|chat-fallback")
 ```
 
 ## Next comparison
@@ -57,6 +64,10 @@ and without scoped retrieval. `test-history-recovery-example.R` exercises its
 paired runner and failure paths with released ellmer wire fixtures. The new
 tool-evidence regression also verifies that the summary request contains tool
 results without their private display metadata.
+
+The live results below predate ADR-0040. Their summaries were in the system
+prompt and were asked for over quoted text, so repeat both arms before comparing
+them with new results.
 
 Deterministic scores establish the experiment's wiring, not model quality.
 The [7 September 2026 live pilot](evaluations/history-recovery/2026-09-07/README.md)
@@ -78,7 +89,7 @@ during continuation. More diverse trajectories remain follow-up work.
 
 Evaluate these strategies on the same host-owned trajectories and probes:
 
-1. Current cumulative summary plus recent context.
+1. Current cumulative summary and latest user request plus recent context.
 2. The same summary plus bounded reads/search of original history by stable ID.
 3. Bounded recursive analysis over selected history, only after the second
    strategy has a working producer and a measured need for recursive calls.

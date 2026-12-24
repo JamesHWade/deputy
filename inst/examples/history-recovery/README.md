@@ -2,8 +2,10 @@
 
 Does an agent whose conversation has been compacted answer better if it can
 also search and read the full earlier history? This experiment prepares one
-compacted context, then continues it twice: once with the summary and recent
-turns only, and once with two read-only history tools added. It is an example
+compacted context, then continues it twice: once with that context only, and
+once with two read-only history tools added. The context is the system prompt,
+one user message with the summary and the user's latest request from the
+summarized turns, and the most recent turns. It is an example
 built on Deputy and ellmer, not part of Deputy's API.
 
 ## The fixture

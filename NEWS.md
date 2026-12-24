@@ -66,8 +66,8 @@
   per conversation and restore it before each run. `$save_session()` and
   `$load_session()` now use them and work as before.
 
-* `Agent$compaction_summary()` returns the summary that compaction added to
-  the system prompt, or `NULL` if there is none.
+* `Agent$compaction_summary()` returns the summary of the turns that
+  compaction removed from the model's context, or `NULL` if there is none.
 
 * The usage summary Deputy caches on a Chat no longer crashes R. The cache
   kept the Chat's turns in a list attribute of the Chat, and a tool error
@@ -319,12 +319,6 @@
 
 * `Agent$initialize()` starts a new configuration on success and clears the loaded-skill registry. The supplied Chat's existing prompt and tools are ordinary configuration, with `system_prompt` replacing its prompt when supplied; load needed skills after initialization. A failed reinitialization restores the existing Agent, Chat, prompt, tools and conversation (#256).
 
-* `Agent$set_system_prompt()` keeps the compaction summary at the end of the
-  new prompt, as compaction put it there, so changing the prompt after a
-  compaction no longer makes the model forget what the removed turns said.
-  It used to drop the summary unless the new prompt contained it. Pass
-  `keep_summary = FALSE` to drop it.
-
 * The `additional_context` of a `PreToolUse` or `PostToolUse` hook now goes to
   the model as a message after the tool results. It used to be added to the
   system prompt. Current Claude and GPT models tie their reasoning to the
@@ -355,6 +349,25 @@
   given in full for the answer now stay in the conversation; those of earlier
   rounds come at its end, as `ContentRunInstruction` messages of the new kind
   `"full_results"` (#319).
+
+* Compaction no longer changes the system prompt. The summary now comes in a
+  user message, together with the user's latest message from the removed turns,
+  word for word and with its images and files. The most recent turns follow. A
+  long run can now compact between any two rounds of tool calls and as often as
+  it needs to; before, everything after the user's message stayed until the
+  provider rejected the prompt. `$compact(keep_last = )` can keep more turns than
+  you ask for, so a tool call stays with its result. For Claude, compaction takes
+  the thinking out of the turns the model still sees; `$get_turns()` keeps it.
+  `$set_system_prompt()` doesn't affect the summary and has no `keep_summary`
+  argument. Saved sessions still load (#320).
+
+* `ContextPolicy()` compacts later and keeps less. `max_tokens` is now 75,000, up
+  from 32,000, and `compact_to` is 0.2, down from 0.5. With a small local model, set
+  `max_tokens` lower. The summary request now goes on with the conversation, so
+  the provider can read most of it from its prompt cache. Deputy asks once more,
+  with the turns as text, when the reply is a tool call, empty or cut off, and no
+  longer accepts such a reply as the summary. It also no longer spends a run's
+  last request on a summary (#320).
 
 * `subagent_activity_info()` says which subagent call a tool card shown by
   `subagent_chat_activity()` is, including `root_tool_call_id`, the lead's
@@ -397,7 +410,7 @@
   moves to the end, so `$skills()` lists skills in the order they were last
   loaded.
 
-* `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts and the compaction summary follow `Agent$set_system_prompt()` behavior (#256).
+* `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts follow `Agent$set_system_prompt()` behavior (#256).
 
 * `subagent_chat_activity()` works in apps that run the lead's replies
   themselves instead of through `shinychat::chat_server()`. Leave out `chat`:

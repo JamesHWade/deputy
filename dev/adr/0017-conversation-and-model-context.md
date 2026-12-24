@@ -32,6 +32,12 @@ new conversations, and native history restoration through the existing public
 Chat protocol. Clones have independent prefixes and context. `last_turn()` reads
 the complete selected conversation, including after all model turns compact.
 
+Amended by ADR-0040: the working context starts with a message that holds the
+summary and the user's latest request from the removed turns. It is not part of
+the selected conversation, and neither view puts the summary in the system
+prompt. The latest reply always stays in the context. Claude's thinking is taken
+out of the working context and stays in the complete conversation.
+
 Snapshot schema 3 stores `compacted_turns` and working `turns` separately. The
 loader validates retained turns before changing live state and restores both
 views only after successful installation. As with previous development schema

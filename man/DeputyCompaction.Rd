@@ -24,7 +24,8 @@ and \code{"cancelled"} means a hook cancelled it.}
 
 \item{automatic}{Whether a run compacted automatically.}
 
-\item{turns_compacted}{Number of turns removed from the model context.}
+\item{turns_compacted}{Number of turns removed from the model context. The
+message that held an earlier summary counts as one.}
 
 \item{turns_kept}{Number of turns kept.}
 
