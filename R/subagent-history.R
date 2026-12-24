@@ -760,9 +760,9 @@ subagent_history_panel_child <- function(conversation, lead, live, id) {
 #' saves the conversation, as one compressed text, so any history store can
 #' hold them. A subagent still running at that point is saved the next time.
 #' Access is checked with the lead's [DelegationDisclosure] when records are
-#' saved and every time they are read. A save adds the lead's subagents only when
-#' `requester` may also inspect them on the lead; otherwise it keeps the ones
-#' saved before. When reading them back, `authorize` gets a `scope` holding
+#' saved and every time they are read. A save adds the lead's subagents only
+#' when `requester` may also inspect them on the lead; otherwise it keeps the
+#' ones saved before. When reading them back, `authorize` gets a `scope` holding
 #' the lead's `delegation_scope` and the conversation's ID as
 #' `chat_conversation_id`; records saved under another scope are not read.
 #' Large results that subagents saved to disk are kept as references, which

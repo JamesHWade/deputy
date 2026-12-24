@@ -627,10 +627,10 @@ cleared by settlement and clones) unless the host set its own.
 delegation records as `host_conversation_id` (dropped from the compact
 model-facing outcome). Records are one JSON string in a typed codec that never
 unserializes, gzipped and base64-encoded since version 3 (`max_bytes` counts
-the JSON; decompression stops at twice that); restore checks envelope, scope (`delegation_scope` plus
-`chat_conversation_id`), settled status and every transcript, and creates no
-records or agents. `subagent_chat_server(conversation = )` follows the open
-conversation.
+the JSON; decompression stops at twice that). Restore checks envelope, scope
+(`delegation_scope` plus `chat_conversation_id`), settled status and every
+transcript, and creates no records or agents.
+`subagent_chat_server(conversation = )` follows the open conversation.
 
 Subagent records are saved only in the history `shinychat::chat_server()`
 keeps, so `subagent_chat_history()` requires `chat` (#303): shinychat after
