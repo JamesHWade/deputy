@@ -51,7 +51,8 @@ loop was reached in the middle of a run with \code{on_exceed = "wrap_up"}, or
 \verb{$request_wrap_up()} was called. \code{reason} is the run's stop reason, and
 \code{request_number}.
 \item \code{"fallback"}: a fallback Chat took over after a transient error.
-\code{fallback_index}, \code{condition}, \code{usage}.
+\code{fallback_index}, \code{condition}, \code{usage}, and \code{files_left_out}: the uploaded
+files the fallback can't open, or \code{NULL}.
 \item \code{"structured_attempt"}: one attempt at structured output, with the
 \code{value}, whether it was \code{valid} and any \code{feedback}. It may hold sensitive
 data.

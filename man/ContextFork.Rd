@@ -53,6 +53,8 @@ Records turns from one of your conversations, and where they came from, so
 owner, conversation, branch or revision; your \code{authorize} function in
 \code{\link[=fork_agent]{fork_agent()}} confirms them. The copy keeps text, tool calls and results,
 but not tool functions, hidden thinking or provider-specific data. A tool
-call without its result, or a result without its call, becomes plain text,
-and provider file uploads are replaced by a note.
+call without its result, or a result without its call, becomes plain text.
+An uploaded file that a tool returned is replaced by a note. One attached to
+a message is kept, and \code{\link[=fork_agent]{fork_agent()}} decides whether the new agent can
+open it.
 }

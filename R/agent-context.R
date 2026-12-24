@@ -503,6 +503,11 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
           ))
         }
       }
+      if (
+        is_attached_file(content) && !inherits(content, "ellmer::ContentImage")
+      ) {
+        return(paste0("[Attached file: ", attached_file_label(content), "]"))
+      }
       if (!inherits(content, "ellmer::ContentToolResult")) {
         return(public_content_text(content))
       }

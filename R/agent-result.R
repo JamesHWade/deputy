@@ -46,7 +46,8 @@ NULL
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
-#'   `fallback_index`, `condition`, `usage`.
+#'   `fallback_index`, `condition`, `usage`, and `files_left_out`: the uploaded
+#'   files the fallback can't open, or `NULL`.
 #' * `"structured_attempt"`: one attempt at structured output, with the
 #'   `value`, whether it was `valid` and any `feedback`. It may hold sensitive
 #'   data.

@@ -384,7 +384,9 @@ fallback_transport_error <- function(condition) {
     ))
 }
 
-try_chat_fallback <- function(agent, condition) {
+# Moves the run to its next fallback Chat. Returns the messages to send there,
+# or NULL when there is none to move to.
+try_chat_fallback <- function(agent, condition, messages) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (
@@ -396,7 +398,7 @@ try_chat_fallback <- function(agent, condition) {
       !fallback_transport_error(condition) ||
       state$fallback_index >= length(private$.fallback_chats)
   ) {
-    return(FALSE)
+    return(NULL)
   }
 
   # Even content recorded upstream but not yet yielded locks out fallback.
@@ -416,14 +418,14 @@ try_chat_fallback <- function(agent, condition) {
       logical(1)
     ))
   ) {
-    return(FALSE)
+    return(NULL)
   }
 
   usage <- private$current_run_usage()
   status <- usage_limit_status(usage, state$limits, require_followup = TRUE)
   if (!is.null(status)) {
     private$mark_usage_limit(status)
-    return(FALSE)
+    return(NULL)
   }
   selected <- state$fallback_index + 1L
   replacement <- clone_governed_chat(private$.fallback_chats[[selected]])
@@ -431,7 +433,14 @@ try_chat_fallback <- function(agent, condition) {
     replacement,
     private$.chat$get_system_prompt()
   )
-  replacement$set_turns(state$dispatch_turns)
+  sent <- state$dispatch_turns
+  left_out <- lost_uploads(c(sent, messages), private$.chat, replacement)
+  if (!is.null(left_out)) {
+    sent <- replace_uploads(sent)
+    messages <- replace_uploads(messages)
+    state$dispatch_turns <- sent
+  }
+  replacement$set_turns(sent)
   # Adapt the current registry again to retain the same authority and working
   # directory. The replacement never imports executable tools from a template.
   replacement$set_tools(lapply(private$.chat$get_tools(), private$adapt_tool))
@@ -455,9 +464,10 @@ try_chat_fallback <- function(agent, condition) {
     provider = agent$provider()$name,
     model = agent$get_model(),
     condition = condition,
-    usage = usage
+    usage = usage,
+    files_left_out = left_out
   ))
-  TRUE
+  messages
 }
 
 # An Agent marks the Chat it wraps, so set_chat() can't take over a Chat that
@@ -553,6 +563,9 @@ replace_agent_chat <- function(agent, chat) {
   moved_turns <- portable_turns(old$get_turns())
   kept <- attr(moved_turns, "kept")
   attr(moved_turns, "kept") <- NULL
+  if (!is.null(lost_uploads(moved_turns, old, chat))) {
+    moved_turns <- replace_uploads(moved_turns)
+  }
   # The old Chat is untouched until the move succeeds; only the observer
   # removers and the result reader are rebound, so keep them to restore.
   removers <- private$.tool_observer_removers

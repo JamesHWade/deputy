@@ -43,7 +43,8 @@ older turns. The model then works from:
 
 1. the system prompt and tools, unchanged;
 2. one user message with the summary, followed by the user's latest message from
-   the removed turns, word for word and with its images and files;
+   the removed turns, word for word and with its images and files. Files from
+   earlier messages are listed by name;
 3. the most recent turns, as they were.
 
 Inside a run, Deputy waits until the context passes 1.25 times that size, then
@@ -73,7 +74,9 @@ larger share costs more.
 
 Some providers and gateways can't count tokens. Deputy then estimates the size
 from the usage the provider reported for its latest response plus what was
-added since; `ContextPolicy(estimator = "provider")` instead turns automatic
+added since. An uploaded file counts by its type and size, for example 3,000
+tokens for each 50 KB of a PDF, or 30,000 if its size isn't known.
+`ContextPolicy(estimator = "provider")` instead turns automatic
 compaction off for those providers.
 
 `ContextPolicy(max_tokens = NULL)` turns automatic compaction off. The summary
@@ -151,6 +154,50 @@ With current models, prefer compaction. Clearing a result changes the
 conversation from that point on, so the provider reads the rest again without
 its prompt cache, and Claude can no longer use the thinking that came after it.
 Compaction pays that price once, and leaves a summary of what it removed.
+
+## Files and images
+
+Put a file in the message with one of ellmer's functions, such as
+`ellmer::content_pdf_file()` or `ellmer::content_image_file()`, or upload it
+once and send only its ID:
+
+```{r}
+file <- agent$file_upload("report.pdf", expires_in_h = 24 * 14)
+agent$run_sync(list(file, "Summarize this report."))
+agent$run_sync("Which figures changed most?")
+```
+
+An upload is stored at the provider, under your account. It makes requests
+smaller but not cheaper: the provider reads the whole file for every request
+until compaction removes it. `agent$file_list()`, `agent$file_get()` and
+`agent$file_delete()` manage your uploads. Only your code can upload or delete
+a file; the model has no tool for it.
+
+**How long uploads last.** 48 hours unless you set `expires_in_h`, up to 90 days
+with Claude and 30 with OpenAI, or `Inf`. Gemini always deletes them after 48
+hours. While the model's context holds a file that is gone, every request
+fails. `agent$compact()` removes files in older messages. If the file came with
+the latest message, start a new conversation. For a conversation that people
+may come back to later, send the file in the message instead.
+
+**After compaction**, files sent with the user's latest message stay. Earlier
+ones leave the model's context, since one report can be larger than everything
+else compaction keeps. The model gets a list of their names and the messages
+they came with, so it can ask for one again. `agent$get_turns()` still has them.
+
+**With another provider or account**, an upload can't be opened. When an agent
+moves to a fallback Chat, or you call `agent$set_chat()`, a note that names the
+file takes its place, and the `"fallback"` event lists the files in
+`files_left_out`. A session loaded into an agent on another account isn't
+changed, so its requests fail while an upload is in the context. Files sent in
+the message work everywhere the format does.
+
+**What each provider reads.** Images and PDFs work with Claude, OpenAI and
+Gemini. Claude opens uploaded CSV, Excel, JSON and XML files only in its code
+execution tool, so send text formats with `ellmer::content_document_file()`.
+Sound and video work with Gemini only, as uploads. OpenAI's `detail` setting
+applies to `ellmer::content_image_url()`; uploaded images use `"auto"`, and
+there is no setting for Gemini's media resolution.
 
 ## Large tool results
 

@@ -462,6 +462,26 @@ test_that("inline PDFs and documents count per page, not by their descriptor", {
   )
 })
 
+test_that("an uploaded file counts by its type and size", {
+  upload <- function(mime_type, size_bytes = NULL) {
+    estimate_content_tokens(ellmer::ContentUploaded(
+      "file_1",
+      mime_type,
+      extra = list(size_bytes = size_bytes)
+    ))
+  }
+  expect_identical(upload("text/plain", 44000), 14667)
+  expect_identical(upload("application/pdf", 1200000), 72000)
+  # Ten minutes of sound at 128 kbit/s is about 19,000 tokens on Gemini.
+  expect_gt(upload("audio/mpeg", 9600000), 19000)
+  expect_lt(upload("audio/mpeg", 9600000), 40000)
+  expect_identical(upload("image/png", 5e6), context_estimate_image_tokens)
+  # Nothing known: enough to matter, and less than the default limit.
+  for (size in list(NULL, NA_real_, "large")) {
+    expect_identical(upload("application/pdf", size), 30000)
+  }
+})
+
 test_that("usage reported before microcompaction is not reused afterwards", {
   local_ellmer_observations()
   withr::local_options(ellmer_max_tries = 1)

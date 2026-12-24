@@ -1,6 +1,6 @@
 # ADR-0040: Compaction keeps the system prompt and the user's request
 
-Status: implemented (#320). Amends ADR-0012 and ADR-0017.
+Status: implemented (#320, #337). Amends ADR-0012 and ADR-0017.
 
 ## Problem
 
@@ -37,6 +37,17 @@ request.
 the complete conversation without the summary message, and
 `$get_context_turns()` returns what the model gets.
 
+**Files and images attached to older messages** leave the context (#337). The
+summary message lists them, up to 20, by name, type and the start of the message
+they came with, so the model can ask for one again. The list is read from the
+complete conversation each time, so later compactions keep it, and a file that
+is still in the context is not on it. The summary request sees the files and is
+told they go.
+
+Uploaded files are not kept either, though a reference is only about 50 bytes in
+the request: the provider reads and bills the contents each time. At 3,000
+tokens a page, five pages take up all of the 15,000 tokens a compaction keeps.
+
 **Claude's thinking** is signed for the exact conversation before it. It is taken
 out of the turns that stay, for Anthropic and Bedrock, and put back in its place
 in `$get_turns()`. OpenAI drops reasoning that no longer matches and requires it
@@ -57,7 +68,8 @@ cache.
 - **A Chat with a provider-run tool**, such as web search, can't be stopped from
   using it, and is only asked over text.
 - **The text form is the second try**: when the reply is a tool call, empty, cut
-  off or refused, or the provider answers 400, 413 or 422. Then
+  off or refused, or the provider answers 400, 403, 404, 413 or 422. An uploaded
+  file that has expired gives 403 or 404, and the text only names it. Then
   `summary_fallback_chats` if the provider can't be reached, and then the
   policy's `fallback`. Each attempt records its `form`.
 - **The instruction follows a user message** when the cut comes after tool

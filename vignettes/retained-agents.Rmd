@@ -253,7 +253,9 @@ the answer changes.
 
 The copied turns are history only. They keep text, images, documents and
 completed tool calls, but not tool bindings or anything provider-specific, and
-unfinished tool calls become plain text. The specialist uses its own prompt,
+unfinished tool calls become plain text. A file you uploaded to the provider
+stays if the specialist uses the same provider, address and credentials as the
+owner; otherwise a note names it. The specialist uses its own prompt,
 tools and permissions, and after the fork the two conversations are
 independent. Deputy doesn't create or store branches; that's up to your
 application.

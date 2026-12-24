@@ -283,7 +283,12 @@ move_summary_from_prompt <- function(prepared) {
   removed <- utils::head(turns, first - 1L)
   prepared$retained_turns <- portable_session_turns(removed)
   prepared$turns <- utils::tail(turns, length(turns) - length(removed))
-  prepared$head <- compaction_head(prepared$summary, latest_request(removed))
+  prepared$head <- compaction_head(
+    prepared$summary,
+    latest_request(removed),
+    removed = removed,
+    kept = prepared$turns
+  )
   prepared
 }
 
@@ -548,7 +553,12 @@ ConversationState <- R6::R6Class(
       )
       context <- private$compacted_context(
         chat,
-        head = compaction_head(summary, latest_request(removed)),
+        head = compaction_head(
+          summary,
+          latest_request(removed),
+          removed = retained,
+          kept = plan$turns_to_keep
+        ),
         kept = plan$turns_to_keep,
         offset = length(retained)
       )

@@ -59,6 +59,22 @@
   replay refused the class, so inspecting a subagent run that used commons
   failed with "Unsupported inspection content class".
 
+* `Agent` can upload files to its provider and manage them, with the new
+  `$file_upload()`, `$file_list()`, `$file_get()` and `$file_delete()`. `$run()`,
+  `$run_sync()` and `$run_async()` accept a list as `task`, so one message can
+  hold a file and a question. "Files and images" in `vignette("conversations")`
+  says how long uploads last and what each provider reads (#337).
+
+* Files attached to a conversation are no longer lost without a word (#337).
+  After compaction the model gets a list of the files it can no longer open.
+  `fork_agent()` keeps an uploaded file when the new agent uses the same
+  provider, address and credentials. A fallback Chat or `$set_chat()` on
+  another account gets a note that names the file, where the request used to
+  fail, and the `"fallback"` event has `files_left_out`. An uploaded file now
+  counts by its size when Deputy estimates the context; it counted as 15
+  tokens, so a conversation about a large file might never compact. Compaction
+  also gets past an uploaded file that has expired.
+
 * `Agent$snapshot_session()` returns the conversation as a value in memory,
   and `Agent$restore_session()` puts it back. They hold and check the same
   things as `$save_session()` and `$load_session()`, without a file. A host

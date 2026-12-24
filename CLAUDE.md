@@ -43,6 +43,7 @@ deputy/
 │   ├── agent-job-runtime.R  # Job manifests, graph snapshots and checkpoints
 │   ├── approval-record.R    # S7 approval inspection and portable control records
 │   ├── approval-store.R     # Locked immutable approval revisions
+│   ├── attached-files.R    # Files a host attached: labels, the list after compaction, upload access
 │   ├── approval-review.R    # Shiny module for reviewing a pending tool call
 │   ├── agent-requests.R    # Public ellmer callbacks and explicit fallback
 │   ├── agents-multi.R      # LeadAgent for multi-agent orchestration
@@ -539,7 +540,11 @@ alone (ADR-0040): the context becomes one user message, with the summary as a
 request from the removed turns, then the most recent rounds from a cut that
 `compaction_cuts()` allows. Text that Deputy writes for the model must be a
 `ContentRunInstruction`, or it is taken for that request. Signed Claude thinking
-leaves the kept turns and stays in `get_turns()`. The summary request goes on with
+leaves the kept turns and stays in `get_turns()`. Files attached to removed
+messages are listed in that message (`removed_file_lines()`). An uploaded file is
+only readable with the same provider class, base URL and credentials
+(`shares_uploads()`); a fallback, `set_chat()` or `fork_agent()` to another
+account puts a note in its place (`R/attached-files.R`). The summary request goes on with
 the conversation, with stand-in tools that refuse, and falls back to the turns
 quoted as text (`compaction_steps()`, `compaction_next_step()`). Summary streams
 share the run's budget and cancellation controller. ContextPolicy's explicit summary

@@ -56,6 +56,10 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="delegation_graph_usage"><a href='../../deputy/html/Agent.html#method-Agent-delegation_graph_usage'><code>Agent$delegation_graph_usage()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="export_subagents"><a href='../../deputy/html/Agent.html#method-Agent-export_subagents'><code>Agent$export_subagents()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="extend_agent"><a href='../../deputy/html/Agent.html#method-Agent-extend_agent'><code>Agent$extend_agent()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_delete"><a href='../../deputy/html/Agent.html#method-Agent-file_delete'><code>Agent$file_delete()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_get"><a href='../../deputy/html/Agent.html#method-Agent-file_get'><code>Agent$file_get()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_list"><a href='../../deputy/html/Agent.html#method-Agent-file_list'><code>Agent$file_list()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_upload"><a href='../../deputy/html/Agent.html#method-Agent-file_upload'><code>Agent$file_upload()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_context_turns"><a href='../../deputy/html/Agent.html#method-Agent-get_context_turns'><code>Agent$get_context_turns()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_cost"><a href='../../deputy/html/Agent.html#method-Agent-get_cost'><code>Agent$get_cost()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_model"><a href='../../deputy/html/Agent.html#method-Agent-get_model'><code>Agent$get_model()</code></a></span></li>
