@@ -259,6 +259,8 @@ template_problems <- function(sources) {
 }
 
 test_that("every cli message in the package is written in the code", {
+  # covr adds its counters to the code that this test reads.
+  skip_on_covr()
   problems <- template_problems(template_sources(asNamespace("deputy")))
   # Give the text as a value, "{like_this}", or use cli_escape().
   expect_identical(problems, character())
