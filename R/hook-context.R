@@ -76,8 +76,8 @@ waiting_hook_context <- function(agent) {
 # Stops ellmer's stream before it sends a round's results alone, for the run
 # to send the waiting text after them. A run that may not make the request
 # stops here as it would have.
-hand_over_hook_context <- function(agent) {
-  check_model_request(agent)
+hand_over_hook_context <- function(agent, pending) {
+  check_model_request(agent, pending)
   state <- agent$.__enclos_env__$private$current_run_state
   state$hook_context_due <- TRUE
   cli_abort(

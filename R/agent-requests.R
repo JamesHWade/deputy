@@ -66,9 +66,9 @@ request_start_async <- function(agent, private, turns) {
     }
     start_request <- function(ignored = NULL) {
       if (length(context)) {
-        hand_over_hook_context(agent)
+        hand_over_hook_context(agent, pending@contents)
       }
-      begin_model_request(agent)
+      begin_model_request(agent, pending@contents)
     }
     # All tool results have settled; ellmer has not stored or dispatched
     # the pending user turn yet. Count its contents without appending it.
@@ -209,14 +209,15 @@ clone_governed_chat <- function(chat) {
   cloned
 }
 
-# Stops a run that may not make its next model request.
-check_model_request <- function(agent) {
+# Stops a run that may not make its next model request. `pending` holds the
+# contents of the user turn the request adds, which ellmer has yet to store.
+check_model_request <- function(agent, pending = list()) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (isTRUE(state$wrap_up_active)) {
     # A request the limit leaves for an answer; it is not checked against the
     # limit that allowed it. Checked now that any pending hooks have settled.
-    if (!limit_wrap_up_may_ask(agent, state)) {
+    if (!limit_wrap_up_may_ask(agent, state, pending)) {
       cli_abort(
         "The governed run has stopped",
         class = c("deputy_run_stopped", "deputy_error")
@@ -245,7 +246,7 @@ check_model_request <- function(agent) {
   invisible(NULL)
 }
 
-begin_model_request <- function(agent) {
+begin_model_request <- function(agent, pending = list()) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (is.null(state)) {
@@ -254,7 +255,7 @@ begin_model_request <- function(agent) {
   # The round before this request has its results stored; only the next
   # round's can be left behind (retain_settled_tool_results()).
   state$settled_results <- NULL
-  check_model_request(agent)
+  check_model_request(agent, pending)
   if (isTRUE(state$wrap_up_active)) {
     limit_wrap_up_ask(agent, state)
   }

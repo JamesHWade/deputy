@@ -384,6 +384,42 @@ test_that("a refused call gets no second request past a token ceiling", {
   expect_length(model$bodies(), 3L)
 })
 
+test_that("the results of refused calls count toward a token ceiling", {
+  local_quiet_tools()
+  # Each reply reports 10 input and 5 output tokens. The calls refused in the
+  # third are sent back with a sentence each.
+  run <- function(refused) {
+    model <- local_wire_model(
+      "claude",
+      list(
+        wire_call("look"),
+        wire_call("look"),
+        wire_call("look", n = refused),
+        "Partial."
+      )
+    )
+    setup <- wrap_up_wire_agent(model)
+    result <- setup$agent$run_sync(
+      "Go",
+      usage_limits = UsageLimits(
+        max_requests = 2,
+        max_input_tokens = 250,
+        on_exceed = "wrap_up"
+      )
+    )
+    list(result = result, requests = length(model$bodies()))
+  }
+
+  fits <- run(refused = 1L)
+  expect_true(fits$result$ending$wrapped_up)
+  expect_identical(fits$requests, 4L)
+
+  too_long <- run(refused = 20L)
+  expect_identical(too_long$result$stop_reason, "request_limit")
+  expect_false(too_long$result$ending$wrapped_up)
+  expect_identical(too_long$requests, 3L)
+})
+
 test_that("calls refused for the answer are not a tool loop", {
   local_quiet_tools()
   model <- local_wire_model(

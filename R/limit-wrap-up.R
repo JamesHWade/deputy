@@ -631,12 +631,18 @@ limit_wrap_up_start <- function(
 
 # Whether the run may ask for its answer now. The first request was checked as
 # it was planned; the limit that allowed it does not hold for those after it,
-# but the budgets it could not go past still do.
-limit_wrap_up_may_ask <- function(agent, state) {
+# but the budgets it could not go past still do. `pending` holds the refusals
+# that request would send. Text from hooks among them still waits to be sent,
+# so the estimate counts it already.
+limit_wrap_up_may_ask <- function(agent, state, pending) {
   asked <- state$wrap_up_requests
+  pending <- Filter(
+    function(content) !is_run_instruction(content, "hook_context"),
+    pending
+  )
   asked < limit_wrap_up_max_requests &&
     is.null(tree_usage_status(agent)) &&
-    (asked == 0L || limit_wrap_up_affords(agent, state, list()))
+    (asked == 0L || limit_wrap_up_affords(agent, state, pending))
 }
 
 # Counts an answer request that is about to be sent. The last one goes without
