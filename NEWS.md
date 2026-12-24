@@ -319,6 +319,9 @@
 
 * `Agent$initialize()` starts a new configuration on success and clears the loaded-skill registry. The supplied Chat's existing prompt and tools are ordinary configuration, with `system_prompt` replacing its prompt when supplied; load needed skills after initialization. A failed reinitialization restores the existing Agent, Chat, prompt, tools and conversation (#256).
 
+* An agent without a system prompt no longer sends an empty one after
+  `$set_turns()`, which shinychat calls when it reopens a conversation (#355).
+
 * `Agent$set_system_prompt()` keeps the compaction summary at the end of the
   new prompt, as compaction put it there, so changing the prompt after a
   compaction no longer makes the model forget what the removed turns said.

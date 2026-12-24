@@ -35,6 +35,31 @@ conversation_state_result_values <- function(turns) {
   }))
 }
 
+test_that("an agent without a system prompt never sends an empty one", {
+  server <- local_runtime_server(rep(list(runtime_reply("Hello.")), 3L))
+  agent <- Agent$new(runtime_chat(server))
+  agent$run_sync("Go")
+  # shinychat gives a reopened conversation back this way.
+  agent$set_turns(agent$get_turns())
+  expect_null(agent$get_system_prompt())
+  agent$run_sync("Again")
+
+  # A summary was the whole prompt, and a new conversation drops it.
+  agent$compact(keep_last = 0L, summary = "They said hello.")
+  expect_match(agent$get_system_prompt(), "They said hello.", fixed = TRUE)
+  agent$set_turns(list())
+  expect_null(agent$get_system_prompt())
+  agent$run_sync("New")
+
+  roles <- lapply(server$requests(), function(request) {
+    vapply(request$body$messages, function(message) message$role, character(1))
+  })
+  expect_identical(
+    roles,
+    list("user", c("user", "assistant", "user"), "user")
+  )
+})
+
 test_that("compaction after provider fallback uses the active Chat clone", {
   withr::local_options(ellmer_max_tries = 1)
   primary <- local_runtime_server(list(runtime_failure()))
