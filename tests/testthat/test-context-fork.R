@@ -785,6 +785,40 @@ test_that("a retained fork uses an independent real ellmer Chat history", {
   )
 })
 
+test_that("a fork that is too long for the new agent is refused", {
+  model <- local_wire_model("claude", list("child reply"))
+  # The size its provider reported for the conversation so far.
+  start <- function(reported) {
+    parent <- Agent$new(model$chat())
+    child <- Agent$new(
+      model$chat(),
+      context_policy = ContextPolicy(max_tokens = 2000)
+    )
+    fork_agent(
+      parent,
+      child,
+      context_fork_test_value(list(
+        create_mock_user_turn("question"),
+        ellmer::AssistantTurn(
+          list(ellmer::ContentText("answer")),
+          tokens = c(reported, 5, 0)
+        )
+      )),
+      context_fork_test_authorize,
+      UsageLimits(max_requests = 1L)
+    )
+  }
+
+  expect_no_error(start(1000))
+  error <- expect_error(
+    start(3000),
+    "exceeds ContextPolicy$max_tokens",
+    fixed = TRUE,
+    class = "deputy_context_fork_error"
+  )
+  expect_identical(error$reason, "oversized")
+})
+
 test_that("authorization is rechecked before admitting a follow-up", {
   fixture <- context_fork_test_agents()
   fork <- context_fork_test_value(list(create_mock_user_turn("source")))

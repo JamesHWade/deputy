@@ -109,8 +109,25 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
-    context_token_count = function(messages) {
+    # `turns` asks for the size with those turns in place of the Chat's own.
+    context_token_count = function(messages, turns = NULL) {
       chat <- private$.chat
+      if (!is.null(turns)) {
+        chat <- tryCatch(clone_governed_chat(chat), error = function(e) NULL)
+        if (is.null(chat) || identical(chat, private$.chat)) {
+          return(NULL)
+        }
+        turns_set <- tryCatch(
+          {
+            chat$set_turns(turns)
+            TRUE
+          },
+          error = function(e) FALSE
+        )
+        if (!isTRUE(turns_set)) {
+          return(NULL)
+        }
+      }
 
       # ellmer's complete count is the last response's reported tokens plus
       # the new messages. Content kept after that response, such as a tool
