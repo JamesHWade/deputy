@@ -2404,3 +2404,45 @@ test_that("a task beside background starts gets what they can't use", {
   expect_match(results[["start_again"]], "task_id", fixed = TRUE)
   expect_background_idle(setup)
 })
+
+test_that("asking for a task's status again and again is not a tool loop", {
+  gate <- background_gate()
+  asks <- tool_loop_stop_after + 1L
+  setup <- background_setup(
+    list(
+      lead = c(
+        list(runtime_tool_calls_reply(list(start_call("analyst")))),
+        lapply(seq_len(asks), function(i) {
+          runtime_tool_calls_reply(list(
+            tool_call("task_status", id = paste0("s", i))
+          ))
+        }),
+        list(
+          runtime_tool_calls_reply(list(tool_call("task_wait", id = "w1"))),
+          runtime_reply("Lead done.")
+        )
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("slow_job"))),
+        runtime_reply("Analysis done.")
+      )
+    ),
+    analyst_tools = list(gated_tool("slow_job", gate, "ok"))
+  )
+  asked <- 0L
+  on_tool(setup$lead, "PostToolUse", "^task_status$", function() {
+    asked <<- asked + 1L
+    if (asked == asks) gate$release()
+  })
+  result <- setup$lead$run_sync("Go")
+
+  expect_identical(asked, asks)
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(trimws(result$response), "Lead done.")
+  answers <- model_tool_results(setup$server)
+  expect_no_match(
+    unlist(answers[paste0("s", seq_len(asks))]),
+    "times in a row",
+    fixed = TRUE
+  )
+})

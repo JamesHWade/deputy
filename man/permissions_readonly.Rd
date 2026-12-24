@@ -13,7 +13,9 @@ A \link{Permissions} object.
 Creates a \code{"readonly"} policy. The agent can use the built-in file-reading
 tools such as \code{read_file}, \code{list_files} and \code{grep_files}, and can delegate
 to its subagents and retained agents, which are held to read-only mode too.
-Writes, code execution, web access and custom tools are denied.
+Writes, code execution, web access and custom tools are denied. \code{load_skill}
+from \code{\link[=skills_on_request]{skills_on_request()}} and \code{search_tools} from \code{\link[=tools_on_request]{tools_on_request()}} still
+work.
 }
 \examples{
 perms <- permissions_readonly()

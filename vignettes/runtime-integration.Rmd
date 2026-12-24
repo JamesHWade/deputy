@@ -58,8 +58,9 @@ A fallback on another provider can't use everything the first one could:
   take it beside your own tools. Deputy warns with the names of the tools it left
   out, and the `"fallback"` event has them in `tools_left_out`. They stay out for
   later runs.
-- Other content isn't changed. A file you uploaded to one provider, for example,
-  isn't available on another.
+- A file you uploaded to the first provider can't be opened by another. A note
+  that names the file takes its place, and the `"fallback"` event lists it in
+  `files_left_out`. Files sent in the message itself stay.
 
 `tools_web()`, without a chat, returns web tools that work with every provider.
 
@@ -92,10 +93,10 @@ contain provider error details, so treat them as private.
 ellmer already records OpenTelemetry spans for model calls, HTTP requests and
 tool execution. Deputy adds a `deputy.run` span around each run, with
 attributes such as `deputy.run.id` and `deputy.agent.id`, and events for
-permission decisions, hooks, fallbacks, compaction, checkpoints, delegation
-and the stop. ellmer's `gen_ai.conversation.id` is
-set to the agent's session ID, and spans from subagents stay connected to the
-run that delegated to them.
+permission decisions, hooks, fallbacks, compaction, checkpoints, delegation and
+the stop. ellmer's `gen_ai.conversation.id` is the agent's `conversation_id`,
+which shinychat sets, or its session ID if there is none. A subagent uses the
+ID of the run that delegated to it, and its spans stay connected to that run.
 
 Configure an OpenTelemetry exporter before loading ellmer and Deputy. To try
 it without an exporter, record spans in memory with otelsdk:

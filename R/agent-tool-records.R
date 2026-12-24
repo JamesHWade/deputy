@@ -83,6 +83,8 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
             new_deputy_id("tool_"),
           provider_tool_call_id = provider_tool_call_id,
           tool_name = tool_name,
+          # The model request whose reply asked for it.
+          request_number = private$current_run_state$request_number,
           parent_tool_call_id = extracted$parent_tool_call_id %||% NULL,
           r_session_execution_id = extracted$r_session_execution_id %||% NULL,
           r_session_generation = extracted$r_session_generation %||% NULL,

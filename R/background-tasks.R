@@ -42,18 +42,17 @@ background_abort <- function(message, ...) {
 #' [AgentEvent] and calls `Notification` hooks. This makes a run longer, and
 #' costs a request that includes the whole conversation.
 #'
-#' A run that ends in another way (a limit, an error, `owner$interrupt()`, a
-#' hook that stops it) cancels its open tasks and waits for them to stop, so its
-#' usage includes theirs. A limit ends the wait too, and a run with no request
-#' left for another answer ends on that limit without waiting. Use
-#' `owner$background_tasks()` to see every task of the latest run.
+#' A run that ends in another way (a token or cost limit, any limit with
+#' `on_exceed = "stop"`, an error, `owner$interrupt()`, a hook that stops it)
+#' cancels its open tasks and waits for them to stop, so its usage includes
+#' theirs. Use `owner$background_tasks()` to see every task of the latest run.
 #'
 #' A run that stops to answer with what it has, because
 #' `owner$request_wrap_up()` was called or it reached a request, tool-call or
-#' time limit, asks its running tasks to wrap up as well. It waits up to a minute (`options(deputy.wrap_up_grace = )`, in
-#' seconds) for their answers and passes them to the model. Tasks still running
-#' after that are cancelled, and tasks still waiting for their agent never
-#' start.
+#' time limit, asks its running tasks to wrap up as well. It waits up to a
+#' minute (`options(deputy.wrap_up_grace = )`, in seconds) for their answers and
+#' passes them to the model. Tasks still running after that are cancelled, and
+#' tasks still waiting for their agent never start.
 #'
 #' Use [delegation_tool()] instead when the model needs the agent's answer
 #' before it can go on, and a [LeadAgent]'s `$parallel_delegate()` for one reply
@@ -64,8 +63,8 @@ background_abort <- function(message, ...) {
 #' Each task's `usage_limits` are set aside from the owner's run when the task
 #' starts and returned, less what the task used, when it finishes. That
 #' includes one more request, for the task to answer if it reaches its limit,
-#' unless its `on_exceed` is `"stop"`: a task limited to 3 requests sets aside
-#' 4. The owner's own requests and tool calls can't use what is set aside, so
+#' unless its `on_exceed` is `"stop"` or `"error"`: a task limited to 3 requests
+#' sets aside 4. The owner's own requests and tool calls can't use what is set aside, so
 #' together they stay within the run's request and tool-call limits, plus the
 #' owner's own answer request. A task that would leave
 #' the owner nothing under one of its run's limits is refused, so give
@@ -279,7 +278,8 @@ background_build_tools <- function(owner, names, descriptions) {
       control = function(arguments) {
         background_status(owner, arguments$task_ids)
       },
-      read_only = TRUE
+      read_only = TRUE,
+      polling = TRUE
     ),
     background_tool(
       owner,
@@ -356,7 +356,8 @@ background_tool <- function(
   arguments,
   invoke = NULL,
   control = NULL,
-  read_only = FALSE
+  read_only = FALSE,
+  polling = FALSE
 ) {
   # Called directly, outside the owner's governed tool call, the tool refuses.
   formals <- rep(list(NULL), length(arguments))
@@ -377,12 +378,13 @@ background_tool <- function(
     name = name,
     description = description,
     arguments = arguments,
-    annotations = ellmer::tool_annotations(
+    annotations = rlang::inject(ellmer::tool_annotations(
       read_only_hint = read_only,
       destructive_hint = FALSE,
       open_world_hint = FALSE,
-      idempotent_hint = FALSE
-    )
+      idempotent_hint = FALSE,
+      !!!if (polling) list(polling_hint = TRUE)
+    ))
   )
   attr(tool, "deputy_composition_owner") <- owner
   attr(tool, "deputy_internal_tool") <- deputy_composition_tool_marker

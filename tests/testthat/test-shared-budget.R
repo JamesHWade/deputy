@@ -219,3 +219,108 @@ test_that("background tasks started in the same reply take no more than they can
     5
   )
 })
+
+test_that("a task that waits for a busy agent keeps its part", {
+  withr::local_options(cli.default_handler = function(...) NULL)
+  model <- local_wire_model(
+    "claude",
+    list(
+      wire_call(c("ask_first", "ask_first", "ask_second"), task = "Go", n = 3L),
+      "Owner done."
+    )
+  )
+  owner <- Agent$new(
+    model$chat(),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 11, on_exceed = "stop")
+  )
+  looked <- 0L
+  look <- ellmer::tool(
+    function() {
+      looked <<- looked + 1L
+      paste("Result", looked)
+    },
+    name = "look",
+    description = "Looks"
+  )
+  look_twice <- list(wire_call("look"), wire_call("look"))
+  replies <- list(
+    ask_first = c(look_twice, "One.", look_twice, "Two."),
+    # This one would use all that is left.
+    ask_second = list(wire_call("look"))
+  )
+  for (name in names(replies)) {
+    specialist <- local_wire_model("claude", replies[[name]])
+    handle <- owner$retain_agent(
+      Agent$new(
+        specialist$chat(),
+        tools = list(look),
+        permissions = permissions_full()
+      ),
+      UsageLimits(max_requests = 100)
+    )
+    owner$register_tool(delegation_tool(
+      owner,
+      handle,
+      name,
+      "Looks",
+      UsageLimits(max_requests = 50)
+    ))
+  }
+  owner$run_sync("Go")
+  answers <- vapply(
+    shared_budget_outcomes(owner),
+    function(x) trimws(x$answer),
+    character(1)
+  )
+  expect_identical(answers[1:2], c("One.", "Two."))
+})
+
+test_that("tasks share again when a later reply uses the same call IDs", {
+  withr::local_options(cli.default_handler = function(...) NULL)
+  delegate <- function(id) {
+    list(
+      id = id,
+      name = "delegate_to_agent",
+      arguments = list(agent_name = "scout", task = "Look.")
+    )
+  }
+  both <- runtime_tool_calls_reply(list(delegate("call_0"), delegate("call_1")))
+  server <- local_runtime_server(list(both, both, runtime_reply("Lead done.")))
+  look <- ellmer::tool(function() "Seen.", name = "look", description = "Looks")
+  started <- 0L
+  lead <- LeadAgent$new(
+    runtime_chat(server),
+    sub_agents = list(agent_definition(
+      name = "scout",
+      description = "Looks",
+      prompt = "Look.",
+      tools = list(look)
+    )),
+    # One request for each reply of the lead, and two for each task.
+    usage_limits = UsageLimits(max_requests = 11, on_exceed = "stop"),
+    delegation_policy = DelegationPolicy(chat = function(...) {
+      started <<- started + 1L
+      model <- local_wire_model(
+        "claude",
+        # The first two answer at once. The third would use all that is left.
+        switch(
+          as.character(started),
+          "3" = list(wire_call("look", n = 1L)),
+          list("Scouted.")
+        ),
+        .local_envir = parent.env(environment())
+      )
+      model$chat()
+    }),
+    permissions = permissions_full()
+  )
+  lead$run_sync("Go")
+  answers <- vapply(
+    shared_budget_outcomes(lead),
+    function(x) trimws(x$answer),
+    character(1)
+  )
+  expect_length(answers, 4L)
+  expect_identical(answers[-3], rep("Scouted.", 3L))
+})

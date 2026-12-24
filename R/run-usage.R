@@ -126,12 +126,12 @@ NULL
 #' run's limits still apply to them.
 #'
 #' @section Subagents:
-#' A [LeadAgent]'s subagents use the lead's `on_exceed`. Each gets what is
+#' A [LeadAgent]'s subagents use the lead's `on_exceed`. A task gets what is
 #' left of the lead's budget, less the request the lead keeps for its own
-#' answer. Retained agents, background tasks and graph routes have limits of
-#' their own. The lowest of the limits that apply to a task counts, and a task
-#' stops hard when that limit was set with `"stop"`. `"stop"` on a delegation
-#' graph applies to all its routes.
+#' answer. Tasks sent in one reply share it equally. Retained agents, background
+#' tasks and graph routes have limits of their own. The lowest of the limits that
+#' apply to a task counts, and a task stops hard when that limit was set with
+#' `"stop"`. `"stop"` on a delegation graph applies to all its routes.
 #'
 #' @section Telling the model its limits:
 #' The model is told when it is time to answer, not what its limits are or how
@@ -606,8 +606,9 @@ usage_limits_share <- function(
 }
 
 # How many delegations need a part of what is left: the one `tool_call_id`
-# asks for, and those after it in the same reply that have none yet. A reply's
-# calls start in order, so those before it have theirs or were refused.
+# asks for, and the others in the same reply that never had one and were not
+# refused. A reply's calls start in order, but one that waits for a busy agent
+# has no part until the agent is free.
 # `background` counts the ones that start a background task.
 delegations_to_fund <- function(private, tool_call_id) {
   alone <- list(count = 1L, background = 0L)
@@ -632,18 +633,17 @@ delegations_to_fund <- function(private, tool_call_id) {
   if (is.na(position)) {
     return(alone)
   }
-  funded <- lapply(private$tool_call_records, function(record) {
+  # A later reply may use the same call IDs again.
+  round <- private$current_run_state$request_number
+  served <- lapply(private$tool_call_records, function(record) {
     if (
-      isTRUE(
-        record$delegation_id %in% names(private$delegation_usage_reservations)
-      )
+      identical(record$request_number, round) &&
+        (isTRUE(record$delegation_funded) || isTRUE(record$end_seen))
     ) {
       record$tool_call_id
     }
   })
-  waiting <- delegations[
-    ids %in% setdiff(ids[-seq_len(position)], unlist(funded))
-  ]
+  waiting <- delegations[-position][!ids[-position] %in% unlist(served)]
   background <- sum(vapply(
     waiting,
     function(request) composition_tool_starts_background(tools[[request@name]]),
@@ -1038,6 +1038,15 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       ) %||%
         0
       private$delegation_usage_reservations[[delegation_id]] <- reservation
+      private$tool_call_records <- lapply(
+        private$tool_call_records,
+        function(record) {
+          if (identical(record$delegation_id, delegation_id)) {
+            record$delegation_funded <- TRUE
+          }
+          record
+        }
+      )
       if (is.function(private$.job_checkpoint)) {
         private$.job_checkpoint(
           self,

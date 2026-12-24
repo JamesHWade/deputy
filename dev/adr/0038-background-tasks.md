@@ -67,7 +67,9 @@ Tasks belong to the owner run that started them.
   `parent_completed`, and the run waits for them to settle before
   `Stop` and `SessionEnd`. The run's usage therefore includes every task, no
   lease or reservation outlives the run, and uncollected tasks stay in
-  `background_tasks()` with `collected = FALSE`.
+  `background_tasks()` with `collected = FALSE`. At a limit that wraps up, the
+  default, running tasks are asked to wrap up first and the answer request
+  carries their results.
 - **Handles.** A task ID is a random locator in the owner's private registry
   for the current run. Another agent, a later run or host code outside the
   governed tool call cannot use it, and it carries no permissions or budget.

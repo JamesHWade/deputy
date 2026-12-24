@@ -727,6 +727,8 @@ limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
   turns_error <- if (!answered || state$wrap_up_requests > 1L) {
     tryCatch(
       {
+        # Requests whose turns are taken back were still made and paid for.
+        usage <- private$current_run_usage()
         chat$set_turns(
           if (answered) {
             wrap_up_answered_turns(
@@ -739,6 +741,7 @@ limit_wrap_up_end <- function(agent, state, reason = state$wrap_up_reason) {
             saved$turns
           }
         )
+        preserve_run_usage(agent, usage)
         NULL
       },
       error = identity

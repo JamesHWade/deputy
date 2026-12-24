@@ -743,6 +743,7 @@ the caller: `handle_tool_request()` records each request it allows, and a
 wrapped tool that is answering a model's request (`ellmer::tool_context()`)
 must claim one (`claim_allowed_request()`) or it doesn't run. A tool host code
 calls itself has no such request and runs as an ordinary function.
+
 ### Provider-run tools
 
 `R/provider-tools.R` decides which tools may run on the provider's side.
@@ -867,12 +868,14 @@ resolves, and says what becomes of the tasks when the owner's pass ends.
   request. A structured run with one request left puts the results in its
   extraction request. A new pass needs a task not yet handed back, so
   `max_tasks` bounds them.
-- Tasks belong to the owner run that started them. When it goes no further,
-  `background_join()` cancels queued tasks, interrupts running ones and waits
-  for settlement before `Stop` and `SessionEnd`, so no lease or reservation
-  outlives the run. Task IDs are
-  locators in the current run's registry and carry no authority; settled rows
-  stay readable through `Agent$background_tasks()` until the next run.
+- Tasks belong to the owner run that started them. When it wraps up, at a limit
+  (the default) or on request, `background_wrap_up_join()` first asks running
+  tasks to wrap up, and the answer request carries every result. When it goes
+  no further, `background_join()` cancels queued tasks, interrupts running ones
+  and waits for settlement before `Stop` and `SessionEnd`, so no lease or
+  reservation outlives the run. Task IDs are locators in the current run's
+  registry and carry no authority; settled rows stay readable through
+  `Agent$background_tasks()` until the next run.
 - One lease per retained agent: starts and follow-ups for a busy agent wait in
   the existing queue. `task_wait` is one tool call resolved on settlement (no
   model request while waiting) and returns every settled, uncollected task in

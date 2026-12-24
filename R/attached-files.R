@@ -82,6 +82,49 @@ attached_file_key <- function(content) {
   digest::digest(props[intersect(c("uri", "url", "data"), names(props))])
 }
 
+# The note that stands in for an upload the Chat can't open, and the label of the
+# file such a note names, or NULL for any other content.
+lost_upload_note <- c(
+  "[Attached file: ",
+  paste0(
+    ". You can't open this file. If you need it, say so, so that it can be ",
+    "attached again.]"
+  )
+)
+
+lost_upload_label <- function(content) {
+  if (!inherits(content, "ellmer::ContentText")) {
+    return(NULL)
+  }
+  text <- content@text
+  if (
+    !startsWith(text, lost_upload_note[[1L]]) ||
+      !endsWith(text, lost_upload_note[[2L]])
+  ) {
+    return(NULL)
+  }
+  substr(
+    text,
+    nchar(lost_upload_note[[1L]]) + 1L,
+    nchar(text) - nchar(lost_upload_note[[2L]])
+  )
+}
+
+# The files among a message's contents: a label for each, named by its key. An
+# upload that a note replaced is still one of them.
+attached_file_labels <- function(contents) {
+  labels <- list()
+  for (content in contents) {
+    lost <- lost_upload_label(content)
+    if (is_attached_file(content)) {
+      labels[[attached_file_key(content)]] <- attached_file_label(content)
+    } else if (!is.null(lost)) {
+      labels[[paste0("lost:", lost)]] <- lost
+    }
+  }
+  labels
+}
+
 # How many files a summary message names. Later ones matter more.
 removed_files_listed <- 20L
 
@@ -89,22 +132,23 @@ removed_files_listed <- 20L
 # `kept` holds contents. A file attached twice is listed once, where it was
 # attached last.
 removed_file_lines <- function(removed, kept = list()) {
-  keys <- vapply(
-    Filter(is_attached_file, kept),
-    attached_file_key,
-    character(1)
-  )
+  keys <- names(attached_file_labels(kept))
   lines <- character()
   for (turn in rev(removed)) {
     contents <- turn_request(turn)
     text <- paste(
       unlist(lapply(contents, function(content) {
-        if (inherits(content, "ellmer::ContentText")) content@text
+        if (
+          inherits(content, "ellmer::ContentText") &&
+            is.null(lost_upload_label(content))
+        ) {
+          content@text
+        }
       })),
       collapse = " "
     )
-    for (file in rev(Filter(is_attached_file, contents))) {
-      key <- attached_file_key(file)
+    files <- attached_file_labels(contents)
+    for (key in rev(names(files))) {
       if (key %in% keys) {
         next
       }
@@ -112,7 +156,7 @@ removed_file_lines <- function(removed, kept = list()) {
       lines <- c(
         paste0(
           "- ",
-          attached_file_label(file),
+          files[[key]],
           if (nzchar(trimws(text))) {
             paste0(", attached to the message ", attached_text(text, 80L))
           }
@@ -159,12 +203,9 @@ replace_uploads <- function(x, keep = character()) {
       inherits(item, "ellmer::ContentUploaded") &&
         !attached_file_key(item) %in% keep
     ) {
-      item <- ellmer::ContentText(paste0(
-        "[Attached file: ",
-        attached_file_label(item),
-        ". You can't open this file. If you need it, say so, so that it can ",
-        "be attached again.]"
-      ))
+      item <- ellmer::ContentText(
+        paste(lost_upload_note, collapse = attached_file_label(item))
+      )
     }
     item
   })

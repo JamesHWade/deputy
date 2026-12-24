@@ -21,8 +21,8 @@ library(deputy)
 
 Deputy checks every tool call against the agent's permission policy before the
 tool runs, and counts every request and tool call against its usage limits.
-Both are set when you create the agent. You can tighten them afterwards, but
-you can't loosen them.
+Both are set when you create the agent. You can narrow its permissions
+afterwards, but not widen them. A single run can have usage limits of its own.
 
 ## Presets
 
@@ -109,7 +109,7 @@ The `mode` argument changes how the capabilities are applied:
 | Mode | Allows |
 |---|---|
 | `"standard"` | any call the capabilities allow |
-| `"readonly"` | Deputy's read tools, plus web tools if `web = TRUE` and custom tools you list in `tool_allowlist`; never writes, code or destructive tools |
+| `"readonly"` | Deputy's read tools, plus web tools if `web = TRUE`, `load_skill`, `search_tools`, and custom tools you list in `tool_allowlist`; never writes, code or destructive tools |
 | `"plan"` | tools annotated as read-only (open-world ones only if `web = TRUE`) |
 | `"full"` | every call |
 
@@ -282,12 +282,13 @@ result$ending$wrapped_up  # TRUE: result$response is the model's answer
 No tool runs for that answer. If the model asks for one anyway, the call is
 refused and the model is asked once more; if it asks again, it gets a last
 request without tools. These requests come on top of `max_requests`, so a run
-limited to 10 requests usually makes at most 11, and never more than 13. Tools
-the provider runs itself, such as its own web search, can still run. For a hard
-stop, set `on_exceed = "stop"`: the result then has no
-answer, only the text that had streamed and, in `gathered`, the run's notes
-and tool results. `on_exceed = "error"` stops the same way and signals an
-error; `agent$last_run()` still holds the partial result.
+limited to 10 requests usually makes at most 11, and at most 13 if the model
+goes on asking for tools. A lead whose subagents do the same can make a few
+more. Tools the provider runs itself, such as its own web search, can still
+run. For a hard stop, set `on_exceed = "stop"`: the result then has no answer,
+only the text that had streamed and, in `gathered`, the run's notes and tool
+results. `on_exceed = "error"` stops the same way and signals an error;
+`agent$last_run()` still holds the partial result.
 
 Token and cost limits always stop hard, because one more request is what they
 are there to prevent. `?UsageLimits` lists the other runs that get no answer

@@ -155,7 +155,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       # A call the model has to correct is not put to them either.
       if (!is.null(extracted$call_problem)) {
-        ellmer::tool_reject(extracted$call_problem)
+        deny(ellmer::tool_reject(extracted$call_problem))
       }
 
       context <- private$hook_context(

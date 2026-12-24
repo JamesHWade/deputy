@@ -7,6 +7,10 @@
   callback that quote a tool's arguments, and from providers, MCP servers and
   skill files, had the same problem. Update if you use any of these.
 
+* A run stopped after a round of tool calls keeps each result with its call when
+  calls share an ID, as all calls of one tool do with `chat_google_vertex()`.
+  Every call was given the last result.
+
 * `LeadAgent$new()` without `system_prompt` keeps the system prompt of its Chat
   and adds the list of subagents to it, as `Agent$new()` keeps it. The Chat's
   prompt was dropped without a warning. A lead with no prompt and no subagents
@@ -65,12 +69,10 @@
   caller's reader could not find them, and the caller had to ask the subagent
   again to copy them out. The caller's reader now also looks in the stores of
   the subagents that caller ran itself, routed by Deputy's delegation records
-  and never by the reference, so it reads no other session's results. A
-  caller that saved no results of its own gets the reader once a subagent
-  hands back results. The reader also takes a reference without its
-  `?text_sha256=` query, which models often drop when they copy one; it still
-  checks the stored text against its manifest, and answers with the full
-  reference.
+  and never by the reference, so it reads no other session's results. The
+  reader also takes a reference without its `?text_sha256=` query, which
+  models often drop when they copy one; it still checks the stored text
+  against its manifest, and answers with the full reference.
 
 * A retained delegation history keeps another package's text content, such
   as commons 0.2.1's projected text, as the ellmer text it extends. Its
@@ -146,9 +148,9 @@
 * `Agent$request_wrap_up()` asks a running run to stop working and answer
   with what it has. Tool calls already running finish, calls not yet started
   and calls held by a `PreToolUse` or `PermissionRequest` hook are refused
-  with the reason, and the model gets one more request without tools.
-  Subagents and background tasks working for the run wrap up first, and the
-  run ends with `stop_reason = "wrap_up_requested"`. It wins over request,
+  with the reason, and the model gets one more request to answer. Subagents
+  and background tasks working for the run wrap up first, and the run ends
+  with `stop_reason = "wrap_up_requested"`. It wins over request,
   tool-call and time limits whatever `on_exceed` says; token and cost limits
   stay hard. `$interrupt()` still stops at once with no answer.
 
@@ -186,7 +188,7 @@
   outcome. It used to see only their previews, with no tool to read the
   rest. The latest come first, up to four times `max_tool_result_bytes` (at
   least 64 KiB) and within the policy's `max_tokens`, and the model is told
-  which were shortened. The conversation keeps the references afterwards.
+  which were shortened. The full texts stay in the conversation afterwards.
 
 * A run that wraps up now waits at most a minute for the tool calls already
   running, as it does for background tasks; `options(deputy.wrap_up_grace =
@@ -211,24 +213,25 @@
 * `UsageLimits()` gains `max_seconds`, a time limit for one run, checked
   before each model request and tool call and ending the run with
   `"time_limit"`. With `on_exceed = "wrap_up"` running tools finish and the
-  model answers without tools. A subagent gets what is left of its lead's
-  time; time waiting on hooks and people counts.
+  model gets one more request to answer. A subagent gets what is left of its
+  lead's time; time waiting on hooks and people counts.
 
 * `UsageLimits()` now defaults to `on_exceed = "wrap_up"`. A run that reaches
-  its request, tool-call or time limit makes one more request, without tools,
-  so the model answers from the work it has done; it used to end with no
-  answer. A run limited to 5 requests can therefore make 6. Set
-  `on_exceed = "stop"` for a hard stop; token and cost limits still stop hard.
-  A lead keeps a request back for its own answer when it delegates, and a
-  background task sets aside one more request. A graph's `on_exceed = "stop"`
-  applies to its routes. A job queued before this change fails unless its
-  agents are built with `on_exceed = "stop"` (#332).
+  its request, tool-call or time limit makes one more request, so the model
+  answers from the work it has done; it used to end with no answer.
+  `stop_reason` is still the limit's, `ending$wrapped_up` is `TRUE`, and the
+  run records a `"limit_wrap_up"` event. A run limited to 5 requests can
+  therefore make 6. Set `on_exceed = "stop"` for a hard stop; token and cost
+  limits still stop hard. A lead keeps a request back for its own answer when
+  it delegates, and a background task sets aside one more request. A graph's
+  `on_exceed = "stop"` applies to its routes (#332).
 
 * A model that repeats a tool call and keeps getting the same result is now
   told so in the third and fourth results, and the run ends with `"tool_loop"`
   at the fifth; it used to end at the third without a word to the model.
   Identical calls in one response count once. A tool that polls can opt out
-  with `ellmer::tool_annotations(polling_hint = TRUE)` (#332).
+  with `ellmer::tool_annotations(polling_hint = TRUE)`, as Deputy's
+  `task_status` does (#332).
 
 * With `UsageLimits(on_exceed = "wrap_up")` a run stopped for repeating the
   same tool call (`"tool_loop"`) now gets the answer request as well; it used
@@ -308,18 +311,8 @@
   its result unless the estimated context has passed the new
   `ContextPolicy(max_tokens_in_run =)`, which defaults to 1.25 times
   `max_tokens`. Below it, compaction waits for the start of the next run, so a
-  run keeps the system prompt and turns the model was working from and the
-  provider's prompt cache. Compaction at the start of a run is unchanged.
-
-* `UsageLimits(on_exceed = "wrap_up")` is a new opt-in: when a `max_requests`
-  or `max_tool_calls` limit ends a run in the middle of its work, the model
-  gets one more request, without tools, to answer with what it has and say what
-  it could not check. With it a run may make one request more than
-  `max_requests`; the default, `"stop"`, still treats the limit as a hard
-  ceiling. The answer is the result's `response`, `stop_reason` is still the
-  limit's and `RunEndingLimit$wrapped_up` is `TRUE`. Delegates inherit the
-  choice. Token and cost limits, structured runs and `on_exceed = "error"`
-  never get the request. The run records a `"limit_wrap_up"` event.
+  run keeps the turns the model was working from and the provider's prompt
+  cache. Compaction at the start of a run is unchanged.
 
 * `AgentResult` has new `finish_reason` and `cut_off` properties, and
   `DelegationOutcome` runtime fields `finish_reason` and `cut_off`, so a
@@ -369,8 +362,9 @@
   result it has not read in one message, and lets it go on; the result's
   `response` is its last answer. Tasks the model cancelled with `task_cancel`
   are not waited for. Such a run takes longer and makes at least one more
-  request, within its limits; if a limit leaves no request for it, the run now
-  ends on that limit. `$interrupt()`, errors and limits still cancel the tasks.
+  request, within its limits. At a request or time limit the tasks are asked
+  to wrap up, and the run's last request has their results. `$interrupt()`,
+  errors, and token and cost limits still cancel the tasks.
   A new `"background_wait"` event, and a `Notification` hook with that code,
   say which tasks a run is waiting for (#331).
 
@@ -426,6 +420,7 @@
   for subagents and in read-only mode. `agent$load_skill()` still puts a
   skill's text in the system prompt, for skills that apply to every task
   (#328).
+
 * An agent without a system prompt no longer sends an empty one after
   `$set_turns()`, which shinychat calls when it reopens a conversation (#355).
 
@@ -537,11 +532,12 @@
   Background tasks started in the same turn keep room for their own limits,
   and the rest goes to the tasks the lead waits for (#364).
 
-* Finish pending approvals and queued jobs before you upgrade if the agent has
-  `delegate_to_agent`, a `delegation_tool()`, `ask_user` or
-  `deputy_read_tool_result`, which most agents with tools have. Their
-  descriptions changed, and a saved approval or job only resumes with the tools
-  it was saved with (#333).
+* Finish pending approvals and queued jobs before you upgrade. A saved approval
+  or job only resumes with the tools it was saved with, and the definitions of
+  most of Deputy's tools changed: `delegate_to_agent`, `delegation_tool()`,
+  `ask_user`, `deputy_read_tool_result` and the built-in file and code tools
+  (#330, #333). A queued job also fails unless its agents are built with
+  `on_exceed = "stop"` (#332).
 
 * `subagent_chat_activity()` works in apps that run the lead's replies
   themselves instead of through `shinychat::chat_server()`. Leave out `chat`:
@@ -630,9 +626,7 @@
   returns numbered lines, and one string for a PDF instead of a list.
   `tool_run_bash()` and `tool_run_r_code()` return an
   `ellmer::ContentToolResult` with an `error` when the code fails or is
-  stopped, instead of signaling an error. Settle pending approvals and queued
-  jobs that use built-in tools before you upgrade: the tools' definitions
-  changed, so saved ones no longer match (#330).
+  stopped, instead of signaling an error (#330).
 
 * `AgentResult` has an `ending`: a `RunEnding` value that says how the run
   ended and holds only what that ending has. `RunEndingAnswered()`,
@@ -688,7 +682,8 @@
   run ID, limits, usage and stream. `Stop` now fires at each stop of a run,
   with `context$stop_hook_active` set once a hook has sent the run on, and
   `SessionEnd` fires once, when the run has ended. Both contexts carry the
-  run's `ending`. The result's `response` is the last pass's text.
+  run's `ending`. The result's `response` is the last pass's text, or the
+  answer before it if a limit left no request for that pass.
   `approval_review_server()` now refreshes on `SessionEnd`.
 
 * New hook event `PostModelRequest`, fired after each model request of a run
@@ -940,12 +935,6 @@
 
 * The command-line app now reports how many model requests a run made,
   instead of "NA turn(s)".
-
-* `edit_file` and `multi_edit` now change only the text they replace, instead
-  of rewriting the file, which converted CRLF to LF and added a final newline.
-  Non-UTF-8 bytes are kept too. Search text written with `"\n"` still matches
-  CRLF and mixed files, and new lines take the ending of the line they replace
-  (#217).
 
 * `run_bash` now treats a non-zero exit status, including "command not
   found", as an error and tells the model the status. Standard error is
@@ -1306,8 +1295,7 @@
   `offload_dir` is resolved when the policy is created. Saved sessions keep
   the summary and offloaded results, and loading a session replaces the
   agent's offloaded results so they can't leak into later saves. `$set_turns()`
-  clears the summary but keeps the rest of the system prompt, and `LeadAgent`
-  passes the policy to its subagents.
+  clears the summary, and `LeadAgent` passes the policy to its subagents.
 
 * File and code tools now run in the agent's `working_dir` without changing
   R's working directory.
@@ -1369,8 +1357,8 @@
   as not matching, while a skill and chat that name the same generic provider
   still match (#30).
 
-* `Agent$compact()` now summarizes with a copy of the agent's own chat, with
-  tools and callbacks removed. Previously, providers other than OpenAI,
+* `Agent$compact()` now summarizes with a copy of the agent's own chat, without
+  its callbacks and with tools that do nothing. Previously, providers other than OpenAI,
   Anthropic and Google fell back to `ellmer::chat_openai("gpt-4o-mini")`, which
   sent the conversation to OpenAI whenever `OPENAI_API_KEY` was set.
 
@@ -1383,8 +1371,8 @@
   with a cost limit stops with reason `"cost_unavailable"` when its cost can't
   be known, rather than enforcing an understated total (#29).
 
-* A run now stops with reason `"tool_loop"` after three consecutive identical
-  tool calls that return the same result. Small differences in the model's
+* A run stops with reason `"tool_loop"` when the model keeps making the same
+  tool call and gets the same result. Small differences in the model's
   surrounding text don't reset the count, but a changed result does, so
   polling still works (#34).
 

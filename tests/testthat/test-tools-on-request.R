@@ -1193,3 +1193,25 @@ test_that("an R session works through the lookup and cannot call it", {
   await_promise(agent$run_async("Go"), timeout = 30)
   expect_match(json_text(server$requests()[[2L]]$body$messages), "42")
 })
+
+test_that("the same wrong lookup call gets the note about repeated calls", {
+  withr::local_options(warn = -1)
+  server <- local_runtime_server(c(
+    lapply(1:3, function(i) {
+      call_reply(paste0("c", i), "weather_forecast", "{}")
+    }),
+    list(runtime_reply("I could not look it up."))
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = tools_on_request(forty_tools()),
+    permissions = permissions_full()
+  )
+  result <- agent$run_sync("Go")
+
+  expect_identical(trimws(result$response), "I could not look it up.")
+  expect_match(tool_message(server, 3L), "`city` is required", fixed = TRUE)
+  expect_no_match(tool_message(server, 3L), "times in a row", fixed = TRUE)
+  expect_match(tool_message(server, 4L), "`city` is required", fixed = TRUE)
+  expect_match(tool_message(server, 4L), "3 times in a row", fixed = TRUE)
+})

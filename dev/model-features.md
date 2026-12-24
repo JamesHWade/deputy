@@ -5,6 +5,7 @@ a host use, and what Deputy does with it. Users read `vignettes/model-settings.R
 instead; this file is for deciding and tracking the work.
 
 Last full check: December 23, 2026, with ellmer 0.5.2 and Deputy at `a8a7cbed`.
+Deputy's column was updated on December 24 for the changes made since (#379).
 Provider names come from the providers' documentation on that day. Nothing here
 was run against a live model.
 
@@ -19,17 +20,17 @@ was run against a live model.
 | no | A host can't use it through released ellmer and Deputy. |
 
 A row takes its worst level when providers differ, and the cell says which
-provider that is. The 68 rows today: 4 offered, 3 checked, 15 carried,
-15 broken, 31 no.
+provider that is. The 68 rows today: 9 offered, 3 checked, 20 carried,
+4 broken, 32 no.
 
 *api_args* in the ellmer column means that the host passes the provider's own
 field in `api_args`. Those fields are in every model request of an Agent, of a
 subagent that copies the lead's chat, and after `$set_model()`. They are not in
-requests that count tokens, in `batch_chat()`, or in a subagent whose definition
-names a `"provider/model"` (#336).
+requests that count tokens or in `batch_chat()`. A subagent whose definition
+names a `"provider/model"` on the lead's provider gets the account settings
+among them, such as data residency (#336).
 
-The decision column holds a proposal until its ticket closes. A ticket marked
-"in progress" has a branch but isn't merged, so the level is still today's.
+The decision column holds a proposal until its ticket closes.
 
 ## Keeping this file current
 
@@ -50,17 +51,17 @@ check only, and correct the counts whenever a level changes.
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Effort | `output_config.effort` | `reasoning.effort` | `thinking_level` | `params(reasoning_effort =)` | carried; subagents have `AgentDefinition(params =)` | Set on the chat and fixed for a conversation. No Deputy argument | #322, in progress |
+| Effort | `output_config.effort` | `reasoning.effort` | `thinking_level` | `params(reasoning_effort =)` | carried; subagents have `AgentDefinition(params =)` | Set on the chat and fixed for a conversation. No Deputy argument | #322 |
 | Reasoning kept between tool rounds | signed `thinking` blocks | `reasoning` items | `thought` steps | Claude: dropped unless summaries are on. Others: yes | broken on Claude | Choose between an ellmer fix and turning summaries on | #321 |
-| Reasoning summaries | `thinking.display` | `reasoning.summary` | `thinking_summaries` | Claude: api_args. Others: automatic once effort is set, otherwise api_args | carried; `content` events | Document for each provider. No Deputy argument | #322, in progress |
-| Reasoning mode and carry-over | none | `reasoning.mode`, `reasoning.context` | none | api_args; merges with effort | carried | Leave to the host | #322, in progress |
-| Commentary or final answer marker | none | message `phase` | none | dropped when the conversation is sent back | broken on OpenAI | Ask ellmer | #322, in progress |
+| Reasoning summaries | `thinking.display` | `reasoning.summary` | `thinking_summaries` | Claude: api_args. Others: automatic once effort is set, otherwise api_args | carried; `content` events | Document for each provider. No Deputy argument | #322 |
+| Reasoning mode and carry-over | none | `reasoning.mode`, `reasoning.context` | none | api_args; merges with effort | carried | Leave to the host | #322 |
+| Commentary or final answer marker | none | message `phase` | none | dropped when the conversation is sent back | broken on OpenAI | Ask ellmer | #322 |
 | Output cap, stop sequences, seed | `max_tokens`, `stop_sequences` | `max_output_tokens` | `max_output_tokens`, `stop_sequences`, `seed` | `params()`; warns when a provider lacks one | carried | Nothing to do | none |
-| Text verbosity | none | `text.verbosity` | none | api_args; merges with structured output | carried | Leave to the host | #322, in progress |
-| Instructions added mid-conversation | `role: "system"` message | `configuration_update` item | preview | no turn type for it; `messages` and `input` in api_args are ignored | no | Deputy adds only to the end of a conversation, as user text | #319, in progress |
+| Text verbosity | none | `text.verbosity` | none | api_args; merges with structured output | carried | Leave to the host | #322 |
+| Instructions added mid-conversation | `role: "system"` message | `configuration_update` item | preview | no turn type for it; `messages` and `input` in api_args are ignored | no | Deputy adds only to the end of a conversation, as user text | #319 |
 | Token probabilities | none | `top_logprobs` | none found | `params(log_probs =)`; values in `turn@json` | carried; not on models that always reason | Nothing to do | none |
 | Model limits from the API | Models API | not checked | not checked | no context length | no | One default for every model, no table of windows | #320 |
-| Token counting | yes | `/responses/input_tokens` | `countTokens` | `$token_count()`, without api_args | offered; decides when to compact | Keep, with a local estimate when there is no count | #320 |
+| Token counting | yes | `/responses/input_tokens` | `countTokens` | `$token_count()`, without api_args | offered; decides when to compact, with an estimate when there is no count | Keep, with a local estimate when there is no count | #320 |
 
 ## Streaming, background, batches and live sessions
 
@@ -68,22 +69,22 @@ check only, and correct the counts whenever a level changes.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Text streaming | yes | yes | yes | yes | offered; `$run()`, `$stream()` | Nothing to do | none |
 | Tool-input streaming | `eager_input_streaming` | argument delta events | v1beta only | not passed on | no | Wait for ellmer | #329 |
-| Background responses | none | `background` | `background` with `store: true` | api_args; no poll, cancel or resume | broken: a streamed reply works; `$compact()` and structured output don't, and a dropped reply is lost | Don't build it. Jobs outlive a process | #340, in progress |
-| Long decode | none | none | `continuation_token` | unknown finish reason | broken: a partial answer counts as answered | Report it as cut off | #324, in progress |
-| Webhooks | none for messages | `response.completed` | preview | no | no | The host receives them itself | #340, in progress |
-| Persistent connection and steering | none | WebSocket mode, `response.steer` | not checked | HTTP requests only | no | Decline | #341, in progress |
-| Live voice and video | none | Realtime, Live | `gemini-live-1` | no | no | Decline | #341, in progress |
-| Batches | `/messages/batches` | `/v1/batches` | `generateContent` only | `batch_chat()`; drops tools and api_args | broken: accepts an Agent and runs outside its limits, as `parallel_chat()` does | Refuse an Agent, and name the alternatives | #335, in progress |
+| Background responses | none | `background` | `background` with `store: true` | api_args; no poll, cancel or resume | broken: a streamed reply works; `$compact()` and structured output don't, and a dropped reply is lost | Don't build it. Jobs outlive a process | #340 |
+| Long decode | none | none | `continuation_token` | unknown finish reason | no; a partial answer is reported as cut off | Report it as cut off | #324 |
+| Webhooks | none for messages | `response.completed` | preview | no | no | The host receives them itself | #340 |
+| Persistent connection and steering | none | WebSocket mode, `response.steer` | not checked | HTTP requests only | no | Decline | #341 |
+| Live voice and video | none | Realtime, Live | `gemini-live-1` | no | no | Decline | #341 |
+| Batches | `/messages/batches` | `/v1/batches` | `generateContent` only | `batch_chat()`; drops tools and api_args | no; refuses an Agent and names the alternatives | Refuse an Agent, and name the alternatives | #335 |
 
 ## Caching, compaction and stored conversations
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Prompt caching | `cache_control` | automatic; `prompt_cache_options`, `prompt_cache_key` | automatic | Claude: `cache =`. Others: api_args | carried; Deputy's own edits can lose the cache | Stop editing what was already sent | #319, in progress; #325 for cost, in progress |
-| Cache diagnostics | `diagnostics.previous_message_id` | `prompt_cache_options.comparison_response_id` | none found | api_args, but the ID would have to change with each request | no | Use only in probes | #318, in progress |
+| Prompt caching | `cache_control` | automatic; `prompt_cache_options`, `prompt_cache_key` | automatic | Claude: `cache =`. Others: api_args | carried; Deputy adds only to a conversation's end, and compaction starts a new cache | Stop editing what was already sent | #319; #325 for cost |
+| Cache diagnostics | `diagnostics.previous_message_id` | `prompt_cache_options.comparison_response_id` | none found | api_args, but the ID would have to change with each request | no | Use only in probes | #318 |
 | Compaction by the provider | beta | `context_management` | none | the returned `compaction` item ends the turn with an error | no | Deputy writes its own summary | #320 |
 | Automatic truncation | none | `truncation` | none | api_args | carried | Leave to the host | #320 |
-| Conversation stored by the provider | beta threads | `previous_response_id`, `conversation` | `previous_interaction_id` | api_args sends the ID, and ellmer still sends the whole history | no | Decline: Deputy keeps the history | #341, in progress |
+| Conversation stored by the provider | beta threads | `previous_response_id`, `conversation` | `previous_interaction_id` | api_args sends the ID, and ellmer still sends the whole history | no | Decline: Deputy keeps the history | #341 |
 
 ## Tool calls
 
@@ -91,45 +92,45 @@ check only, and correct the counts whenever a level changes.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Function tools | yes | yes | yes | yes | checked | Nothing to do | none |
 | Limit on parallel calls | `disable_parallel_tool_use` | `parallel_tool_calls` | not found | api_args | carried | Leave to the host | #329 |
-| Tool choice | `auto`, `none`; newer models reject forced use | `tool_choice`, `allowed_tools` | `auto`, `any`, `none`, `validated` | api_args | carried; it stays when Deputy removes the tools | Keep the tools in the last request | #319, in progress |
+| Tool choice | `auto`, `none`; newer models reject forced use | `tool_choice`, `allowed_tools` | `auto`, `any`, `none`, `validated` | api_args | carried; the tools stay when a run wraps up | Keep the tools in the last request | #319 |
 | Strict schemas | `strict` | `strict` | `validated` choice | OpenAI: always on. Claude: can't be set | no on Claude | Wait for ellmer | #329 |
 | Input examples | `input_examples` | none | none | no | no | Wait for ellmer | #329 |
-| Async tools | `status: "running"` | `async: true` | none found | no | no | Undecided | #329, #331 |
-| Programmatic tool calls | `allowed_callers` | `programmatic_tool_calling` | none found | no; `caller` is lost when sent back | no | Undecided; needs a rule for permissions | #329 |
+| Async tools | `status: "running"` | `async: true` | none found | no | no | Wait for ellmer. Background tasks cover delegated work | #329, #331 |
+| Programmatic tool calls | `allowed_callers` | `programmatic_tool_calling` | none found | no; `caller` is lost when sent back | no for the providers' own; `RSession` and MCP Console cells can call the tools a host picks | Keep Deputy's own version, and check each call as if the model had made it | #329 |
 | Free-form tools with grammars | none | `type: "custom"` | none found | the call ends the turn with an error | no | Wait for ellmer | #329 |
-| Tool search and namespaces | `tool_search_tool_*`, `defer_loading` | `tool_search`, `namespace` | preview | no | no | A lookup that Deputy runs | #327, in progress |
-| Images and documents in tool results | `image`, `document`, `search_result` blocks | image and file objects | images, documents, audio, video | sent in a user message after the results, or natively as a raw block in `ContentToolResult()` | broken over 64 KB: the model gets a text reference | Apply the documented image limits however a tool returns the image | #329, in progress |
+| Tool search and namespaces | `tool_search_tool_*`, `defer_loading` | `tool_search`, `namespace` | preview | no | offered; `tools_on_request()` | A lookup that Deputy runs | #327 |
+| Images and documents in tool results | `image`, `document`, `search_result` blocks | image and file objects | images, documents, audio, video | sent in a user message after the results, or natively as a raw block in `ContentToolResult()` | carried, up to `ContextPolicy()`'s limits; a note says what was left out | Apply the documented image limits however a tool returns the image | #329 |
 
 ## Tools the provider runs
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Web search | `web_search_20260318` | `web_search` | `google_search` | yes; Claude's older `web_search_20250305` | checked by name when registered; calls aren't counted and fire no hooks | Check the tool's type, count its calls | #326, in progress |
-| Web fetch | `web_fetch_20260318` | part of `web_search` | `url_context` | yes | checked, as above | As above | #326, in progress |
-| Code execution | `code_execution_20260521` | `code_interpreter` | `code_execution` | the result ends the turn with an error | no; refused by name | Refuse until ellmer can read the result | #326, in progress |
-| File search | none | `file_search` | `file_search` | the result ends the turn with an error | no; refused | As above | #326, in progress |
-| Hosted shell and provider-hosted skills | `container.skills` | `shell`, skills | not checked | the result ends the turn with an error | no; refused, but passes in api_args | Refuse in api_args too | #326 and #328, in progress |
-| Hosted MCP | beta | `mcp` | `mcp_server` | the result ends the turn with an error | no; refused | Use Deputy's own MCP tools | #326, in progress |
-| Maps | none | none | `google_maps` | the result ends the turn with an error | no; refused | Refuse | #326, in progress |
-| Image generation tool | none | `image_generation` | none | becomes `ContentImageInline` | no; refused | Refuse | #326, in progress |
-| Limit on provider tool calls | `max_uses` per tool | `max_tool_calls` | not found | Claude: tool argument. OpenAI: api_args | carried | Count the calls toward `max_tool_calls` | #326, in progress |
+| Web search | `web_search_20260318` | `web_search` | `google_search` | yes; Claude's older `web_search_20250305` | checked by the tool's type; calls count toward `max_tool_calls` and are events, but fire no hooks | Check the tool's type, count its calls | #326 |
+| Web fetch | `web_fetch_20260318` | part of `web_search` | `url_context` | yes | checked, as above | As above | #326 |
+| Code execution | `code_execution_20260521` | `code_interpreter` | `code_execution` | the result ends the turn with an error | no; refused by name | Refuse until ellmer can read the result | #326 |
+| File search | none | `file_search` | `file_search` | the result ends the turn with an error | no; refused | As above | #326 |
+| Hosted shell and provider-hosted skills | `container.skills` | `shell`, skills | not checked | the result ends the turn with an error | no; refused, also in api_args | Refuse in api_args too | #326 and #328 |
+| Hosted MCP | beta | `mcp` | `mcp_server` | the result ends the turn with an error | no; refused | Use Deputy's own MCP tools | #326 |
+| Maps | none | none | `google_maps` | the result ends the turn with an error | no; refused | Refuse | #326 |
+| Image generation tool | none | `image_generation` | none | becomes `ContentImageInline` | no; refused | Refuse | #326 |
+| Limit on provider tool calls | `max_uses` per tool | `max_tool_calls` | not found | Claude: tool argument. OpenAI: api_args | carried; the calls also count toward `max_tool_calls` | Count the calls toward `max_tool_calls` | #326 |
 
 ## Provider-defined tools the host runs
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Memory | `memory_20250818` | none | none | sends the definition, can't run the call | no; refused | Undecided | #339 |
-| Shell, text editor, patches | `bash_20250124`, `text_editor_20250728` | `shell` with a local environment, `apply_patch` | none | as above; OpenAI's call ends the turn with an error | no; refused | Improve Deputy's own shell and file tools | #330, in progress |
-| Computer use | `computer_toolset_20260801` | `computer` | `computer_use` | as above; Claude's `toolset_name` is lost when sent back | no; refused | Undecided | #339 |
-| Browser use | `browser_toolset_20260801` | through `computer` | `computer_use` with a browser | as above | no; refused | Undecided | #339 |
+| Memory | `memory_20250818` | none | none | sends the definition, can't run the call | no; refused | Wait, and use file tools limited to a folder | #339 |
+| Shell, text editor, patches | `bash_20250124`, `text_editor_20250728` | `shell` with a local environment, `apply_patch` | none | as above; OpenAI's call ends the turn with an error | no; refused. Deputy's own shell and file tools do the same work | Improve Deputy's own shell and file tools | #330 |
+| Computer use | `computer_toolset_20260801` | `computer` | `computer_use` | as above; Claude's `toolset_name` is lost when sent back | no; refused | Wait for ellmer | #339 |
+| Browser use | `browser_toolset_20260801` | through `computer` | `computer_use` with a browser | as above | no; refused | Wait for ellmer | #339 |
 
 ## Files and media the host sends
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Uploaded files, by ID | Files API | `file_id` | Files API, kept 48 hours | `$file_upload()` | broken: no method on the Agent, lost in compaction and forks, counted as 15 tokens | Offer the upload method; name lost files in the summary | #337 |
+| Uploaded files, by ID | Files API | `file_id` | Files API, kept 48 hours | `$file_upload()` | offered; `$file_upload()`. The model is told about files it can no longer open | Offer the upload method; name lost files in the summary | #337 |
 | Images | yes | yes | yes | yes | carried | Nothing to do | none |
-| PDFs and other documents | `document` | `input_file` | `document` | yes; Claude spreadsheets need code execution | carried for PDF and text | Name lost files in the summary | #337 |
+| PDFs and other documents | `document` | `input_file` | `document` | yes; Claude spreadsheets need code execution | carried for PDF and text; the model is told about files compaction removed | Name lost files in the summary | #337 |
 | Audio input | none | `input_audio`, one model | `audio` | Gemini: uploads. OpenAI: wrong part type | no on OpenAI; carried on Gemini | Carry what ellmer carries | #337 |
 | Video input | none | `input_video_reference`, one model | `video` | Gemini: uploads. OpenAI: no | no on OpenAI; carried on Gemini | As above | #337 |
 | Media detail | none found | `detail` | `resolution` | OpenAI: remote images only, uploads are always `auto`. Gemini: no | no on Gemini | As above | #337 |
@@ -138,25 +139,25 @@ check only, and correct the counts whenever a level changes.
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Structured output | `output_config.format` | `text.format` | `response_format` | yes; a separate request without tools | offered; `type =`. Types with extra properties fail on newer Claude models | Refuse those types before the run starts | #334, in progress |
-| Citations on the host's documents | `citations` | through `file_search` | through `file_search` | no setting on PDFs or uploads; works for raw `search_result` blocks from a tool | no for documents; carried for search results | Document the `search_result` route, wait for ellmer on documents | #338, in progress |
-| Citations in replies | text, page and search locations | `url_citation` and file types | URL, file and place types | `ContentCitation`; OpenAI and Gemini: URLs only. Never sent back | broken for file citations and when sent back; the others are kept in events, sessions and history | Wait for ellmer | #338, in progress |
-| Image output | none | through `image_generation` | image models only | `ContentImageInline` | carried in turns and saved sessions; no run event | Keep what arrives, never ask for it | #341, in progress |
-| Audio output | none | separate endpoints | speech models only | ends the turn with an error | no | Decline | #341, in progress |
-| Refusals | stop reason `refusal` | `refusal` content part | HTTP 400 | Claude: yes. OpenAI: an empty reply | broken on OpenAI: counts as answered | One name for a refusal on every provider | #324, in progress |
-| Pauses and failed schemas | `pause_turn`, `schema_enforcement_failed` | `incomplete` reasons | status `failed`, `incomplete` | a warning for unknown reasons | broken: counts as answered | Report anything unfinished as cut off | #324, in progress |
-| Length and window cut-offs | `max_tokens`, `model_context_window_exceeded` | `max_output_tokens` | `incomplete` | yes | offered; `RunEndingCutOff` | Nothing to do | #324, in progress |
+| Structured output | `output_config.format` | `text.format` | `response_format` | yes; a separate request without tools | offered; `type =`. A type the model can't return is refused before the run starts | Refuse those types before the run starts | #334 |
+| Citations on the host's documents | `citations` | through `file_search` | through `file_search` | no setting on PDFs or uploads; works for raw `search_result` blocks from a tool | no for documents; carried for search results | Document the `search_result` route, wait for ellmer on documents | #338 |
+| Citations in replies | text, page and search locations | `url_citation` and file types | URL, file and place types | `ContentCitation`; OpenAI and Gemini: URLs only. Never sent back | broken for file citations and when sent back; the others are kept in events, sessions and history | Wait for ellmer | #338 |
+| Image output | none | through `image_generation` | image models only | `ContentImageInline` | carried in turns and saved sessions; no run event | Keep what arrives, never ask for it | #341 |
+| Audio output | none | separate endpoints | speech models only | ends the turn with an error | no | Decline | #341 |
+| Refusals | stop reason `refusal` | `refusal` content part | HTTP 400 | Claude: yes. OpenAI: an empty reply | offered; one finish reason on every provider, and `result$ending$refusal` | One name for a refusal on every provider | #324 |
+| Pauses and failed schemas | `pause_turn`, `schema_enforcement_failed` | `incomplete` reasons | status `failed`, `incomplete` | a warning for unknown reasons | offered; `RunEndingCutOff` | Report anything unfinished as cut off | #324 |
+| Length and window cut-offs | `max_tokens`, `model_context_window_exceeded` | `max_output_tokens` | `incomplete` | yes | offered; `RunEndingCutOff` | Nothing to do | #324 |
 
 ## Price, speed, identity and safety
 
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cost of ordinary use | prices | prices | prices | no price for GPT-6.2 and 6.3, Claude 5.6, Fable 5.2 or `gemini-4-neon`; ignores cache writes and long-context prices | broken: too low, or unknown and reported as unknown | Say so before the first paid request; let a host give a price | #325, in progress |
-| Faster service | `speed: "fast"` | `service_tier`: `fast`, `ultrafast` | preview | api_args. Claude: standard price. OpenAI: `priority` priced; `fast` only when the reply says `priority` | broken cost: `max_cost_usd` stops late | Mark the cost as a lower bound | #325, in progress |
+| Cost of ordinary use | prices | prices | prices | no price for GPT-6.2 and 6.3, Claude 5.6, Fable 5.2 or `gemini-4-neon`; ignores cache writes and long-context prices | offered; `prices =`, and a cost limit checks the price before the first request | Say so before the first paid request; let a host give a price | #325 |
+| Faster service | `speed: "fast"` | `service_tier`: `fast`, `ultrafast` | preview | api_args. Claude: standard price. OpenAI: `priority` priced; `fast` only when the reply says `priority` | carried; a run with a cost limit warns that its cost is a lower bound | Mark the cost as a lower bound | #325 |
 | Cheaper service | legacy Priority Tier | `flex` | preview | `service_tier =` on `chat_openai()`, or api_args | carried | Nothing to do | none |
-| Data residency | `inference_geo` | project setting and a regional `base_url` | not found | Claude: api_args. OpenAI: `base_url =`. Extra price not counted | broken for `"provider/model"` subagents, which lose it | Carry it to subagents, or say that it's lost | #336, in progress |
-| End-user identifiers | `metadata.user_id` | `safety_identifier` | none; `user_metadata` is for webhooks | api_args | broken for the same subagents | As above | #336, in progress |
-| Safety settings and moderation | none | `moderation` | `safety_settings` | api_args; scores in `turn@json` | broken for the same subagents | As above | #336, in progress |
+| Data residency | `inference_geo` | project setting and a regional `base_url` | not found | Claude: api_args. OpenAI: `base_url =`. Extra price not counted | carried; a `"provider/model"` subagent on the lead's provider keeps it, and on another it is an error | Carry it to subagents, or say that it's lost | #336 |
+| End-user identifiers | `metadata.user_id` | `safety_identifier` | none; `user_metadata` is for webhooks | api_args | carried; a `"provider/model"` subagent on the lead's provider keeps them | As above | #336 |
+| Safety settings and moderation | none | `moderation` | `safety_settings` | api_args; scores in `turn@json` | carried; as above | As above | #336 |
 | Fast typed decisions | none | `/v1/decisions` | separate models | no | no; a separate endpoint | Nothing to do | none |
 
 ## Betas and previews

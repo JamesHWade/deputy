@@ -74,9 +74,10 @@ request, and `list_subagents()$input_error` says why. Leave out
 
 The model can write the same kind of brief when it calls `delegate_to_agent`
 itself, and can pick sources by ID and revision, but it can't supply source
-text or change the scope. Your application decides what the sources contain
-and who may use them. They are a snapshot: to update a source, create a new
-lead.
+text or change the scope. Your application decides what the sources contain and
+who may use them. They are a snapshot. To replace them, call
+`lead$set_delegation_sources()`. A delegation that is already running keeps the
+sources it started with.
 
 A delegation whose prepared prompt, first message or manifest is larger than
 64 KiB is rejected before any request. `LeadAgent$new(delegation_max_bytes = )`
@@ -206,8 +207,10 @@ When a subagent finishes, the `delegate_to_agent` tool returns a compact JSON
 summary, a `DelegationOutcome`, rather than the subagent's whole conversation.
 Its `runtime` part holds facts Deputy recorded: status, stop reason and
 identifiers. Its `answer` and optional `claims` (missing evidence, unresolved
-work) are what the model wrote, and nobody has checked them. `parallel_delegate()`
-returns the same outcomes as `batch$outcomes`.
+work) are what the model wrote, and nobody has checked them. If the subagent
+stopped before it answered, `answer` holds its notes and tool results instead,
+and `runtime$handed_back` is `TRUE`. `parallel_delegate()` returns the same
+outcomes as `batch$outcomes`.
 
 Answers are capped at 8 KiB. A longer answer is stored like a [large tool
 result](conversations.html#large-tool-results), and the outcome includes a

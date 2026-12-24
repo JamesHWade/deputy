@@ -232,9 +232,9 @@ S7::method(print, AgentEvent) <- function(x, ...) {
 #'   `NA` if some responses had no cost.
 #' @param events List of [AgentEvent] objects.
 #' @param duration Run time in seconds, or `NULL`.
-#' @param stop_reason Why the run stopped: `"complete"` if the model finished,
-#'   otherwise a reason such as `"request_limit"`, `"interrupted"` or
-#'   `"error"`.
+#' @param stop_reason Why the run stopped: `"complete"` if nothing stopped it
+#'   (see `cut_off`), otherwise a reason such as `"request_limit"`,
+#'   `"interrupted"` or `"error"`.
 #' @param structured_output Extracted structured data, if any.
 #' @param session_id,run_id,agent_id,agent_name,parent_agent_id,parent_run_id,delegation_id
 #'   Optional ID strings linking the run to its session and agent and, for a

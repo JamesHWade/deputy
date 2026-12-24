@@ -187,10 +187,12 @@ If the system prompt, the tools or the messages before it have changed, Claude
 Opus 5.6, Sonnet 5.6 and Fable 5.2 refuse the request with HTTP 400 ("bound to
 a different conversation"), and the 5.5 models may. So with summaries on:
 
-- Keep the system prompt and tools the same for the whole conversation.
-- Try a conversation long enough to be compacted, and a run that reaches its
-  limits, before you rely on the setting. Deputy can change what comes before
-  the thinking in those cases. If a request is refused, leave summaries off.
+- Keep the system prompt and tools the same for the whole conversation. Deputy
+  itself adds only to the end of it, and takes the thinking out of the turns
+  it keeps when it compacts.
+- Try a run that reaches its limits before you rely on the setting. If the
+  model asks for tools twice more when it should answer, its last request has
+  no tools and may be refused. The run then ends without an answer.
 
 ## Account, user and safety settings
 
@@ -242,18 +244,22 @@ Three things to know:
 - **Cost.** ellmer calculates cost from its own price list, which doesn't cover
   every tier or region. Claude's `speed = "fast"` and US-only processing are
   counted at the standard price, for example. `max_cost_usd` can then stop a run
-  later than you meant it to.
+  later than you meant it to. Deputy warns when it sees such a charge;
+  `?UsageLimits` lists them.
 - **Token counting.** Before some requests, Deputy asks the provider to count
   the conversation's tokens. ellmer sends the conversation for that without
   your `api_args`. If a setting such as `inference_geo` must apply to all
   content you send, use `ContextPolicy(max_tokens = NULL)`, which turns off
   automatic compaction and the counting it needs.
 - **Subagents.** A subagent that runs on a copy of the lead's chat keeps these
-  settings. One that names its own `"provider/model"` gets a new chat, so don't
-  count on the lead's settings reaching it.
+  settings. So does one that names a `"provider/model"` on the lead's provider,
+  except for settings tied to a model, such as `speed`; a warning names what it
+  runs without. On another provider it gets none of them, and it is an error if
+  the lead's chat has a data residency setting, or uses a gateway or a regional
+  address. See [Subagents](multi-agent.html).
 
-When a setting must reach every subagent, build the chats yourself with one
-function:
+When subagents run on another provider, or need settings of their own, build the
+chats yourself with one function:
 
 ```{r settings-subagents}
 new_chat <- function(model) {
