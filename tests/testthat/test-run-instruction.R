@@ -277,3 +277,70 @@ test_that("a subagent's transcript with a run instruction can be inspected", {
   expect_length(found, 1L)
   expect_match(found[[1]]@text, "The time limit was reached.", fixed = TRUE)
 })
+
+test_that("shinychat::contents_shinychat omits ContentRunInstruction (#365)", {
+  skip_if_not_installed("shinychat")
+
+  instr <- ContentRunInstruction(
+    "Hook says mind the gap.",
+    kind = "hook_context"
+  )
+  expect_null(shinychat::contents_shinychat(instr))
+
+  # Mixed turn keeps user text and drops the instruction.
+  mixed_turn <- ellmer::UserTurn(list(
+    ContentRunInstruction("Summary text.", kind = "compaction_summary"),
+    ellmer::ContentText("Real question")
+  ))
+  expect_identical(
+    shinychat::contents_shinychat(mixed_turn),
+    list("Real question")
+  )
+
+  # On an Agent (and LeadAgent), instruction-only turns are dropped completely
+  # with no empty user bubbles and no leaked instruction text.
+  for (agent in list(
+    Agent$new(create_mock_chat()),
+    LeadAgent$new(create_mock_chat())
+  )) {
+    agent$set_turns(list(
+      ellmer::UserTurn("Real question"),
+      ellmer::AssistantTurn("Looking"),
+      ellmer::UserTurn(list(instr)),
+      ellmer::AssistantTurn("Final.")
+    ))
+    messages <- shinychat::contents_shinychat(agent)
+    expect_length(messages, 2L)
+    expect_identical(messages[[1L]]$role, "user")
+    expect_identical(messages[[1L]]$content, "Real question")
+    expect_identical(messages[[2L]]$role, "assistant")
+    expect_match(messages[[2L]]$content, "Looking", fixed = TRUE)
+    expect_match(messages[[2L]]$content, "Final.", fixed = TRUE)
+    expect_false(grepl(
+      "mind the gap",
+      paste(unlist(messages), collapse = " "),
+      fixed = TRUE
+    ))
+  }
+
+  # Instruction beside a tool result keeps the tool result in the assistant turn.
+  req <- ellmer::ContentToolRequest(
+    id = "c1",
+    name = "look",
+    arguments = list()
+  )
+  res <- ellmer::ContentToolResult(value = "found", request = req)
+  agent <- Agent$new(create_mock_chat())
+  agent$set_turns(list(
+    ellmer::UserTurn("Check"),
+    ellmer::AssistantTurn(list(req)),
+    ellmer::UserTurn(list(res, instr)),
+    ellmer::AssistantTurn("Done.")
+  ))
+  messages <- shinychat::contents_shinychat(agent)
+  expect_length(messages, 2L)
+  expect_identical(
+    vapply(messages, `[[`, character(1), "role"),
+    c("user", "assistant")
+  )
+})
