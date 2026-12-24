@@ -410,8 +410,9 @@
 * Several tasks that a lead's model sends in one turn now share what is left
   of the lead's limits. Before, the first task got all of it unless its
   definition set `max_requests`, and the others came back empty with
-  `"request_limit"`. The same goes for `delegation_tool()` and graph routes
-  (#364).
+  `"request_limit"`. The same goes for `delegation_tool()` and graph routes.
+  Background tasks started in the same turn keep room for their own limits,
+  and the rest goes to the tasks the lead waits for (#364).
 
 * Finish pending approvals and queued jobs before you upgrade if the agent has
   `delegate_to_agent`, a `delegation_tool()`, `ask_user` or

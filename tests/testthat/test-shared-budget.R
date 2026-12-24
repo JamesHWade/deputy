@@ -189,3 +189,25 @@ test_that("what is left is split so that small budgets go round", {
     list(max_cost_usd = 0.25, max_requests = NULL)
   )
 })
+
+test_that("background tasks started in the same reply take no more than they can use", {
+  limits <- list(max_requests = 12, max_total_tokens = 1000, max_cost_usd = 1)
+  own <- UsageLimits(
+    max_requests = 1,
+    max_total_tokens = 50,
+    max_cost_usd = 0.5,
+    on_exceed = "stop"
+  )
+  share <- usage_limits_share(limits, 1L, "stop", 2L, own)
+  # One for each background task and one for the run itself. They could use
+  # more than an equal part of the cost, so that is split four ways.
+  expect_equal(
+    share,
+    list(max_requests = 9, max_total_tokens = 850, max_cost_usd = 0.25)
+  )
+  # Two tasks of the reply that wait for their answers split the same.
+  expect_equal(
+    usage_limits_share(limits, 2L, "stop", 1L, own)$max_requests,
+    5
+  )
+})
