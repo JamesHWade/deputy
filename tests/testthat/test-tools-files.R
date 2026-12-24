@@ -223,6 +223,26 @@ test_that("write_file ends a file with one newline", {
   expect_identical(written("a\n\n"), "a\n\n")
 })
 
+test_that("write_file saves the text it was sent on every system", {
+  path <- withr::local_tempfile()
+  bytes <- function() readBin(path, "raw", 100L)
+
+  tool_write_file(path, "a\r\nb\r\n")
+  expect_identical(bytes(), charToRaw("a\r\nb\r\n"))
+
+  tool_write_file(path, "caf\u00e9\n")
+  tool_write_file(path, "b\nc", append = TRUE)
+  expect_identical(bytes(), charToRaw("caf\u00e9\nb\nc"))
+})
+
+test_that("write_file never runs its path as a command", {
+  skip_on_os("windows")
+  withr::local_dir(withr::local_tempdir())
+
+  tool_write_file("|cat > ran", "text", append = TRUE)
+  expect_identical(list.files(), "|cat > ran")
+})
+
 test_that("a listing of long paths stays within one result", {
   directory <- withr::local_tempdir()
   file.create(file.path(directory, paste0(1:300, "_", strrep("n", 200))))

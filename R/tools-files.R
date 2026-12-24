@@ -463,6 +463,14 @@ tool_read_file <- ellmer::tool(
   )
 )
 
+# Write the same bytes on every system. On Windows, a text connection adds "\r"
+# to each "\n". `cat(file = )` would also run a path that starts with "|".
+write_text_as_sent <- function(text, path, append = FALSE) {
+  con <- file(path, open = if (append) "ab" else "wb")
+  on.exit(close(con), add = TRUE)
+  writeLines(enc2utf8(text), con, sep = "", useBytes = TRUE)
+}
+
 #' Write content to a file
 #'
 #' @description
@@ -497,12 +505,9 @@ tool_write_file <- ellmer::tool(
           dir.create(dir, recursive = TRUE)
         }
 
-        if (append) {
-          cat(content, file = path, append = TRUE)
-        } else {
-          # Most models end a file with a newline already.
-          writeLines(sub("\n$", "", content), path)
-        }
+        # Most models end a file with a newline already.
+        text <- if (append) content else paste0(sub("\n$", "", content), "\n")
+        write_text_as_sent(text, path, append = append)
 
         paste("Successfully wrote", nchar(content), "characters to", path)
       },
