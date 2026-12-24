@@ -632,24 +632,11 @@ reset_stream_controller <- function(controller) {
 register_tool_observer <- function(agent, phase, callback) {
   check_conversation_lease(agent, NULL)
   private <- agent$.__enclos_env__$private
-  method <- paste0("on_tool_", phase)
   field <- paste0(".tool_", phase, "_observers")
-  # With the callback's own arguments, so ellmer checks them as it always does.
-  content <- rlang::sym(phase)
-  observer <- rlang::new_function(
-    formals(callback),
-    rlang::expr({
-      !!content <- on_request_view_content(
-        !!content,
-        private$.chat$get_tools()
-      )
-      callback(!!content)
-    })
-  )
-  remove <- private$.chat[[method]](observer)
+  remove <- bind_tool_observer(private, phase, callback)
   private$.tool_observer_id <- private$.tool_observer_id + 1L
   id <- as.character(private$.tool_observer_id)
-  private[[field]][[id]] <- observer
+  private[[field]][[id]] <- callback
   private$.tool_observer_removers[[id]] <- remove
   function() {
     check_conversation_lease(agent, NULL)
@@ -663,16 +650,35 @@ register_tool_observer <- function(agent, phase, callback) {
   }
 }
 
+# Registers a host's callback on the current Chat. It sees a call as this
+# agent's tools describe it, so a clone binds its own wrapper.
+bind_tool_observer <- function(private, phase, callback) {
+  # With the callback's own arguments, so ellmer checks them as it always does.
+  content <- rlang::sym(phase)
+  observer <- rlang::new_function(
+    formals(callback),
+    rlang::expr({
+      !!content <- on_request_view_content(
+        !!content,
+        private$.chat$get_tools()
+      )
+      callback(!!content)
+    })
+  )
+  private$.chat[[paste0("on_tool_", phase)]](observer)
+}
+
 rebind_tool_observers <- function(agent) {
   private <- agent$.__enclos_env__$private
   private$.tool_observer_removers <- list()
   for (phase in c("request", "result")) {
-    field <- paste0(".tool_", phase, "_observers")
-    method <- paste0("on_tool_", phase)
-    for (id in names(private[[field]])) {
-      private$.tool_observer_removers[[id]] <- private$.chat[[method]](private[[
-        field
-      ]][[id]])
+    observers <- private[[paste0(".tool_", phase, "_observers")]]
+    for (id in names(observers)) {
+      private$.tool_observer_removers[[id]] <- bind_tool_observer(
+        private,
+        phase,
+        observers[[id]]
+      )
     }
   }
   invisible(NULL)
