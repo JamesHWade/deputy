@@ -217,7 +217,9 @@ Models often start tasks, say so, and stop. The run isn't over then. It waits
 for the tasks still open, sends the model every result it hasn't read in one
 message, and lets it go on with all its tools. That includes tasks that failed
 or were rejected, so the model can say so. The model isn't sent the result of a
-task it cancelled, and the run doesn't wait for one.
+task it cancelled. The run doesn't wait for one either, unless the next request
+needs the budget that task still holds. It then waits until the task has
+stopped.
 
 The result's `response` is the model's last answer. An app that streams the run
 with `stream_async()` shows the first answer, then the later one below it.

@@ -872,8 +872,19 @@ background_hand_back <- function(owner, state, structured, extraction) {
     private$mark_usage_limit(status)
     return(NULL)
   }
-  if (any(vapply(tasks, function(task) !task$settled, logical(1)))) {
-    return(background_await(owner, state, tasks))
+  waiting <- Filter(function(task) !task$settled, tasks)
+  if (
+    !length(waiting) && !is.null(private$limit_status(require_followup = TRUE))
+  ) {
+    # The next request fits, but not beside what a cancelled task has set
+    # aside. The task gives back what it did not use once it has stopped.
+    waiting <- Filter(
+      function(task) !task$settled,
+      background_run_tasks(owner)
+    )
+  }
+  if (length(waiting)) {
+    return(background_await(owner, state, waiting))
   }
   state$background_wait <- FALSE
   # The last request a structured run has left is the one for its result. That

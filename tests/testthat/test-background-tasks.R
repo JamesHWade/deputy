@@ -1738,6 +1738,59 @@ test_that("what running tasks have set aside does not end the wait", {
   expect_background_idle(setup)
 })
 
+test_that("a cancelled task gives its budget back before the lead goes on", {
+  # Nine requests: three for each task and three for the lead. The reviewer
+  # uses all of its own, so the lead's fourth has to come from the analyst's.
+  # The analyst was cancelled after one, but is still in its tool.
+  gates <- list(analyst = background_gate(), reviewer = background_gate())
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          start_call("analyst", id = "c1"),
+          start_call("reviewer", id = "c2")
+        )),
+        function(request, ids) {
+          runtime_tool_calls_reply(list(list(
+            id = "c3",
+            name = "task_cancel",
+            arguments = list(task_id = ids$analyst)
+          )))
+        },
+        runtime_reply("The reviewer is still working."),
+        runtime_reply("The draft is fine.")
+      ),
+      analyst = list(
+        runtime_tool_calls_reply(list(tool_call("load_measurements"))),
+        runtime_reply("must not be requested")
+      ),
+      reviewer = list(
+        runtime_tool_calls_reply(list(tool_call("read_draft"))),
+        runtime_tool_calls_reply(list(tool_call("read_draft"))),
+        runtime_reply("I found no mistakes.")
+      )
+    ),
+    analyst_tools = list(gated_tool("load_measurements", gates$analyst, "4.1")),
+    reviewer_tools = list(gated_tool("read_draft", gates$reviewer, "draft")),
+    lead_limits = UsageLimits(max_requests = 9, on_exceed = "stop"),
+    task_limits = UsageLimits(max_requests = 3)
+  )
+  lead <- setup$lead
+  on_background_wait(lead, function(...) gates$reviewer$release())
+  release_when(gates$analyst, function() {
+    identical(lead$background_tasks()$state, c("cancelling", "completed"))
+  })
+  result <- lead$run_sync("go")
+  expect_identical(result$stop_reason, "complete")
+  expect_match(result$response, "The draft is fine.", fixed = TRUE)
+  # Four for the lead, one for the analyst and three for the reviewer.
+  expect_identical(result$usage$requests, 8L)
+  expect_identical(lead$background_tasks()$state, c("cancelled", "completed"))
+  expect_identical(lead$background_tasks()$collected, c(FALSE, TRUE))
+  expect_length(handed_back(lead), 1L)
+  expect_background_idle(setup)
+})
+
 test_that("a structured result is made after the tasks are back", {
   verdict <- ellmer::type_object(verdict = ellmer::type_string("The verdict"))
   structured_run <- function(lead_limits) {

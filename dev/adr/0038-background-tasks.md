@@ -109,10 +109,13 @@ it's ready."
   any other end.
 - **Limits.** While it waits the owner makes no request, so what its tasks have
   set aside and may give back does not count against it: only what has been
-  used does. If that leaves no request for another pass, nobody could read the
-  results, so the run does not wait and ends on that limit, as a run that a
-  `Stop` hook sends on into a limit does. `complete` would hide that results
-  were dropped. With `on_exceed = "wrap_up"` the answer request carries them.
+  used does. The next pass needs that room for real, so if only what a task the
+  model cancelled has set aside is in its way, the run waits for that task to
+  stop. If what has been used leaves no request for another pass, nobody could
+  read the results, so the run does not wait and ends on that limit, as a run
+  that a `Stop` hook sends on into a limit does. `complete` would hide that
+  results were dropped. With `on_exceed = "wrap_up"` the answer request carries
+  them.
 - **Structured runs.** The passes come first and the extraction request last.
   With one request left, that is the extraction request, and it carries the
   results itself.
