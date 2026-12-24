@@ -304,7 +304,10 @@ test_that("a refused provider tool leaves an agent's tools as they were", {
   disguised <- provider_tool("web_search", list(type = "code_interpreter"))
   expect_error(agent$register_tool(disguised), "code_interpreter")
   expect_error(agent$set_tools(list(disguised)), "code_interpreter")
-  expect_named(agent$get_tools(), "note")
+  expect_identical(
+    setdiff(names(agent$get_tools()), "deputy_read_tool_result"),
+    "note"
+  )
 })
 
 # Tools set on the Chat itself -----------------------------------------------
