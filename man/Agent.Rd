@@ -2492,7 +2492,11 @@ recorded in the result.}
 \item Fires the \code{PreCompact} hook, which can cancel compaction or supply a
 summary.
 \item Asks the model to summarise the older turns, unless a summary was
-supplied.
+supplied. The request goes on from the conversation, so the provider
+can read the older turns from its prompt cache. Its tools are
+replaced by ones that do nothing. If the model asks for a tool,
+answers with nothing or is cut off, or the provider refuses the
+request, the model is asked once more, with the older turns as text.
 \item Replaces the older turns in the model's context with one user message:
 the summary, then the user's latest message from those turns, with
 its images and files. The system prompt and tools stay as they were.

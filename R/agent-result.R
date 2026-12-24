@@ -38,8 +38,8 @@ NULL
 #'   `tool_name`, `tool_input`, `reason`.
 #' * `"trusted_result"`: a trusted tool returned a value (see
 #'   [TrustedResults]). `result_id`, `result_type`, `tool_name`, `value`.
-#' * `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
-#'   compaction started, finished or failed.
+#' * `"compaction_start"`, `"compaction"`: automatic compaction started or
+#'   finished. `"compaction_error"`: one of its attempts gave no summary.
 #' * `"limit_wrap_up"`: the model is given one more request to answer with
 #'   what it has: a request, tool-call or time limit or a tool
 #'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or

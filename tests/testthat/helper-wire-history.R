@@ -4,9 +4,9 @@
 # or fails the request.
 #
 # `local_wire_model()` scripts a model that signs a block of reasoning in each
-# reply, over the Claude or the OpenAI Responses format, with ellmer building
-# the requests. `wire_changes()` then says what each request changed in what
-# came before it, and `expect_only_grows()` that nothing did.
+# reply, over the Claude, the OpenAI Responses or the Gemini format, with ellmer
+# building the requests. `wire_changes()` then says what each request changed in
+# what came before it, and `expect_only_grows()` that nothing did.
 
 wire_formats <- c("claude", "openai")
 
@@ -17,22 +17,33 @@ wire_call <- function(tool, ..., n = 1L) {
 
 # `replies` are given in order; the last one repeats. `$chat()` makes a Chat
 # on this model, and `$bodies()` the request bodies it was sent, without the
-# requests that only count tokens.
+# requests that only count tokens. With `summary`, a request for a compaction
+# summary gets that text and takes none of the `replies`.
 local_wire_model <- function(
   format,
   replies,
   stop_reasons = NULL,
+  summary = NULL,
   .local_envir = parent.frame()
 ) {
   build <- switch(
     format,
     claude = wire_claude_reply,
-    openai = wire_openai_reply
+    openai = wire_openai_reply,
+    gemini = wire_gemini_reply
   )
   server <- local_runtime_server(
-    wire_responder(lapply(seq_along(replies), function(i) {
-      build(replies[[i]], i, stop_reasons[i])
-    })),
+    wire_responder(
+      lapply(seq_along(replies), function(i) {
+        reply <- replies[[i]]
+        # An HTTP failure is sent as it is.
+        if (is.list(reply) && !is.null(reply$status)) {
+          return(reply)
+        }
+        build(reply, i, stop_reasons[i])
+      }),
+      summary = if (!is.null(summary)) build(summary, 0L)
+    ),
     .local_envir = .local_envir
   )
   list(
@@ -42,7 +53,10 @@ local_wire_model <- function(
         claude = function(...) {
           ellmer::chat_anthropic(model = "claude-opus-5-6", ...)
         },
-        openai = function(...) ellmer::chat_openai(model = "gpt-6.2-sol", ...)
+        openai = function(...) ellmer::chat_openai(model = "gpt-6.2-sol", ...),
+        gemini = function(...) {
+          ellmer::chat_google_gemini(model = "gemini-4-neon", ...)
+        }
       )
       make(
         base_url = server$url,
@@ -54,7 +68,7 @@ local_wire_model <- function(
     },
     bodies = function() {
       asked <- Filter(
-        function(request) !grepl("_tokens$", request$path),
+        function(request) !grepl("_tokens$|countTokens$", request$path),
         server$requests()
       )
       lapply(asked, `[[`, "body")
@@ -63,27 +77,41 @@ local_wire_model <- function(
 }
 
 # Runs in the server's process, so it holds only the replies and its count.
-wire_responder <- function(replies) {
+wire_responder <- function(replies, summary = NULL) {
   asked <- 0L
   responder <- function(request, count, path) {
-    if (grepl("_tokens$", path)) {
+    if (grepl("_tokens$|countTokens$", path)) {
       # About as many as the text would take.
       size <- nchar(jsonlite::toJSON(request, auto_unbox = TRUE)) / 4
       return(list(
         status = 200L,
         headers = list("Content-Type" = "application/json"),
         body = sprintf(
-          '{"object":"response.input_tokens","input_tokens":%d}',
+          paste0(
+            '{"object":"response.input_tokens","input_tokens":%1$d,',
+            '"totalTokens":%1$d}'
+          ),
           as.integer(size)
         )
       ))
     }
-    asked <<- asked + 1L
-    reply <- replies[[min(asked, length(replies))]]
+    last <- utils::tail(c(request$messages, request$input), 1L)
+    if (
+      !is.null(summary) &&
+        grepl("a summary that you write now", jsonlite::toJSON(last))
+    ) {
+      reply <- summary
+    } else {
+      asked <<- asked + 1L
+      reply <- replies[[min(asked, length(replies))]]
+    }
+    if (!is.null(reply$status)) {
+      return(reply)
+    }
     if (isTRUE(request$stream)) reply$stream else reply$value
   }
   environment(responder) <- list2env(
-    list(replies = replies, asked = asked),
+    list(replies = replies, asked = asked, summary = summary),
     parent = globalenv()
   )
   responder
@@ -102,7 +130,13 @@ wire_reply <- function(events, value) {
         vapply(
           events,
           function(event) {
-            paste0("event: ", event$type, "\ndata: ", wire_json(event), "\n\n")
+            paste0(
+              "event: ",
+              event$type %||% event$event_type,
+              "\ndata: ",
+              wire_json(event),
+              "\n\n"
+            )
           },
           character(1)
         ),
@@ -274,6 +308,61 @@ wire_openai_reply <- function(reply, i, stop_reason = NULL) {
   wire_reply(events, response)
 }
 
+wire_gemini_reply <- function(reply, i, stop_reason = NULL) {
+  is_call <- is.list(reply)
+  steps <- c(
+    list(list(
+      type = "thought",
+      signature = paste0("signed-", i),
+      summary = list(list(type = "text", text = paste("Reasoning", i)))
+    )),
+    if (is_call) {
+      lapply(seq_len(reply$n), function(k) {
+        list(
+          type = "function_call",
+          id = paste0("call_", i, "_", k),
+          name = reply$tool,
+          arguments = wire_arguments(reply)
+        )
+      })
+    } else {
+      list(list(
+        type = "model_output",
+        content = list(list(type = "text", text = reply))
+      ))
+    }
+  )
+  usage <- list(total_input_tokens = 10L, total_tokens = 15L)
+  status <- stop_reason %||% if (is_call) "requires_action" else "completed"
+  interaction <- list(id = paste0("interaction_", i), status = status)
+  # Text comes as deltas; the other steps can start complete.
+  events <- list(list(
+    event_type = "interaction.created",
+    interaction = interaction
+  ))
+  for (index in seq_along(steps)) {
+    step <- steps[[index]]
+    event <- function(type, ...) {
+      list(event_type = type, index = index - 1L, ...)
+    }
+    is_text <- identical(step$type, "model_output")
+    events <- c(
+      events,
+      list(event(
+        "step.start",
+        step = if (is_text) list(type = "model_output") else step
+      )),
+      if (is_text) list(event("step.delta", delta = step$content[[1L]]))
+    )
+  }
+  done <- c(interaction, list(usage = usage))
+  events <- c(
+    events,
+    list(list(event_type = "interaction.completed", interaction = done))
+  )
+  wire_reply(events, c(done, list(steps = steps)))
+}
+
 # A request as the model reads it: the system prompt, the tools and the
 # conversation's items in order, each as JSON text. `signed` names the
 # reasoning blocks among the items. `cache_control` marks the last block of
@@ -304,9 +393,10 @@ wire_parts <- function(body) {
       function(item) isTRUE(item$role %in% c("system", "developer")),
       logical(1)
     )
-    system <- body$input[is_system]
+    # Gemini's system prompt has a field of its own.
+    system <- body$system_instruction %||% body$input[is_system]
     items <- body$input[!is_system]
-    signature <- function(item) item$encrypted_content
+    signature <- function(item) item$encrypted_content %||% item$signature
   }
   list(
     system = wire_json(system),
@@ -373,7 +463,7 @@ expect_only_grows <- function(bodies, requests) {
 wire_user_text <- function(body) {
   items <- if (is.null(body$input)) body$messages else body$input
   unlist(lapply(items, function(item) {
-    if (!identical(item$role, "user")) {
+    if (!identical(item$role, "user") && !identical(item$type, "user_input")) {
       return(NULL)
     }
     lapply(item$content, function(block) block$text)

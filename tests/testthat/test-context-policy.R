@@ -841,10 +841,11 @@ test_that("repeated compaction leaves the system prompt alone", {
   agent$compact(keep_last = 1L)
 
   expect_match(
-    probe$summary_call$prompt,
-    "Existing summary from earlier compactions:\nFirst summary",
+    probe$summary_call$turns[[1L]]@contents[[1L]]@text,
+    "First summary",
     fixed = TRUE
   )
+  expect_identical(probe$summary_call$system_prompt, prompt)
   expect_identical(agent$get_system_prompt(), prompt)
   expect_match(prompt, "^Base prompt.*Keep this context")
   expect_match(compaction_message(agent)$summary, "Second summary")

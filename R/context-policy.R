@@ -313,8 +313,11 @@ S7::method(print, ContextPolicy) <- function(x, ...) {
 #' @param estimated_tokens Estimated context size before compaction, or `NULL`.
 #' @param usage [AgentUsage] of the summary requests, including failed ones.
 #' @param summary The summary text, or `NULL` if nothing was replaced.
-#' @param attempts List of summary attempts, each with `fallback_index`,
-#'   `provider`, `model`, `usage` and the error `condition` (or `NULL`).
+#' @param attempts List of summary attempts, each with `form`,
+#'   `fallback_index`, `provider`, `model`, `usage` and the error `condition`
+#'   (or `NULL`). `form` is `"conversation"` when the model was asked at the
+#'   end of the conversation, or `"text"` when it was given the older turns as
+#'   text.
 #' @param run_id ID of the run that compacted, or `NULL` for a manual
 #'   compaction.
 #' @prop compacted_at When the result was created, as a `POSIXct` value.

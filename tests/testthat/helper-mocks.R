@@ -344,12 +344,13 @@ create_compaction_mock_chat <- function(
           tools[[tool@name]] <<- tool
         }
       },
+      # What the replies so far took.
       get_tokens = function() {
         data.frame(
-          input = 100,
-          output = 50,
+          input = 100 * response_idx,
+          output = 50 * response_idx,
           cached_input = 0,
-          cost = 0.001
+          cost = 0.001 * response_idx
         )
       },
       get_provider = function() provider,

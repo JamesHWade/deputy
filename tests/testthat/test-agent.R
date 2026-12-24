@@ -437,16 +437,26 @@ test_that("Agent sessions preserve cumulative compaction context", {
     )
   )
   suppressMessages(receiver$load_session(session_file))
-  receiver$.__enclos_env__$private$generate_compaction_summary(list(
-    create_mock_user_turn("New question"),
-    create_mock_assistant_turn("New answer")
-  ))
-
+  private <- receiver$.__enclos_env__$private
+  turns <- c(
+    receiver$get_context_turns(),
+    list(create_mock_user_turn("New question"))
+  )
+  private$generate_compaction_summary(turns)
+  expect_identical(probe$summary_call$turns, turns)
   expect_match(
-    probe$summary_call$prompt,
+    turns[[1L]]@contents[[1L]]@text,
+    "Saved cumulative summary",
+    fixed = TRUE
+  )
+  # Asked over text, the earlier summary is quoted apart.
+  text <- private$compaction_summary_prompt(turns)
+  expect_match(
+    text,
     "Existing summary from earlier compactions:\nSaved cumulative summary",
     fixed = TRUE
   )
+  expect_length(gregexpr("Saved cumulative summary", text)[[1L]], 1L)
 })
 
 test_that("Agent load_session validates payload before mutating conversation", {
@@ -666,9 +676,15 @@ test_that("compaction summary clone is isolated, callback-free, and silent", {
   expect_s7_class(summary$usage, AgentUsage)
   expect_identical(probe$clone_calls, 1L)
   expect_identical(probe$clone_deep, TRUE)
-  expect_length(probe$summary_call$turns, 0L)
-  expect_null(probe$summary_call$system_prompt)
-  expect_length(probe$summary_call$tools, 0L)
+  # The conversation as the model knows it, with tools that do nothing.
+  expect_identical(probe$summary_call$turns, original_turns)
+  expect_identical(probe$summary_call$system_prompt, "KEEP ME")
+  expect_named(
+    probe$summary_call$tools,
+    c("read_file", "deputy_read_tool_result")
+  )
+  stand_in <- probe$summary_call$tools$read_file
+  expect_error(stand_in(path = "README.md"), class = "ellmer_tool_reject")
   expect_equal(
     probe$summary_call$callback_counts,
     c(request = 0L, result = 0L)

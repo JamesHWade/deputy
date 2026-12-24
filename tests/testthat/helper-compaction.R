@@ -27,6 +27,15 @@ compaction_message <- function(agent) {
   list(summary = contents[[1L]]@text, request = contents[-1L])
 }
 
+# Whether a request body asks for a compaction summary, in either form.
+asks_for_summary <- function(body) {
+  last <- utils::tail(body$messages %||% body$input, 1L)
+  grepl(
+    "a summary that (you write now )?will replace",
+    jsonlite::toJSON(last, auto_unbox = TRUE)
+  )
+}
+
 # `n` questions and their answers.
 compaction_exchanges <- function(n) {
   unlist(

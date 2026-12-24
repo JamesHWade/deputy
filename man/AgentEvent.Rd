@@ -43,8 +43,8 @@ retries are not separate requests.
 \code{tool_name}, \code{tool_input}, \code{reason}.
 \item \code{"trusted_result"}: a trusted tool returned a value (see
 \link{TrustedResults}). \code{result_id}, \code{result_type}, \code{tool_name}, \code{value}.
-\item \code{"compaction_start"}, \code{"compaction"}, \code{"compaction_error"}: automatic
-compaction started, finished or failed.
+\item \code{"compaction_start"}, \code{"compaction"}: automatic compaction started or
+finished. \code{"compaction_error"}: one of its attempts gave no summary.
 \item \code{"limit_wrap_up"}: the model is given one more request to answer with
 what it has: a request, tool-call or time limit or a tool
 loop was reached in the middle of a run with \code{on_exceed = "wrap_up"}, or
