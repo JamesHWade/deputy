@@ -169,8 +169,9 @@ normalize_agent_definitions <- function(definitions, arg = "sub_agents") {
 #'   tools.
 #' @param initial_prompt Text sent ahead of every task delegated to this
 #'   subagent.
-#' @param max_requests Maximum model requests per delegation. The remaining
-#'   budget of the lead's run also applies.
+#' @param max_requests Maximum model requests per delegation. What is left of
+#'   the lead's limits also applies, shared equally between the tasks its model
+#'   sends in one turn.
 #' @param permission_mode Permission mode for the subagent; defaults to the
 #'   lead's. It can otherwise only be `"readonly"`, unless the lead's mode is
 #'   `"full"`. Use `disallowed_tools` and `max_requests` for finer limits.

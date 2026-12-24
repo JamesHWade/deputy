@@ -564,6 +564,67 @@ usage_limits_remaining <- function(limits, usage, reserved = NULL) {
   stats::setNames(remaining, fields)
 }
 
+# One of `count` equal parts of what is left under each limit. Whole numbers
+# round up, so the first tasks get the odd ones.
+usage_limits_share <- function(remaining, count) {
+  if (count <= 1L) {
+    return(remaining)
+  }
+  for (field in names(remaining)) {
+    left <- remaining[[field]]
+    if (!is.null(left)) {
+      if (identical(field, "max_tool_calls")) {
+        # The delegations still to come are tool calls themselves.
+        left <- max(0, left - (count - 1))
+      }
+      part <- left / count
+      remaining[[field]] <- if (identical(field, "max_cost_usd")) {
+        part
+      } else {
+        ceiling(part)
+      }
+    }
+  }
+  remaining
+}
+
+# How many delegations need a part of what is left: the one `tool_call_id`
+# asks for, and those after it in the same reply that have none yet. A reply's
+# calls start in order, so those before it have theirs or were refused.
+delegations_to_fund <- function(private, tool_call_id) {
+  if (!is_nonempty_string(tool_call_id)) {
+    return(1L)
+  }
+  reply <- utils::tail(private$.chat$get_turns(), 1L)
+  if (!length(reply) || !inherits(reply[[1L]], "ellmer::AssistantTurn")) {
+    return(1L)
+  }
+  tools <- private$.chat$get_tools()
+  delegations <- Filter(
+    function(content) {
+      inherits(content, "ellmer::ContentToolRequest") &&
+        (identical(content@name, "delegate_to_agent") ||
+          composition_tool_delegates(tools[[content@name]]))
+    },
+    reply[[1L]]@contents
+  )
+  ids <- vapply(delegations, function(request) request@id, character(1))
+  position <- match(tool_call_id, ids)
+  if (is.na(position)) {
+    return(1L)
+  }
+  funded <- lapply(private$tool_call_records, function(record) {
+    if (
+      isTRUE(
+        record$delegation_id %in% names(private$delegation_usage_reservations)
+      )
+    ) {
+      record$tool_call_id
+    }
+  })
+  1L + length(setdiff(ids[-seq_len(position)], unlist(funded)))
+}
+
 # Reserve a child's possible wrap-up with its requests so concurrent
 # delegations draw from the same allowance.
 delegation_request_allowance <- function(limits) {
@@ -875,8 +936,14 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       normalize_usage_limits(limits)
     },
 
-    # `answers` is FALSE for responders, which never make an answer request.
-    derive_subagent_usage_limits = function(def, answers = TRUE) {
+    # `tool_call_id` is the call that delegates, when a model's call does.
+    # Delegations in one reply share what is left. `answers` is FALSE for
+    # responders, which never make an answer request.
+    derive_subagent_usage_limits = function(
+      def,
+      tool_call_id = NULL,
+      answers = TRUE
+    ) {
       limits <- private$current_usage_limits %||% self$usage_limits
       current <- if (isTRUE(private$run_active)) {
         private$current_run_usage()
@@ -888,10 +955,14 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
         current,
         private$reserved_delegation_usage()
       )
+      remaining <- usage_limits_share(
+        remaining,
+        delegations_to_fund(private, tool_call_id)
+      )
       # A subagent that reaches a limit makes one more request, to answer. It
-      # comes out of what the lead has left, so that the lead can still make
-      # its own. With one request left there is no room for both: the subagent
-      # stops hard and hands back what it gathered.
+      # comes out of the subagent's part, so that the lead can still make its
+      # own. With one request there is no room for both: the subagent stops
+      # hard and hands back what it gathered.
       on_exceed <- limits$on_exceed
       if (
         isTRUE(answers) &&

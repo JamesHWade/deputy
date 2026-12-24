@@ -74,7 +74,10 @@ retain_settled_tool_results <- function(agent, state) {
     found <- if (nzchar(ids[[index]])) settled[[ids[[index]]]]
     found <- found %||%
       ellmer::ContentToolResult(
-        error = "Not finished: the run was stopped before this call returned.",
+        error = paste(
+          "Not finished: the run was stopped before this call returned.",
+          "It may still have taken effect."
+        ),
         request = requests[[index]],
         extra = list(deputy_interrupted = TRUE)
       )

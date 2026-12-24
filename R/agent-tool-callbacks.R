@@ -1,3 +1,9 @@
+# A call from R code or a Console cell has no place to stop and wait.
+nested_approval_refusal <- paste(
+  "Not run: a call made from code cannot wait for approval.",
+  "Call this tool directly instead."
+)
+
 # Internal R6 methods for agent tool callbacks.
 # R6 binds these methods to the same self/private environments as the facade.
 deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
@@ -16,9 +22,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         extracted$r_session_execution_id <- nested_context$execution_id
         extracted$r_session_generation <- nested_context$generation
         if (!is.null(private$.approval_dir)) {
-          ellmer::tool_reject(
-            "Nested R session tools cannot suspend for durable approval; the active R expression has no resumable stack."
-          )
+          ellmer::tool_reject(nested_approval_refusal)
         }
       }
       tool_name <- extracted$tool_name
@@ -69,7 +73,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         if (isTRUE(run_state$wrap_up_active)) {
           refuse_not_run(
             if (isTRUE(private$should_stop)) {
-              "The run was stopped."
+              "Not run: the run was stopped."
             } else {
               limit_wrap_up_refusal
             }
@@ -77,7 +81,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         }
         pending <- run_state$wrap_up_pending
         if (!is.null(pending) && !isTRUE(private$should_stop)) {
-          refuse_not_run(usage_limit_message(pending))
+          refuse_not_run(limit_refusal(pending))
         }
       }
       reject_if_time_limit <- function() {
@@ -95,7 +99,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           if (set_wrap_up_pending(run_state, time_status)) {
             wrap_up_descendants(self, usage_limit_message(time_status))
           }
-          refuse_not_run(usage_limit_message(time_status))
+          refuse_not_run(limit_refusal(time_status))
         }
         if (!is.null(private$.approval_dir) && !restored_approval) {
           private$pause_for_approval(
@@ -105,7 +109,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         private$mark_usage_limit(time_status)
-        refuse_not_run(usage_limit_message(time_status))
+        refuse_not_run(limit_refusal(time_status))
       }
       reject_while_wrapping_up()
 
@@ -129,7 +133,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         if (set_wrap_up_pending(run_state, limit_status)) {
           wrap_up_descendants(self, usage_limit_message(limit_status))
         }
-        refuse_not_run(usage_limit_message(limit_status))
+        refuse_not_run(limit_refusal(limit_status))
       }
       if (!is.null(limit_status)) {
         if (!is.null(private$.approval_dir) && !restored_approval) {
@@ -140,13 +144,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           )
         }
         private$mark_usage_limit(limit_status)
-        refuse_not_run(usage_limit_message(limit_status))
+        refuse_not_run(limit_refusal(limit_status))
       }
 
       # A run that has been stopped starts no more tools: a call that comes
       # after the stop is not put to the permission policy or to any hook.
       if (isTRUE(private$should_stop)) {
-        refuse_not_run("The run was stopped.")
+        refuse_not_run("Not run: the run was stopped.")
       }
 
       # A call the model has to correct is not put to them either.
@@ -231,9 +235,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       if (S7::S7_inherits(perm_result, PermissionResultPending)) {
         if (!is.null(nested_context)) {
-          ellmer::tool_reject(
-            "Nested R session tools cannot suspend for approval; the active R expression has no resumable stack."
-          )
+          ellmer::tool_reject(nested_approval_refusal)
         }
         signature <- tool_request_signature(tool_name, tool_input)
         if (
@@ -370,13 +372,13 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         hook_then(fired, function(hook_result) {
           if (run_over()) {
-            refuse_not_run("The run has ended.")
+            refuse_not_run("Not run: the run has ended.")
           }
           # A stop that came while the call was being admitted: an interrupt
           # while a hook's promise was pending, or one a callback made
           # itself. A hook's own "stop after this tool" is asked for below.
           if (isTRUE(private$should_stop)) {
-            refuse_not_run("The run was stopped.")
+            refuse_not_run("Not run: the run was stopped.")
           }
           reject_while_wrapping_up()
           reject_if_time_limit()
@@ -395,12 +397,12 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         fired <- race_wrap_up(fired, wrap_up_signal)
         return(hook_then(fired, function(request_result) {
           if (run_over()) {
-            refuse_not_run("The run has ended.")
+            refuse_not_run("Not run: the run has ended.")
           }
           # A stop that came while the hook was being asked wins over its
           # answer: an allow must not run a call that has been cancelled.
           if (isTRUE(private$should_stop)) {
-            refuse_not_run("The run was stopped.")
+            refuse_not_run("Not run: the run was stopped.")
           }
           reject_while_wrapping_up()
           reject_if_time_limit()

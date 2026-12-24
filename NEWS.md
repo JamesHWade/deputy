@@ -477,6 +477,26 @@
 
 * `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts and the compaction summary follow `Agent$set_system_prompt()` behavior (#256).
 
+* The tool descriptions, instructions and refusals Deputy sends to a model are
+  plainer and say more of what it needs. A lead is told when delegating is
+  worth it, that a subagent sees only its own instructions and its task, and
+  that several tasks can run at the same time. A refused call says that it did
+  not run, why, and what to do instead when there is something.
+  `PermissionResultDeny` reasons changed too, so update code that matches their
+  text (#333).
+
+* Several tasks that a lead's model sends in one turn now share what is left
+  of the lead's limits. Before, the first task got all of it unless its
+  definition set `max_requests`, and the others came back empty with
+  `"request_limit"`. The same goes for `delegation_tool()` and graph routes
+  (#364).
+
+* Finish pending approvals and queued jobs before you upgrade if the agent has
+  `delegate_to_agent`, a `delegation_tool()`, `ask_user` or
+  `deputy_read_tool_result`, which most agents with tools have. Their
+  descriptions changed, and a saved approval or job only resumes with the tools
+  it was saved with (#333).
+
 * `subagent_chat_activity()` works in apps that run the lead's replies
   themselves instead of through `shinychat::chat_server()`. Leave out `chat`:
   subagent tool calls then appear in the lead's `$stream_async()` stream that

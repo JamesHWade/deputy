@@ -30,7 +30,7 @@ test_that("on_tool_request enforces max_tool_calls from UsageLimits", {
   # Third call exceeds limit -- should call tool_reject
   expect_error(
     agent$.__enclos_env__$private$handle_tool_request(request),
-    "Run limit reached for tool calls"
+    "the limit on tool calls was reached"
   )
 })
 

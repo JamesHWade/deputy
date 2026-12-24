@@ -1308,6 +1308,9 @@ receive reviewer credentials and need maintainer review; keep this workflow on
 `claude.yml` workflow is separate. To review a later commit on an
 already-reviewed PR, comment `@claude review` or run `/code-review` locally.
 
+Read `dev/model-facing-text.md` before writing or changing any text Deputy
+sends to a model: tool descriptions, instructions during a run and refusals.
+
 See `dev/runtime-modules.md` for internal module boundaries and the documented
 size exception for the public Agent facade.
 

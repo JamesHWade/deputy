@@ -365,7 +365,7 @@ bind_delegation_host <- function(
       context
     )
     if (!S7::S7_inherits(result, PermissionResultAllow)) {
-      reason <- result$reason %||% "Denied by current lead policy."
+      reason <- result$reason %||% "This call is not allowed."
       child_private$record_run_event(child_private$agent_event(
         "permission",
         tool_call_id = context$tool_call_id,

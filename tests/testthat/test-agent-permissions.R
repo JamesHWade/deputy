@@ -371,7 +371,7 @@ test_that("Permission callback errors result in deny (fail-safe)", {
   })
 
   expect_s7_class(result, PermissionResultDeny)
-  expect_equal(result$reason, "Permission callback error")
+  expect_match(result$reason, "could not be checked", fixed = TRUE)
 })
 
 test_that("Permission callback invalid return results in deny", {
@@ -397,7 +397,7 @@ test_that("Permission callback invalid return results in deny", {
   })
 
   expect_s7_class(result, PermissionResultDeny)
-  expect_equal(result$reason, "Invalid callback result")
+  expect_match(result$reason, "could not be checked", fixed = TRUE)
 })
 
 test_that("Agent respects bash permission", {

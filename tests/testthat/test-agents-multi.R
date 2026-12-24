@@ -564,7 +564,7 @@ test_that("LeadAgent system prompt contains sub-agent info", {
   expect_true(grepl("coordinate tasks", prompt))
 
   # Should contain sub-agent section
-  expect_true(grepl("Available Sub-Agents", prompt))
+  expect_true(grepl("# Subagents", prompt, fixed = TRUE))
   expect_true(grepl("specialized_reader", prompt))
   expect_true(grepl("Reads and analyzes files carefully", prompt))
   expect_true(grepl("delegate_to_agent", prompt))
@@ -762,7 +762,7 @@ test_that("register_sub_agent preserves prompt content outside routing", {
   expect_match(prompt, "Retained house style", fixed = TRUE)
   expect_match(prompt, "second", fixed = TRUE)
   expect_length(
-    gregexpr("# Available Sub-Agents", prompt, fixed = TRUE)[[1L]],
+    gregexpr("# Subagents", prompt, fixed = TRUE)[[1L]],
     1L
   )
 })
@@ -770,9 +770,8 @@ test_that("register_sub_agent preserves prompt content outside routing", {
 test_that("register_sub_agent ignores user-authored routing headings", {
   user_section <- paste(
     "Base prompt",
-    "# Available Sub-Agents",
-    "These headings are user-authored instructions.",
-    "# End Available Sub-Agents",
+    "# Subagents",
+    "This heading is a user-authored instruction.",
     sep = "\n"
   )
   lead <- LeadAgent$new(
@@ -792,11 +791,11 @@ test_that("register_sub_agent ignores user-authored routing headings", {
   ))
 
   prompt <- lead$get_system_prompt()
-  expect_match(prompt, "user-authored instructions", fixed = TRUE)
+  expect_match(prompt, "user-authored instruction", fixed = TRUE)
   expect_match(prompt, "First generated helper", fixed = TRUE)
   expect_match(prompt, "Second generated helper", fixed = TRUE)
   expect_length(
-    gregexpr("# Available Sub-Agents", prompt, fixed = TRUE)[[1L]],
+    gregexpr("# Subagents", prompt, fixed = TRUE)[[1L]],
     2L
   )
   expect_length(

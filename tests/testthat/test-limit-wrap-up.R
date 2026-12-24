@@ -115,7 +115,7 @@ test_that("a tool-call limit gets the same answer request", {
   # trips second, so it is never what the model sees.
   expect_match(
     request_text(server$requests()[[3]]),
-    "Run limit reached for tool calls",
+    "Not run: the limit on tool calls was reached.",
     fixed = TRUE
   )
   expect_no_match(
@@ -3181,7 +3181,11 @@ test_that("multi-tool round hitting tool_call_limit preserves completed results 
   expect_tools_kept(requests)
   wrap_up_text <- request_text(requests[[2]])
   expect_match(wrap_up_text, "export-0042", fixed = TRUE)
-  expect_match(wrap_up_text, "Run limit reached for tool calls", fixed = TRUE)
+  expect_match(
+    wrap_up_text,
+    "Not run: the limit on tool calls was reached.",
+    fixed = TRUE
+  )
   expect_no_match(
     wrap_up_text,
     "Chat ended before the tool could be invoked",

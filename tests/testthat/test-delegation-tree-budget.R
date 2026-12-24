@@ -140,7 +140,7 @@ test_that("admission enforces depth, lifetime count, and live concurrency", {
   expect_identical(first$depth, 1L)
   expect_identical(first$root_agent_id, "root")
   expect_identical(tree$count, 1L)
-  expect_error(tree_admit(tree, "sibling"), "maximum concurrency")
+  expect_error(tree_admit(tree, "sibling"), "max_concurrency")
   expect_identical(tree$count, 1L)
 
   tree_settle(tree, "first")
@@ -153,7 +153,7 @@ test_that("admission enforces depth, lifetime count, and live concurrency", {
   expect_error(tree_admit(tree, "nested", "missing"), "unknown or settled")
   expect_identical(tree$count, 2L)
   tree_settle(tree, "second")
-  expect_error(tree_admit(tree, "third"), "maximum.*admitted")
+  expect_error(tree_admit(tree, "third"), "max_delegations")
   expect_identical(tree$count, 2L)
   expect_error(tree_admit(tree, "child", "second"), "unknown or settled")
 
@@ -166,7 +166,7 @@ test_that("admission enforces depth, lifetime count, and live concurrency", {
   tree_admit(depth_tree, "parent")
   expect_error(
     tree_admit(depth_tree, "child", "parent"),
-    "maximum depth"
+    "max_depth"
   )
   expect_identical(depth_tree$count, 1L)
 })
@@ -183,7 +183,7 @@ test_that("nested admissions count awaiting callers toward concurrency", {
   tree_admit(tree, "parent")
   child <- tree_admit(tree, "child", "parent")
   expect_identical(child$depth, 2L)
-  expect_error(tree_admit(tree, "sibling"), "maximum concurrency")
+  expect_error(tree_admit(tree, "sibling"), "max_concurrency")
 
   tree_settle(tree, "child")
   tree_settle(tree, "parent")

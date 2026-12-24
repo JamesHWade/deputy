@@ -168,7 +168,10 @@ make_delegation_tool <- function(
     name = name,
     description = description,
     arguments = list(
-      task = ellmer::type_string("New brief for this specialist")
+      task = ellmer::type_string(paste(
+        "The task, with everything the agent needs to know.",
+        "It sees this and its own earlier conversation, not yours."
+      ))
     ),
     annotations = ellmer::tool_annotations(
       read_only_hint = FALSE,

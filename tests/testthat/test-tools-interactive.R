@@ -84,7 +84,7 @@ expect_answers_rejected <- function(answers, message) {
   expect_s3_class(condition, "ellmer_tool_reject")
   expect_match(
     conditionMessage(condition),
-    "Failed to get user input: ",
+    "The questions were not answered: ",
     fixed = TRUE
   )
   expect_match(conditionMessage(condition), message, fixed = TRUE)
@@ -794,7 +794,7 @@ test_that("tool_ask_user handles callback errors gracefully", {
 
   expect_error(
     tool_ask_user(interaction_test_questions()),
-    "Failed to get user input.*Callback error"
+    "The questions were not answered: Callback error: modal cancelled. You"
   )
 })
 
@@ -1042,7 +1042,7 @@ test_that("a promise for answers in the wrong shape becomes a tool rejection", {
   expect_s3_class(failure, "ellmer_tool_reject")
   expect_match(
     conditionMessage(failure),
-    "Failed to get user input: The handler's answer to \"Which format?\" must be a character vector",
+    "The questions were not answered: The handler's answer to \"Which format?\" must be a character vector",
     fixed = TRUE
   )
 })
@@ -1065,7 +1065,7 @@ test_that("a rejected promise handler becomes a tool rejection", {
   expect_s3_class(failure, "ellmer_tool_reject")
   expect_match(
     conditionMessage(failure),
-    "Failed to get user input: dialog closed"
+    "The questions were not answered: dialog closed. You can ask"
   )
 })
 
@@ -1187,7 +1187,7 @@ test_that("a subagent's model is told when human_input answers are malformed", {
 
   expect_match(
     sent_tool_results(server, 2L),
-    "Failed to get user input: The handler's answer to \"Which format?\" must be a character vector, not numeric.",
+    "The questions were not answered: The handler's answer to \"Which format?\" must be a character vector, not numeric. You can ask",
     fixed = TRUE
   )
 })

@@ -113,6 +113,12 @@ several tasks in one turn, they can run concurrently. The lead waits either
 way; to let its model keep working while a specialist runs, see
 [Background tasks](background-tasks.html).
 
+The tool already tells the model that delegating pays off for a sizable task
+that stands on its own, and that a subagent sees only its own instructions and
+the task it is sent. Use the lead's `system_prompt` to say which work in your
+app to hand over, and each definition's `description` to say what that
+subagent is for.
+
 ### Choose each subagent's model
 
 `model` accepts three forms:
@@ -188,10 +194,10 @@ current permissions, so narrowing the lead mid-run narrows its subagents too.
 Subagents spend from the lead run's budget. Each delegated task gets whatever
 is left of the lead's `UsageLimits`, further capped by the definition's
 `max_requests`, and its usage is added to the lead's `result$usage`. When the
-model delegates several tasks at once, each reserves its share before it
-starts, so together they can't overspend. A subagent that reaches its limit
-answers with what it has, like any other run, and the lead always keeps one
-request back so that it can answer too.
+model delegates several tasks in one turn, they share what is left equally, so
+together they can't overspend. What a task doesn't use goes back to the lead. A
+subagent that reaches its limit answers with what it has, like any other run,
+and the lead always keeps one request back so that it can answer too.
 
 A few things subagents can't do. They can't use tools that run on the
 provider's side, because Deputy can't check those calls. They can't pause for

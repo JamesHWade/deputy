@@ -147,7 +147,7 @@ test_that("invalid permission callback values still deny execution", {
       "invalid type"
     )
     expect_s7_class(result, PermissionResultDeny)
-    expect_identical(result$reason, "Invalid callback result")
+    expect_match(result$reason, "could not be checked", fixed = TRUE)
   }
 })
 

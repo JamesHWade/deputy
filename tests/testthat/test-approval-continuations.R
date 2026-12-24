@@ -624,11 +624,8 @@ test_that("completed and denied operations cannot be replayed by a subsequent mo
   requests <- fixture$server$requests()
   expect_length(requests, 3L)
   results <- tail(approval_wire_results(requests[[3L]]), 2L)
-  expect_true(all(vapply(
-    results,
-    function(result) grepl("already executed or denied", result$content),
-    logical(1)
-  )))
+  expect_match(results[[1L]]$content, "this same call has already run")
+  expect_match(results[[2L]]$content, "this same call was denied")
 })
 
 test_that("a refused reused tool ID preserves the original effect receipt", {
@@ -682,7 +679,7 @@ test_that("permission denials before suspension survive a later callback allowan
   expect_identical(fixture$effects$values, "b")
   expect_identical(attempts, 1L)
   result <- tail(approval_wire_results(fixture$server$requests()[[3L]]), 1L)
-  expect_match(result[[1L]]$content, "already executed or denied")
+  expect_match(result[[1L]]$content, "this same call was denied")
 })
 
 test_that("permission denials during resume are persisted before a model retry", {
@@ -717,7 +714,7 @@ test_that("permission denials during resume are persisted before a model retry",
     signature %in% approval_store_read(fixture$path)$denied_signatures
   )
   result <- tail(approval_wire_results(fixture$server$requests()[[3L]]), 1L)
-  expect_match(result[[1L]]$content, "already executed or denied")
+  expect_match(result[[1L]]$content, "this same call was denied")
 })
 
 check_interrupted_approval <- function(abrupt = FALSE) {
@@ -937,7 +934,7 @@ test_that("denials remain effective across subsequent approval continuations", {
       next_pending$source$path,
       "approve"
     ),
-    "already executed or denied"
+    "this same call was denied"
   )
   expect_identical(trimws(completed$response), "finished")
   expect_identical(fixture$effects$values, c("a", "d"))
@@ -945,7 +942,7 @@ test_that("denials remain effective across subsequent approval continuations", {
     tail(approval_wire_results(fixture$server$requests()[[4L]]), 1L)[[
       1L
     ]]$content,
-    "already executed or denied"
+    "this same call was denied"
   )
 })
 

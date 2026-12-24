@@ -224,7 +224,7 @@ test_that("instruction and manifest bounds fail before any paid request", {
     error = identity
   )
   expect_identical(error$reason, "oversized")
-  expect_match(conditionMessage(error), "Initial manifest exceeds")
+  expect_match(conditionMessage(error), "limit of 1024 bytes")
   expect_length(state$started, 0L)
   source <- source_record(text = strrep("x", 2048))
   lead <- input_test_lead(state, list(source), delegation_max_bytes = 1024)
@@ -535,7 +535,10 @@ test_that("encoded framing counts toward admission before dispatch", {
     error = identity
   )
   expect_identical(error$reason, "oversized")
-  expect_match(conditionMessage(error), "Prepared message exceeds")
+  expect_match(
+    conditionMessage(error),
+    "The task and its evidence are over the limit"
+  )
   expect_length(state$started, 0L)
 })
 

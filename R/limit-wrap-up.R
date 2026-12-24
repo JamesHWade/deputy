@@ -61,11 +61,14 @@ limit_wrap_up_message <- function(status) {
     ),
     wrap_up_requested = if (isTRUE(status$before_work)) {
       paste(
-        status$host_reason %||% "You were asked to stop working.",
-        "You were asked to answer before gathering anything,",
-        "so tool calls are not run.",
-        "Answer now from what you already know,",
-        "and say what you could not check or finish."
+        c(
+          status$host_reason,
+          "You were asked to answer before gathering anything,",
+          "so tool calls are not run.",
+          "Answer now from what you already know,",
+          "and say what you could not check or finish."
+        ),
+        collapse = " "
       )
     } else {
       paste(
@@ -75,6 +78,27 @@ limit_wrap_up_message <- function(status) {
       )
     },
     limit_wrap_up_instruction
+  )
+}
+
+# What a call refused at a limit is told: that it did not run, and why. The
+# counts, and what a host could change, are in usage_limit_message(), which
+# goes to the host. The run ends or asks for an answer next, so there is
+# nothing the model could do instead.
+limit_refusal <- function(status) {
+  switch(
+    status$reason,
+    # Says that the call was not run and gives the host's own reason.
+    wrap_up_requested = status$message,
+    time_limit = "Not run: the time limit was reached.",
+    tool_loop = paste(
+      "Not run: a tool kept returning the same result,",
+      "so tool calls are no longer run."
+    ),
+    cost_unavailable = paste(
+      "Not run: the cost of this run could not be worked out, so it stopped."
+    ),
+    paste0("Not run: the limit on ", status$label, " was reached.")
   )
 }
 
