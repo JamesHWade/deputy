@@ -679,17 +679,17 @@ ConsoleToolBridge <- R6::R6Class(
     },
 
     start_call = function(active, call) {
-      refuse <- function(code, message) {
+      reply_error <- function(code, message) {
         private$reply(call, error = list(code = code, message = message))
       }
       if (is.null(active$dispatch)) {
-        return(refuse(
+        return(reply_error(
           "unavailable",
           "The agent's tools can be called only while the agent runs `send`."
         ))
       }
       if (length(call$args)) {
-        return(refuse(
+        return(reply_error(
           "invalid_arguments",
           paste0("Pass arguments to `", call$name, "` by name.")
         ))

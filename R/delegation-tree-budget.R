@@ -75,7 +75,7 @@ tree_run_id <- function(private) {
 tree_require_limits <- function(usage_limits) {
   if (!S7::S7_inherits(usage_limits, UsageLimits)) {
     conversation_abort(
-      "{.arg usage_limits} must be an explicit UsageLimits object."
+      "`usage_limits` must be an explicit UsageLimits object."
     )
   }
   max_requests <- S7::prop(usage_limits, "max_requests")
@@ -87,7 +87,7 @@ tree_require_limits <- function(usage_limits) {
       !is.finite(max_requests)
   ) {
     conversation_abort(
-      "A delegation tree requires a finite {.field max_requests} limit."
+      "A delegation tree requires a finite `max_requests` limit."
     )
   }
   usage_limits

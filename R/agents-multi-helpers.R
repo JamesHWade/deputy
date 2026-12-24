@@ -270,7 +270,7 @@ lead_build_subagent_chat <- function(
             } else {
               "Could not use model {.val {def$model}} on the parent's provider for sub-agent {.val {def$name}}"
             },
-            "x" = conditionMessage(e),
+            "x" = "{conditionMessage(e)}",
             "i" = "Please specify an explicit {.arg model} in {.fn agent_definition}"
           ),
           call = call
@@ -288,7 +288,7 @@ lead_build_subagent_chat <- function(
         c(
           "Failed to create chat for sub-agent {.val {def$name}}",
           "x" = "Invalid model: {.val {def$model}}",
-          "i" = conditionMessage(e)
+          "i" = "{conditionMessage(e)}"
         ),
         call = call
       )
@@ -492,18 +492,10 @@ lead_derive_subagent_permissions <- function(
     cli_abort(
       c(
         "Sub-agent permission mode cannot change under the lead policy",
-        "x" = paste0(
-          "Lead mode ",
-          existing$mode,
-          " cannot delegate with mode ",
-          requested_mode,
-          "."
-        ),
+        "x" = "Lead mode {existing$mode} cannot delegate with mode {requested_mode}.",
         "i" = paste0(
-          "Use mode ",
-          existing$mode,
-          ", then tighten the child with disallowed_tools or ",
-          "max_requests."
+          "Use mode {existing$mode}, then tighten the child with ",
+          "disallowed_tools or max_requests."
         )
       ),
       call = call
@@ -565,7 +557,7 @@ lead_filter_disallowed_tools <- function(tools, disallowed_tools) {
         cli_warn(c(
           "Dropping tool {.val {label}} because its name could not be read.",
           "i" = "Tool object class: {.cls {class(tool)}}.",
-          "x" = conditionMessage(name$error)
+          "x" = "{conditionMessage(name$error)}"
         ))
         return(FALSE)
       }

@@ -40,10 +40,8 @@ validate_deputy_id <- function(id, argument = "id") {
   ) {
     cli::cli_abort(
       paste0(
-        "{.arg ",
-        argument,
-        "} must be one non-empty identifier containing only letters, ",
-        "numbers, dots, underscores, or hyphens"
+        "{.arg {argument}} must be one non-empty identifier containing only ",
+        "letters, numbers, dots, underscores, or hyphens"
       ),
       class = c("deputy_id_error", "deputy_error")
     )

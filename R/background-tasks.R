@@ -3,8 +3,13 @@
 # continuation; this file only keeps the owner's task registry, decides when
 # each tool call resolves, and joins the tasks when the owner's pass ends.
 
+# `message` is plain text, not a cli template.
 background_abort <- function(message, ...) {
-  abort_deputy(message, class = c("background_task", "conversation"), ...)
+  abort_deputy(
+    cli_escape(message),
+    class = c("background_task", "conversation"),
+    ...
+  )
 }
 
 #' Create tools for running retained agents in the background

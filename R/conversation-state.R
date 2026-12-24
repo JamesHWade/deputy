@@ -612,7 +612,7 @@ ConversationState <- R6::R6Class(
             fail(
               c(
                 "Invalid session file - cleared tool results are malformed",
-                "x" = conditionMessage(error)
+                "x" = cli_escape(conditionMessage(error))
               ),
               parent = error
             )

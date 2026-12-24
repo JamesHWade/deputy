@@ -4,8 +4,9 @@
 # pruning. The OS lock protects writers throughout execution and maintenance.
 approval_store_locks <- new.env(parent = emptyenv())
 
+# `message` is plain text, not a cli template.
 approval_store_abort <- function(message, reason = "invalid_store") {
-  abort_deputy(message, class = "approval_error", reason = reason)
+  abort_deputy(cli_escape(message), class = "approval_error", reason = reason)
 }
 
 approval_store_limit <- function(max_bytes) {

@@ -1,5 +1,6 @@
 # File checkpoint journal used by agent tool callbacks.
 
+# `message` is plain text, not a cli template: it names paths a model chose.
 file_checkpoint_abort <- function(
   message,
   path_error = FALSE,
@@ -13,7 +14,7 @@ file_checkpoint_abort <- function(
     classes <- c("deputy_file_checkpoint_limit_error", classes)
   }
 
-  cli::cli_abort(message, class = classes)
+  cli::cli_abort(cli_escape(message), class = classes)
 }
 
 file_checkpoint_byte_limit <- function(value, argument) {

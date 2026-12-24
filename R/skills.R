@@ -235,7 +235,7 @@ load_skill_tools <- function(skill_path, tool_specs) {
       error = function(e) {
         cli_warn(c(
           "Error loading tool from {.path {spec$file}}",
-          "x" = e$message
+          "x" = "{conditionMessage(e)}"
         ))
       }
     )
@@ -346,7 +346,7 @@ skills_list <- function(path = "skills") {
           error = function(e) {
             cli_warn(c(
               "Failed to parse SKILL.yaml in {.path {dir}}",
-              "x" = e$message,
+              "x" = "{conditionMessage(e)}",
               "i" = "Using directory name as skill name"
             ))
           }
@@ -442,7 +442,7 @@ parse_markdown_frontmatter <- function(path) {
     error = function(e) {
       cli::cli_warn(c(
         "Failed to parse YAML frontmatter in {.path {path}}",
-        "x" = e$message
+        "x" = "{conditionMessage(e)}"
       ))
       list()
     }
@@ -486,7 +486,7 @@ agent_load_skill <- function(
       if (!grepl("no provider|not configured", e$message, ignore.case = TRUE)) {
         cli_warn(c(
           "Could not determine provider for skill validation",
-          "x" = e$message,
+          "x" = "{conditionMessage(e)}",
           "i" = "Provider compatibility check will be skipped"
         ))
       }
