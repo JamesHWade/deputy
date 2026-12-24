@@ -383,16 +383,19 @@ ConversationState <- R6::R6Class(
       invisible(NULL)
     },
 
+    # NULL when the summary was the whole prompt, or there was none: a Chat
+    # given "" sends an empty system prompt.
     prompt_without_summary = function(chat) {
-      prompt <- chat$get_system_prompt() %||% ""
-      if (is.null(private$.summary)) {
+      prompt <- chat$get_system_prompt()
+      if (is.null(prompt) || is.null(private$.summary)) {
         return(prompt)
       }
       parts <- conversation_state_prompt_parts(prompt)
       if (is.null(parts) || !identical(parts$summary, private$.summary)) {
         return(prompt)
       }
-      paste0(parts$before, parts$after)
+      rest <- paste0(parts$before, parts$after)
+      if (nzchar(rest)) rest
     },
 
     microcompact = function(

@@ -389,6 +389,8 @@
   for subagents and in read-only mode. `agent$load_skill()` still puts a
   skill's text in the system prompt, for skills that apply to every task
   (#328).
+* An agent without a system prompt no longer sends an empty one after
+  `$set_turns()`, which shinychat calls when it reopens a conversation (#355).
 
 * `Agent$set_system_prompt()` keeps the compaction summary at the end of the
   new prompt, as compaction put it there, so changing the prompt after a
