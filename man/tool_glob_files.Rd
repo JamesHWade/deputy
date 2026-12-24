@@ -22,7 +22,9 @@ A text listing of matching paths, relative to \code{path}.
 \description{
 A tool that finds files and directories matching a glob pattern such as
 \code{"*.R"} or \code{"R/*.R"}. \code{*} and \verb{?} don't match \code{/}; \verb{**} matches across
-directories. It shows up to 500 paths and says how many it left out.
+directories, so \code{"R/**/*.R"} finds files in \code{R} and in every directory
+under it. It shows up to 500 paths and says how many it left out. A
+\code{.git} directory is left out unless \code{pattern} or \code{path} names it.
 }
 \examples{
 directory <- tempfile()

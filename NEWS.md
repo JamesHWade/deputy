@@ -429,6 +429,12 @@
   output so far, and `run_r_code` also returns messages and warnings. The
   preview of a saved result shows its end as well as its beginning (#330).
 
+* `glob_files` finds files at every level when a pattern has `**/`:
+  `"**/*.R"` used to miss `a.R` in the directory itself. `glob_files` and
+  `grep_files` leave out `.git`, which can hold credentials, unless the call
+  names it. `write_file` no longer adds a second newline to text that already
+  ends with one (#330).
+
 * Code that calls these tools directly needs changes. `tool_read_file()`
   returns numbered lines, and one string for a PDF instead of a list.
   `tool_run_bash()` and `tool_run_r_code()` return an
