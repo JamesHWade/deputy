@@ -66,6 +66,19 @@
   per conversation and restore it before each run. `$save_session()` and
   `$load_session()` now use them and work as before.
 
+* ellmer's `parallel_chat()` and `batch_chat()` functions, including the
+  `_text()`, `_structured()` and `_completed()` ones, now give an error when
+  you pass them an agent. They used to run outside it: a tool the agent's
+  permissions deny ran anyway, no hook was called, and no usage was counted.
+  Use one agent per prompt with `$run_async()`, or `$parallel_delegate()` on a
+  `LeadAgent`. If you don't need the agent's permissions, pass a separate
+  ellmer Chat (#335).
+
+* An agent's tools no longer run for a model the agent isn't talking to, for
+  example when you give `agent$get_tools()` to another Chat, or pass the Chat
+  you made the agent from to `parallel_chat()`. That model is told the call was
+  refused. Calling a tool from your own code still works (#335).
+
 * `Agent$compaction_summary()` returns the summary that compaction added to
   the system prompt, or `NULL` if there is none.
 

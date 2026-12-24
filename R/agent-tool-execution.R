@@ -146,10 +146,46 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
     # Trusted tools run only as the tool of ellmer's active request, so host
     # code or another tool cannot claim a pending governed call or publish.
     tool_invocation_id = function(tool, arguments) {
-      if (is.null(trusted_result_type(private$.trusted_results, tool@name))) {
+      if (!is.null(trusted_result_type(private$.trusted_results, tool@name))) {
+        return(trusted_invocation_id(tool))
+      }
+      if (!is.null(composition_tool_owner(tool))) {
         return(composition_invocation_id(tool, arguments))
       }
-      trusted_invocation_id(tool)
+      private$claim_allowed_request(tool)
+      NULL
+    },
+
+    # A call a model asks for runs only after this Agent allowed it. ellmer's
+    # `parallel_chat()`, or another Chat that was given this Agent's tools,
+    # calls them without asking. Host code may call a tool itself: then no
+    # request for that tool is being answered.
+    claim_allowed_request = function(tool) {
+      request <- active_tool_request(tool)
+      if (is.null(request)) {
+        return(invisible(NULL))
+      }
+      # Calls can share an ID, so each allowed request is used once.
+      allowed <- vapply(
+        private$allowed_requests,
+        identical,
+        logical(1),
+        tool_request_key(request)
+      )
+      if (!any(allowed)) {
+        abort_permission_denied(
+          c(
+            "The call to {.val {tool@name}} wasn't checked by the agent the tool belongs to, so it didn't run.",
+            "i" = "Run the agent itself, for example with {.code $run_sync()}, or give this Chat its own copy of the tool."
+          ),
+          tool_name = tool@name,
+          permission_mode = self$permissions$mode
+        )
+      }
+      private$allowed_requests <- private$allowed_requests[
+        -which(allowed)[[1L]]
+      ]
+      invisible(NULL)
     },
 
     execute_tool = function(tool, arguments, execution_id = NULL) {

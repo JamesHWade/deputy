@@ -291,6 +291,14 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         # must not leave correlation for a later delegation to claim.
         private$queue_delegation(record)
 
+        # Nested calls start from their own dispatcher, not from the tool.
+        if (is.null(nested_context)) {
+          private$allowed_requests <- c(
+            private$allowed_requests,
+            list(tool_request_key(request))
+          )
+        }
+
         # Allow the tool to proceed
         invisible(NULL)
       }

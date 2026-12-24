@@ -324,5 +324,12 @@ or `~/.ssh/`. A `file_write` directory doesn't limit reads. To keep the model
 away from particular files, refuse their paths in `can_use_tool`, or run the
 agent as a user that can't read them.
 
+Permissions, hooks and usage limits apply when the agent itself talks to the
+model, through methods such as `$run_sync()`, `$chat()` and `$stream_async()`.
+ellmer's `parallel_chat()` and `batch_chat()` functions don't go through the
+agent, so they give an error when you pass them one. To send many prompts, use
+one agent per prompt with `$run_async()`, or
+[ask several subagents at once](multi-agent.html#ask-several-subagents-at-once).
+
 To make sure the results you show a user come from one trusted tool rather than
 from model text, see [Trusted mini-agents](trusted-mini-agents.html).

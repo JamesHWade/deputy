@@ -1465,7 +1465,11 @@ Agent <- R6::R6Class(
       invisible(self)
     },
 
-    #' @description Get the registered tools, as ellmer's `$get_tools()` does.
+    #' @description
+    #' Get the registered tools, as ellmer's `$get_tools()` does. Calling one
+    #' of them from your own code runs it without the agent's permissions,
+    #' hooks or limits. If you give them to another Chat, the calls its model
+    #' makes are refused, because the agent can't check them.
     #' @return A named list of ellmer tool definitions.
     get_tools = function() {
       private$.chat$get_tools()
@@ -1527,6 +1531,7 @@ Agent <- R6::R6Class(
     #' @description Get the ellmer provider.
     #' @return An ellmer provider object.
     get_provider = function() {
+      refuse_ellmer_batch_helper(self)
       private$.chat$get_provider()
     },
 
@@ -2569,6 +2574,9 @@ Agent <- R6::R6Class(
       tool_started_at = list(),
       tool_event_overrides = list(),
       tool_call_records = list(),
+      # Requests the policy and hooks allowed whose tools haven't started
+      # (claim_allowed_request()).
+      allowed_requests = list(),
       pending_delegations = list(),
       original_tool_results = list(),
       trusted_arguments = list(),

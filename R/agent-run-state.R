@@ -153,6 +153,9 @@ initialize_agent_run <- function(
   # Initialize lazily on first consumption. Merely constructing and
   # abandoning a stream must not reserve this Agent forever.
   reset_run_private_state(private)
+  # Not reset when a run finishes: a call allowed just before a stop still
+  # starts after it.
+  private$allowed_requests <- list()
   private$current_usage_limits <- limits
   private$current_usage_baseline <- agent_usage_snapshot(private$.chat)
   state$turns_before <- length(private$.chat$get_turns())

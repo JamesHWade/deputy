@@ -1,5 +1,61 @@
 # Model dispatch governance. ellmer owns provider IO and transport retries.
 
+# Exported ellmer functions that take a Chat's provider, turns and tools and
+# then make the requests and run the tools themselves. The ones that call the
+# Chat's own `$chat()` or `$stream_async()`, such as `live_console()`, work
+# with an Agent.
+ellmer_batch_helpers <- c(
+  "parallel_chat",
+  "parallel_chat_text",
+  "parallel_chat_structured",
+  "batch_chat",
+  "batch_chat_text",
+  "batch_chat_structured",
+  "batch_chat_completed"
+)
+
+# All of them ask the Chat for its provider before they send anything. Refuse
+# when the call in progress was given this Agent. An Agent used further down,
+# such as by a tool of the Chat it was given, isn't affected.
+refuse_ellmer_batch_helper <- function(agent) {
+  exported <- intersect(ellmer_batch_helpers, getNamespaceExports("ellmer"))
+  helpers <- lapply(exported, getExportedValue, ns = "ellmer")
+  for (frame in seq_len(sys.nframe())) {
+    called <- vapply(helpers, identical, logical(1), sys.function(frame))
+    if (!any(called)) {
+      next
+    }
+    env <- sys.frame(frame)
+    # The argument can be what is being evaluated now, which is an error to
+    # read: then the Agent isn't the argument, but was used to make it.
+    chat <- tryCatch(env$chat, error = function(error) NULL)
+    if (!identical(chat, agent)) {
+      next
+    }
+    name <- exported[called][[1L]]
+    abort_deputy(
+      c(
+        "{.fn ellmer::{name}} can't use an {.cls Agent}.",
+        "x" = paste(
+          "It works outside the agent, so the agent's permissions, hooks and",
+          "usage limits wouldn't apply."
+        ),
+        "i" = paste(
+          "Use one agent per prompt with {.code $run_async()}, or",
+          "{.code $parallel_delegate()} on a {.cls LeadAgent}."
+        ),
+        "i" = paste(
+          "If you don't need the agent's permissions, pass a separate ellmer",
+          "Chat."
+        )
+      ),
+      class = "unsupported_helper",
+      call = env
+    )
+  }
+  invisible(NULL)
+}
+
 normalize_fallback_chats <- function(
   chats,
   primary,

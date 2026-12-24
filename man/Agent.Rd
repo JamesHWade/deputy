@@ -1542,7 +1542,10 @@ summary.}
 \if{html}{\out{<a id="method-Agent-get_tools"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-get_tools}{}}}
 \subsection{\code{Agent$get_tools()}}{
-  Get the registered tools, as ellmer's \verb{$get_tools()} does.
+  Get the registered tools, as ellmer's \verb{$get_tools()} does. Calling one
+of them from your own code runs it without the agent's permissions,
+hooks or limits. If you give them to another Chat, the calls its model
+makes are refused, because the agent can't check them.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_tools()}

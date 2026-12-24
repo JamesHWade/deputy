@@ -75,10 +75,9 @@ runtime_wrap_tool <- function(
         tool_name,
         arguments
       )
-      execution_id <- begin_execution(
-        tool_name,
-        invocation_id(original, arguments)
-      )
+      # Evaluated first: it can refuse the call, which must not start then.
+      invocation <- invocation_id(original, arguments)
+      execution_id <- begin_execution(tool_name, invocation)
       value <- execute(original, arguments, execution_id)
       if (promises::is.promising(value)) {
         # A call the run stopped waiting for has no result to process.
@@ -126,6 +125,25 @@ runtime_tool_arguments <- function(tool) {
   ignored <- setdiff(names(formals(tool)), c(names(arguments), "..."))
   arguments[ignored] <- rep(list(ellmer::type_ignore()), length(ignored))
   arguments
+}
+
+# The model's request that `tool` is answering now, or NULL when the call came
+# from R code. ellmer sets the context around every tool a model asks for.
+active_tool_request <- function(tool) {
+  context <- tryCatch(ellmer::tool_context(), error = function(error) NULL)
+  request <- context$request
+  if (
+    !inherits(request, "ellmer::ContentToolRequest") ||
+      is.null(request@tool) ||
+      !identical(runtime_source_tool(request@tool), tool)
+  ) {
+    return(NULL)
+  }
+  request
+}
+
+tool_request_key <- function(request) {
+  list(id = request@id, name = request@name, arguments = request@arguments)
 }
 
 resolve_runtime_tool_arguments <- function(tool_name, arguments, working_dir) {

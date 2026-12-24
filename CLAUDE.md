@@ -42,7 +42,7 @@ deputy/
 │   ├── approval-record.R    # S7 approval inspection and portable control records
 │   ├── approval-store.R     # Locked immutable approval revisions
 │   ├── approval-review.R    # Shiny module for reviewing a pending tool call
-│   ├── agent-requests.R    # Public ellmer callbacks and explicit fallback
+│   ├── agent-requests.R    # Public ellmer callbacks, explicit fallback and refused ellmer batch functions
 │   ├── agents-multi.R      # LeadAgent for multi-agent orchestration
 │   ├── agents-multi-helpers.R # LeadAgent internal prompt, child setup and policy helpers
 │   ├── owned-conversations.R # Retained specialist handles, leases and release
@@ -675,6 +675,15 @@ and plan modes admit an agent's own delegation tools (a LeadAgent's
 tool call is rechecked against the caller's current policy, and in a graph
 every ancestor's. Each is identified by a private marker, not its name. See
 ADR-0031.
+
+ellmer's `parallel_chat*()` and `batch_chat*()` take a Chat's provider, turns
+and tools and run their own loop. `Agent$get_provider()` refuses when one of
+them was given that Agent (`refuse_ellmer_batch_helper()`, matched on ellmer's
+exported functions and their `chat` argument). The backstop doesn't depend on
+the caller: `handle_tool_request()` records each request it allows, and a
+wrapped tool that is answering a model's request (`ellmer::tool_context()`)
+must claim one (`claim_allowed_request()`) or it doesn't run. A tool host code
+calls itself has no such request and runs as an ordinary function.
 
 ### AgentDefinition Routing
 
