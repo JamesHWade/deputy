@@ -313,7 +313,8 @@
   text reference. `ContextPolicy()`'s image limits, 2 MiB and 4 images for
   each result, now apply however a tool returns its images, and PDFs and other
   files count toward the 2 MiB. Over a limit, a note tells the model what was
-  left out (#329).
+  left out. A PDF inside an `ellmer::ContentToolResult()` had no limit before:
+  raise `max_tool_result_image_bytes` if your tools return larger ones (#329).
 
 * `Agent$resolve_tool_result()` returns content objects as the tool returned
   them, not inside a list with `kind` and `content` (#329).
