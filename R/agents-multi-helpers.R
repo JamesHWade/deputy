@@ -49,6 +49,7 @@ lead_check_definition_boundary <- function(
   private,
   definition,
   chat,
+  left = list(),
   call = rlang::caller_env()
 ) {
   if (
@@ -57,7 +58,7 @@ lead_check_definition_boundary <- function(
   ) {
     check_subagent_boundary(
       definition,
-      chat_request_settings(chat),
+      lead_settings_for(definition, chat, left),
       call = call
     )
   }

@@ -244,6 +244,17 @@ test_that("a fallback doesn't change where a subagent's requests go", {
   expect_length(requests, 1L)
   expect_identical(requests[[1L]]$body$inference_geo, "us")
   expect_identical(requests[[1L]]$headers[["x-api-key"]], "host-key")
+
+  # The same definition can still be registered, and one that would leave both
+  # endpoints still can't.
+  lead$register_sub_agent(subagent_on("anthropic/claude-small"), replace = TRUE)
+  expect_error(
+    lead$register_sub_agent(
+      subagent_on("google_gemini/gemini-4-neon"),
+      replace = TRUE
+    ),
+    class = "deputy_delegation_binding"
+  )
 })
 
 test_that("a connection made for one model keeps the lead's endpoint or is refused", {
