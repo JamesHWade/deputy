@@ -60,9 +60,9 @@ An agent runs one task at a time, so a task for a busy agent waits its turn.
 Tasks belong to the run that started them. When the owner's model stops,
 tasks that are still waiting or running are cancelled and the run waits for
 them to stop, so its usage includes theirs. The exception is an owner run
-that stops to answer without tools, because \code{owner$request_wrap_up()} was
-called or a limit with \code{on_exceed = "wrap_up"} was reached: its running
-tasks are asked to wrap up too, and the run waits up to a minute
+that stops to answer without tools, at a limit or because
+\code{owner$request_wrap_up()} was called: its running tasks are asked to wrap up
+too, and the run waits up to a minute
 (\code{options(deputy.wrap_up_grace = )}, in seconds) for their answers, which it passes to the model with every other task it had not
 collected. Tasks still running after that are cancelled, and tasks still
 waiting for their agent never start. Use \code{owner$background_tasks()}
@@ -77,9 +77,12 @@ each from several subagents with no tools. See
 \section{Budgets}{
 
 Each task's \code{usage_limits} are set aside from the owner's run when the task
-starts and returned, less what the task used, when it finishes. The owner's
-own requests and tool calls can't use what is set aside, so together they
-stay within the run's request and tool-call limits. A task that would leave
+starts and returned, less what the task used, when it finishes. That
+includes one more request, for the task to answer if it reaches its limit,
+unless its \code{on_exceed} is \code{"stop"}: a task limited to 3 requests sets aside
+4. The owner's own requests and tool calls can't use what is set aside, so
+together they stay within the run's request and tool-call limits, plus the
+owner's own answer request. A task that would leave
 the owner nothing under one of its run's limits is refused, so give
 \code{usage_limits} a value for each limit the owner's run has. Token and cost
 limits are checked after each response, so the owner and each running task

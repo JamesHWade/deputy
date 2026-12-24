@@ -63,9 +63,40 @@ the override. This is configuration resolution, not an authority intersection.
 Delegation still subtracts current usage and outstanding reservations, then
 intersects the remaining request allowance with the child definition. Parallel
 waves divide remaining token and cost budgets into separate child values and
-release reservations on settlement. Source limits remain unchanged. Child
-limits use stop behavior; the aggregate retains its configured stop/error
-behavior. An Agent's default limits remain read-only after construction.
+release reservations on settlement. Source limits remain unchanged. The
+limits of a parallel wave's children use stop behavior; the aggregate retains
+its configured stop/error behavior. An Agent's default limits remain read-only
+after construction.
+
+### Answering at a limit is the default (#332, 2026-12-23)
+
+`on_exceed` defaults to `"wrap_up"`. A request, tool-call or time limit used
+to end a run without an answer after its work had been paid for. The host who
+sets a limit now gets an answer for one request more; `"stop"` is the hard
+ceiling. Token and cost limits still stop hard.
+
+Request accounting stays exact. A child's allowance is its `max_requests` plus
+its answer request, taken from what its lead has left, so a lead and all its
+delegates stay within the lead's `max_requests` plus the lead's own answer
+request. A lead with one request left gives a child that one with stop
+behavior. Before this, a child given the whole remainder used the lead's answer
+request for its own.
+
+The default does not reach places where the extra request has no one to answer
+or no room: `parallel_delegate()` children make one request with no tools; a
+structured run's product is its value; an agent with an `approval_dir` pauses
+for approval instead; and a delegation graph's shared budget is a ceiling its
+members cannot see, so no answer request is made once it is spent. A graph
+route follows its own limits, and `"stop"` on the graph applies to its routes.
+
+A run that repeats itself is told before it is stopped. The third and fourth
+identical results carry a note, added as the tool returns so that no earlier
+turn is edited, and the fifth ends the run as `"tool_loop"`. By then the model
+has read the note twice. Hooks and trusted results receive the tool's own
+value. Annotations about effects cannot tell polling from being stuck, so a
+tool says that it polls with `polling_hint`.
+
+The model is not shown its budget. It is told when it is time to answer.
 
 Request and tool boundaries still enforce discrete counts, except that calls
 the provider runs are known only from its response, so one response can exceed

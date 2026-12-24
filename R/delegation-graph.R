@@ -278,14 +278,14 @@ graph_validate_routes <- function(routes, nodes, agents, graph_limits) {
         normalize_usage_limits(spec$usage_limits),
         error = function(error) graph_abort(conditionMessage(error))
       )
-      # An opt-in on the graph covers its routes. The shared ceiling is
+      # A hard stop on the graph covers its routes. The shared ceiling is
       # checked separately at model dispatch, including during wrap-up.
       if (
-        identical(graph_limits$on_exceed, "wrap_up") &&
-          identical(limits$on_exceed, "stop")
+        identical(graph_limits$on_exceed, "stop") &&
+          identical(limits$on_exceed, "wrap_up")
       ) {
         fields <- S7::props(limits)
-        fields$on_exceed <- "wrap_up"
+        fields$on_exceed <- "stop"
         limits <- do.call(UsageLimits, fields)
       }
       normalized_specs[[tool_name]] <- list(

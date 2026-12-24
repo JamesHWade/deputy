@@ -231,14 +231,9 @@ limit is then checked against the cost that is known. Likewise,
 `result$cost$missing` counts those responses; `result$usage$known_cost_usd`
 is the cost of the ones that could.
 
-By default a limit returns an `AgentResult` with the reason in `stop_reason`
-and a `RunEndingLimit` in `ending`, which holds the figure reached and the
-figure allowed.
-With `UsageLimits(on_exceed = "error")`, it signals an error instead, and
-`agent$last_run()` still holds the partial result.
-
-Deputy also stops a run with `"tool_loop"` when the model makes the same tool
-call three times in a row and gets the same result each time.
+A run that reaches a limit returns an `AgentResult` with the reason in
+`stop_reason` and a `RunEndingLimit` in `ending`, which holds the figure
+reached and the figure allowed.
 
 Subagents get the lead agent's remaining budget, further limited by their own
 definition, and at most the lead's remaining time. See
@@ -246,22 +241,67 @@ definition, and at most the lead's remaining time. See
 
 ### Answer with what it has
 
-A run stopped by a limit has no answer, only whatever text had streamed and,
-in the result's `gathered`, its notes and tool results, unsummarised. With
-`UsageLimits(on_exceed = "wrap_up")`, a run that reaches its request,
-tool-call or time limit, or that stops on `"tool_loop"`, gets one more
-request, without tools, telling the model to answer now with what it has
+When a run reaches its request, tool-call or time limit, the model gets one
+more request, without tools, telling it to answer now with what it has
 gathered and to say what it could not check. The stop reason is still the
 limit's, and `result$ending$wrapped_up` is `TRUE`:
 
 ```{r}
 result <- agent$run_sync(
   "Review every open issue.",
-  usage_limits = UsageLimits(max_seconds = 600, on_exceed = "wrap_up")
+  usage_limits = UsageLimits(max_seconds = 600)
 )
 result$stop_reason        # "time_limit"
 result$ending$wrapped_up  # TRUE: result$response is the model's answer
 ```
+
+That request comes on top of `max_requests`, so a run limited to 10 requests
+can make 11. For a hard stop, set `on_exceed = "stop"`: the result then has no
+answer, only the text that had streamed and, in `gathered`, the run's notes
+and tool results. `on_exceed = "error"` stops the same way and signals an
+error; `agent$last_run()` still holds the partial result.
+
+Token and cost limits always stop hard, because one more request is what they
+are there to prevent. `?UsageLimits` lists the other runs that get no answer
+request, and how far a run can go past each limit.
+
+Deputy doesn't show the model its limits or a count of what is left, which can
+make a model cut its work short. If the model should plan around a limit, say
+so in the task or the system prompt, for example "You can make about 10
+searches, so start with the most useful ones."
+
+### Repeated tool calls
+
+A model sometimes makes the same tool call again and again. When a call
+returns the same result three times in a row, Deputy adds a note to that
+result telling the model to change its approach or answer with what it has. If
+the model carries on, the run ends at the fifth identical result with
+`"tool_loop"`, and the model answers as it does at a limit.
+
+A tool that polls, such as one that reads a job's status, is meant to return
+the same result until something changes. Say so with `polling_hint`, and its
+calls are never counted as repeats:
+
+```{r}
+job_status <- ellmer::tool(
+  function(id) read_job_status(id), # your function
+  name = "job_status",
+  description = "Read a job's status.",
+  arguments = list(id = ellmer::type_string()),
+  annotations = ellmer::tool_annotations(
+    read_only_hint = TRUE,
+    destructive_hint = FALSE,
+    open_world_hint = FALSE,
+    idempotent_hint = TRUE,
+    polling_hint = TRUE
+  )
+)
+```
+
+Each poll is still a model request and a tool call, so the run's limits bound
+it. A tool that waits for the job to finish and then returns costs less.
+
+### End the work yourself
 
 To decide yourself when the work should end, call `agent$request_wrap_up()`
 while the run streams, for example from a timer or after asking the user.

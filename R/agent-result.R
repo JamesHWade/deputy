@@ -46,7 +46,7 @@ NULL
 #'   compaction started, finished or failed.
 #' * `"limit_wrap_up"`: the model is given one more request, without tools,
 #'   to answer with what it has: a request, tool-call or time limit or a tool
-#'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or
+#'   loop was reached in the middle of a run (see [UsageLimits]), or
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.

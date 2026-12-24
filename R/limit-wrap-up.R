@@ -1,5 +1,5 @@
-# The answer request a run limit leaves, for callers who ask for it with
-# `UsageLimits(on_exceed = "wrap_up")`, and for a host that asks for it with
+# The answer request a run limit leaves, unless the caller asks for a hard
+# stop with `UsageLimits(on_exceed = "stop")`, and the one a host asks for with
 # `$request_wrap_up()`. When a request, tool-call or time limit, a tool loop
 # or the host's request ends a run in the middle of its work, the model gets
 # one more request, with no tools, to answer with what it has. Token and cost

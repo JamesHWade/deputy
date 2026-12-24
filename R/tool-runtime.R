@@ -40,7 +40,8 @@ runtime_wrap_tool <- function(
   begin_execution = function(tool_name, tool_call_id = NULL) NULL,
   execute = function(tool, arguments, execution_id) do.call(tool, arguments),
   invocation_id = composition_invocation_id,
-  bound = function(value, execution_id) value
+  bound = function(value, execution_id) value,
+  process_error = function(error, execution_id) NULL
 ) {
   if (!inherits(tool, "ellmer::ToolDef")) {
     cli_abort("{.arg tool} must be an ellmer tool definition")
@@ -51,7 +52,8 @@ runtime_wrap_tool <- function(
       !is.function(begin_execution) ||
       !is.function(execute) ||
       !is.function(invocation_id) ||
-      !is.function(bound)
+      !is.function(bound) ||
+      !is.function(process_error)
   ) {
     cli_abort("Runtime tool adapters must be functions")
   }
@@ -66,6 +68,7 @@ runtime_wrap_tool <- function(
     execute = execute,
     invocation_id = invocation_id,
     bound = bound,
+    process_error = process_error,
     tool_name = source_tool@name
   )
   invoke <- rlang::new_function(
@@ -78,15 +81,32 @@ runtime_wrap_tool <- function(
       # Evaluated first: it can refuse the call, which must not start then.
       invocation <- invocation_id(original, arguments)
       execution_id <- begin_execution(tool_name, invocation)
-      value <- execute(original, arguments, execution_id)
+      # Signals the error the model gets instead, if there is one.
+      replace_error <- function(error) {
+        replacement <- process_error(error, execution_id)
+        if (!is.null(replacement)) {
+          stop(replacement)
+        }
+      }
+      value <- withCallingHandlers(
+        execute(original, arguments, execution_id),
+        error = replace_error
+      )
       if (promises::is.promising(value)) {
         # A call the run stopped waiting for has no result to process.
-        return(promises::then(bound(value, execution_id), function(resolved) {
-          if (is_unfinished_call(resolved)) {
-            return(resolved$result)
+        return(promises::then(
+          bound(value, execution_id),
+          onFulfilled = function(resolved) {
+            if (is_unfinished_call(resolved)) {
+              return(resolved$result)
+            }
+            process_result(tool_name, resolved, execution_id)
+          },
+          onRejected = function(error) {
+            replace_error(error)
+            stop(error)
           }
-          process_result(tool_name, resolved, execution_id)
-        }))
+        ))
       }
       process_result(tool_name, value, execution_id)
     }),
@@ -115,6 +135,22 @@ runtime_wrap_tool <- function(
     attr(wrapped, "deputy_internal_tool") <- internal_tool
   }
   wrapped
+}
+
+# The provider's ID for the call that is running this tool. NULL when the
+# provider gave none, or when the tool is not run by its own tool call.
+active_tool_request_id <- function(tool) {
+  request <- tryCatch(
+    ellmer::tool_context()$request,
+    error = function(error) NULL
+  )
+  if (
+    !is.null(request) &&
+      identical(request@name, tool@name) &&
+      is_nonempty_string(request@id)
+  ) {
+    request@id
+  }
 }
 
 # ellmer drops `type_ignore()` arguments from a tool's schema, but the wrapper

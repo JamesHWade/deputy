@@ -125,6 +125,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
           private$resolve_tool_arguments
         },
         process_result = private$process_tool_result,
+        process_error = private$process_tool_error,
         begin_execution = private$begin_tool_execution,
         execute = private$execute_tool,
         invocation_id = private$tool_invocation_id,
@@ -136,6 +137,8 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
 
     # Trusted tools run only as the tool of ellmer's active request, so host
     # code or another tool cannot claim a pending governed call or publish.
+    # Other tools take the active request's ID, so that calls to one tool that
+    # run at the same time are not taken for each other.
     tool_invocation_id = function(tool, arguments) {
       if (!is.null(trusted_result_type(private$.trusted_results, tool@name))) {
         return(trusted_invocation_id(tool))
@@ -144,7 +147,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         return(composition_invocation_id(tool, arguments))
       }
       private$claim_allowed_request(tool)
-      NULL
+      active_tool_request_id(tool)
     },
 
     # A call a model asks for runs only after this Agent allowed it. ellmer's
@@ -328,6 +331,14 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
     },
 
     process_tool_result = function(tool_name, value, execution_id = NULL) {
+      # Counted as the tool returned it: a trusted result's receipt is new
+      # each time.
+      parts <- tool_result_parts(value)
+      note <- private$repeated_result_note(
+        execution_id,
+        parts$value,
+        parts$error
+      )
       type <- trusted_result_type(private$.trusted_results, tool_name)
       if (!is.null(type)) {
         value <- private$deliver_trusted_result(
@@ -337,7 +348,25 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
           execution_id
         )
       }
-      private$offload_tool_result(tool_name, value, execution_id)
+      sent <- private$offload_tool_result(tool_name, value, execution_id)
+      if (is.null(note)) {
+        return(sent)
+      }
+      private$original_tool_results[[execution_id]] <- tool_result_parts(value)
+      append_tool_note(sent, note)
+    },
+
+    # A failed call's error with a note, once the model keeps repeating it.
+    process_tool_error = function(error, execution_id = NULL) {
+      note <- private$repeated_result_note(execution_id, error = error)
+      if (is.null(note)) {
+        return(NULL)
+      }
+      private$original_tool_results[[execution_id]] <- list(
+        value = NULL,
+        error = error
+      )
+      append_error_note(error, note)
     },
 
     # The trusted tool's return value reaches the host before any model
@@ -460,11 +489,8 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         result_sha256 = record$sha256
       )
       if (is_nonempty_string(execution_id)) {
-        native <- inherits(value, "ellmer::ContentToolResult")
-        private$original_tool_results[[execution_id]] <- list(
-          value = if (native) value@value else value,
-          error = if (native) value@error else NULL
-        )
+        private$original_tool_results[[execution_id]] <-
+          tool_result_parts(value)
       }
       if (!is.null(rich)) rich$result else tool_result_reference_text(record)
     },

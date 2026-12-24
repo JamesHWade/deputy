@@ -466,8 +466,8 @@ test_that("the lead cannot spend what its tasks have set aside", {
     ),
     analyst_tools = list(gated_tool("load_measurements", gate, "data")),
     lead_tools = list(note_tool()),
-    lead_limits = UsageLimits(max_requests = 6),
-    task_limits = UsageLimits(max_requests = 3)
+    lead_limits = UsageLimits(max_requests = 6, on_exceed = "stop"),
+    task_limits = UsageLimits(max_requests = 3, on_exceed = "stop")
   )
   lead <- setup$lead
   release_when(gate, function() {
@@ -552,7 +552,7 @@ test_that("a task stops at its own allocation and the lead carries on", {
     analyst_tools = list(
       gated_tool("load_measurements", background_gate_open(), "data")
     ),
-    task_limits = UsageLimits(max_requests = 1)
+    task_limits = UsageLimits(max_requests = 1, on_exceed = "stop")
   )
   result <- suppressWarnings(setup$lead$run_sync("go"))
   expect_identical(result$stop_reason, "complete")

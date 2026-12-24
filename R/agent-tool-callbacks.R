@@ -36,11 +36,24 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       extracted$tool_call_id <- record$tool_call_id
       private$tool_call_records[[record$record_index]]$request_signature <-
         tool_request_signature(tool_name, tool_input)
+      private$tool_call_records[[record$record_index]]$polling <-
+        isTRUE(tool_annotations$polling_hint)
       if (!isTRUE(record$start_seen)) {
         private$record_run_event(private$tool_start_event(extracted))
       }
 
-      private$approval_request_check(request, record$tool_call_id)
+      # A denied call gets the same note as a failed one when the model keeps
+      # making it. ellmer reports a denial by its message.
+      deny <- function(rejection) {
+        tryCatch(rejection, ellmer_tool_reject = function(error) {
+          noted <- private$process_tool_error(
+            conditionMessage(error),
+            record$tool_call_id
+          )
+          stop(if (is.null(noted)) error else plain_condition(error, noted))
+        })
+      }
+      deny(private$approval_request_check(request, record$tool_call_id))
 
       # A run that is wrapping up lets the calls that are running finish and
       # starts no more, including calls whose hooks answer after it began.
@@ -168,13 +181,17 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         )
       }
       if (is.function(private$.delegation_guard)) {
-        private$.delegation_guard(tool_name, tool_input, permission_context)
+        deny(private$.delegation_guard(
+          tool_name,
+          tool_input,
+          permission_context
+        ))
       }
-      private$approval_permission_check(
+      deny(private$approval_permission_check(
         tool_name,
         tool_input,
         permission_context
-      )
+      ))
       perm_result <- permissions_check(
         self$permissions,
         tool_name,
@@ -245,7 +262,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
               tool_call_id = record$tool_call_id,
               decision = "deny"
             ))
-            ellmer::tool_reject(hook_result$reason %||% "Denied by hook")
+            deny(ellmer::tool_reject(
+              hook_result$reason %||% "Denied by hook"
+            ))
           }
         }
 
@@ -267,7 +286,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
                 tool_name = tool_name,
                 tool_call_id = record$tool_call_id
               )
-              ellmer::tool_reject(conditionMessage(e))
+              deny(ellmer::tool_reject(conditionMessage(e)))
             }
           )
           private$tool_call_records[[
@@ -325,7 +344,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             tool_name = tool_name,
             tool_input = tool_input
           )
-          ellmer::tool_reject(perm_result$reason)
+          deny(ellmer::tool_reject(perm_result$reason))
         }
 
         fired <- private$fire_hook(
@@ -512,66 +531,48 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           }
           private$record_run_event(private$tool_end_event(extracted))
 
-          record_state <- private$tool_call_records[[record$record_index]]
-          request_signature <- record_state$request_signature
-          cycle_signature <- if (is.null(request_signature)) {
-            NULL
-          } else {
-            tool_cycle_signature(
-              request_signature,
-              hook_tool_result,
-              hook_tool_error
+          calls <- private$count_tool_result(
+            record$record_index,
+            hook_tool_result,
+            hook_tool_error
+          )
+          run_state <- private$current_run_state
+          if (
+            calls >= tool_loop_stop_after &&
+              !isTRUE(private$should_stop) &&
+              is.null(run_state$wrap_up_pending)
+          ) {
+            message <- paste0(
+              "Tool request `",
+              extracted$tool_name,
+              "` completed with the same result ",
+              calls,
+              " times without progress."
             )
-          }
-          if (is.null(cycle_signature)) {
-            private$last_tool_cycle_signature <- NULL
-            private$consecutive_tool_cycles <- 0L
-          } else {
-            loop <- advance_tool_loop(
-              signature = cycle_signature,
-              last_signature = private$last_tool_cycle_signature,
-              consecutive_calls = private$consecutive_tool_cycles
-            )
-            private$last_tool_cycle_signature <- loop$signature
-            private$consecutive_tool_cycles <- loop$consecutive_calls
-            run_state <- private$current_run_state
+            # A run that wraps up on its limits answers before it stops; the
+            # calls that are running finish first.
             if (
-              isTRUE(loop$stalled) &&
-                !isTRUE(private$should_stop) &&
-                is.null(run_state$wrap_up_pending)
+              !is.null(run_state) &&
+                identical(private$current_usage_limits$on_exceed, "wrap_up")
             ) {
-              message <- paste0(
-                "Tool request `",
-                extracted$tool_name,
-                "` completed with the same result ",
-                loop$consecutive_calls,
-                " times without progress."
-              )
-              # A run that wraps up on its limits answers before it stops;
-              # the calls that are running finish first.
               if (
-                !is.null(run_state) &&
-                  identical(private$current_usage_limits$on_exceed, "wrap_up")
+                set_wrap_up_pending(
+                  run_state,
+                  tool_loop_wrap_up_status(message)
+                )
               ) {
-                if (
-                  set_wrap_up_pending(
-                    run_state,
-                    tool_loop_wrap_up_status(message)
-                  )
-                ) {
-                  wrap_up_descendants(self, message)
-                }
-              } else {
-                private$request_stream_stop("tool_loop")
+                wrap_up_descendants(self, message)
               }
-              private$notify(
-                message,
-                level = "warning",
-                code = "tool_loop",
-                tool_name = extracted$tool_name,
-                repeated = loop$consecutive_calls
-              )
+            } else {
+              private$request_stream_stop("tool_loop")
             }
+            private$notify(
+              message,
+              level = "warning",
+              code = "tool_loop",
+              tool_name = extracted$tool_name,
+              repeated = calls
+            )
           }
           invisible(NULL)
         })

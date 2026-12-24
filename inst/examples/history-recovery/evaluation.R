@@ -153,7 +153,9 @@ history_budget <- function(
         usage_limits = deputy::UsageLimits(
           max_requests = min(remaining, max_run_requests),
           max_tool_calls = max_tool_calls,
-          max_cost_usd = cost
+          max_cost_usd = cost,
+          # Phases share an exact request budget, and a later phase answers.
+          on_exceed = "stop"
         )
       ),
       error = function(error) {

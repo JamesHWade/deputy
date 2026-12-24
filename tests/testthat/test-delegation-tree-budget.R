@@ -298,7 +298,6 @@ test_that("graph usage persists across root runs and fails closed on unknown cos
   tree_run_finished(root)
   expect_identical(tree$usage$requests, 3L)
   expect_identical(tree_usage_status(root)$reason, "request_limit")
-  expect_identical(tree_usage_status(root)$on_exceed, "stop")
   expect_null(tree_usage_status(root, require_followup = FALSE))
 
   unknown_root <- tree_budget_test_agent("unknown-root")

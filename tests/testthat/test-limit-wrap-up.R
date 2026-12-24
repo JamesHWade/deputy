@@ -221,22 +221,23 @@ test_that("unknown request size prevents wrap-up under a token ceiling", {
 })
 
 test_that("combining limits preserves an explicit hard stop", {
-  opt_in <- UsageLimits(max_requests = 1, on_exceed = "wrap_up")
+  hard_stop <- function(...) UsageLimits(..., on_exceed = "stop")
+  soft <- UsageLimits(max_requests = 1)
   expect_identical(
-    intersect_usage_limits(UsageLimits(), opt_in)$on_exceed,
+    intersect_usage_limits(hard_stop(), soft)$on_exceed,
     "wrap_up"
   )
   expect_identical(
-    intersect_usage_limits(UsageLimits(max_requests = 2), opt_in)$on_exceed,
+    intersect_usage_limits(hard_stop(max_requests = 2), soft)$on_exceed,
     "wrap_up"
   )
   for (hard in list(
-    UsageLimits(max_requests = 1),
-    UsageLimits(max_tool_calls = 1),
-    UsageLimits(max_seconds = 1)
+    hard_stop(max_requests = 1),
+    hard_stop(max_tool_calls = 1),
+    hard_stop(max_seconds = 1)
   )) {
-    expect_identical(intersect_usage_limits(hard, opt_in)$on_exceed, "stop")
-    expect_identical(intersect_usage_limits(opt_in, hard)$on_exceed, "stop")
+    expect_identical(intersect_usage_limits(hard, soft)$on_exceed, "stop")
+    expect_identical(intersect_usage_limits(soft, hard)$on_exceed, "stop")
   }
 })
 
@@ -390,16 +391,47 @@ test_that("a run that already answered keeps its complete ending at the limit", 
   expect_length(server$requests(), 1L)
 })
 
-test_that("the default makes no answer request, so a request limit stays hard", {
+test_that("by default a run that reaches its limit answers, however it is started", {
+  runs <- list(
+    run = function(agent, task) coro::collect(agent$run(task)),
+    run_sync = function(agent, task) agent$run_sync(task),
+    run_async = function(agent, task) await_promise(agent$run_async(task)),
+    chat = function(agent, task) agent$chat(task),
+    stream_async = function(agent, task) {
+      collect_async_stream(agent$stream_async(task))
+    }
+  )
+  for (name in names(runs)) {
+    server <- local_runtime_server(list(
+      runtime_reply(tool = "export_findings"),
+      runtime_reply("I exported once; I checked nothing.")
+    ))
+    agent <- wrap_up_agent(server, UsageLimits(max_requests = 1))
+
+    # ellmer warns about the call that was refused.
+    suppressWarnings(runs[[name]](agent, "Export the findings"))
+
+    result <- agent$last_run()
+    expect_identical(result$stop_reason, "request_limit", info = name)
+    expect_true(result$ending$wrapped_up, info = name)
+    expect_match(result$response, "I exported once", fixed = TRUE, info = name)
+    expect_identical(result$usage$requests, 2L, info = name)
+    expect_null(server$requests()[[2L]]$body$tools, info = name)
+  }
+})
+
+test_that("on_exceed = 'stop' makes no answer request", {
   server <- local_runtime_server(list(
     runtime_reply(tool = "export_findings"),
     runtime_reply("never asked for")
   ))
-  agent <- wrap_up_agent(server, UsageLimits(max_requests = 1))
+  agent <- wrap_up_agent(
+    server,
+    UsageLimits(max_requests = 1, on_exceed = "stop")
+  )
 
   result <- agent$run_sync("Export the findings")
 
-  expect_identical(UsageLimits()$on_exceed, "stop")
   expect_identical(result$stop_reason, "request_limit")
   expect_false(result$ending$wrapped_up)
   expect_identical(result$finish_reason, "tool_use")
@@ -407,7 +439,7 @@ test_that("the default makes no answer request, so a request limit stays hard", 
   expect_identical(result$usage$requests, 1L)
 })
 
-test_that("a lead and concurrent delegates share the extra request allowance", {
+test_that("a lead keeps its own answer request when its subagents wrap up", {
   for (concurrent in c(FALSE, TRUE)) {
     calls <- lapply(seq_len(if (concurrent) 2L else 1L), function(i) {
       list(
@@ -420,16 +452,9 @@ test_that("a lead and concurrent delegates share the extra request allowance", {
       runtime_tool_calls_reply(calls),
       runtime_reply("Lead synthesis.")
     ))
-    child_replies <- list(runtime_reply(tool = "review_evidence"))
-    if (!concurrent) {
-      child_replies <- c(
-        child_replies,
-        list(runtime_reply(tool = "review_evidence"))
-      )
-    }
-    child_server <- local_runtime_server(c(
-      child_replies,
-      list(runtime_reply("Reviewer synthesis."))
+    child_server <- local_runtime_server(list(
+      runtime_reply(tool = "review_evidence"),
+      runtime_reply("Reviewer synthesis.")
     ))
     tool <- ellmer::tool(
       function() "Evidence.",
@@ -443,22 +468,31 @@ test_that("a lead and concurrent delegates share the extra request allowance", {
         "Review evidence",
         "Review the evidence.",
         tools = list(tool),
-        max_requests = if (concurrent) 1L else 2L
+        max_requests = 2L
       )),
       delegation_policy = DelegationPolicy(chat = function(...) {
         runtime_chat(child_server)
       }),
       permissions = permissions_full(),
-      usage_limits = UsageLimits(max_requests = 3, on_exceed = "wrap_up")
+      usage_limits = UsageLimits(max_requests = 3)
     )
 
     result <- lead$run_sync("Review the findings")
 
+    # Two of the lead's three requests are left for the first reviewer: one
+    # to work with and one to answer. A second at the same time gets none.
+    expect_length(child_server$requests(), 2L)
+    views <- lead$list_subagents()
+    expect_identical(
+      views$stop_reason,
+      rep("request_limit", if (concurrent) 2L else 1L)
+    )
+    # The lead still answers, one request past its limit in all.
     expect_identical(result$stop_reason, "request_limit")
+    expect_true(result$ending$wrapped_up)
+    expect_match(result$response, "Lead synthesis.", fixed = TRUE)
+    expect_length(lead_server$requests(), 2L)
     expect_identical(result$usage$requests, 4L)
-    expect_identical(result$ending$wrapped_up, concurrent)
-    expect_length(child_server$requests(), if (concurrent) 2L else 3L)
-    expect_length(lead_server$requests(), if (concurrent) 2L else 1L)
   }
 })
 
@@ -987,17 +1021,29 @@ test_that("a subagent of a LeadAgent wraps up with its lead", {
 
 # Repeated tool results ----------------------------------------------------------
 
-test_that("a tool loop with on_exceed = 'wrap_up' answers and keeps its reason", {
-  server <- local_runtime_server(list(
-    runtime_reply(tool = "export_findings"),
-    runtime_reply(tool = "export_findings"),
-    runtime_reply(tool = "export_findings"),
-    runtime_reply("The export kept returning the same file.")
+# The results the model was sent, from the last request that carried them.
+sent_tool_results <- function(server) {
+  requests <- server$requests()
+  messages <- requests[[length(requests)]]$body$messages
+  results <- Filter(function(message) identical(message$role, "tool"), messages)
+  vapply(results, function(message) paste(unlist(message$content)), "")
+}
+
+test_that("a repeated result is noted to the model, then ends the run with an answer", {
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "export_findings")), 5L),
+    list(runtime_reply("The export kept returning the same file."))
   ))
-  agent <- wrap_up_agent(
-    server,
-    UsageLimits(max_requests = 10, on_exceed = "wrap_up")
-  )
+  counter <- new.env()
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 10), counter)
+  hooked <- character()
+  agent$add_hook(HookMatcher(
+    event = "PostToolUse",
+    callback = function(tool_result, ...) {
+      hooked <<- c(hooked, tool_result)
+      NULL
+    }
+  ))
 
   result <- agent$run_sync("Export the findings until it changes")
 
@@ -1005,20 +1051,41 @@ test_that("a tool loop with on_exceed = 'wrap_up' answers and keeps its reason",
   expect_s7_class(result$ending, RunEndingLimit)
   expect_true(result$ending$wrapped_up)
   expect_match(result$response, "same file", fixed = TRUE)
+  expect_identical(counter$effects, 5L)
   requests <- server$requests()
-  expect_length(requests, 4L)
-  expect_null(requests[[4]]$body$tools)
-  expect_match(request_text(requests[[4]]), "same result", fixed = TRUE)
+  expect_length(requests, 6L)
+  expect_null(requests[[6]]$body$tools)
+  expect_match(request_text(requests[[6]]), "same result", fixed = TRUE)
   expect_true("export_findings" %in% names(agent$get_tools()))
+
+  # The third result says so; the first two are never changed.
+  sent <- sent_tool_results(server)
+  expect_identical(sent[1:2], c("export-0042", "export-0042"))
+  expect_match(sent[[3]], "^export-0042\n\n\\[Note from the program")
+  expect_match(sent[[3]], "same result 3 times in a row", fixed = TRUE)
+  expect_match(sent[[4]], "same result 4 times in a row", fixed = TRUE)
+  # Hooks see what the tool returned.
+  expect_identical(hooked, rep("export-0042", 5L))
 })
 
-test_that("a tool loop without wrap-up still ends without an answer", {
+test_that("a model that changes course after the note carries on", {
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "export_findings")), 4L),
+    list(runtime_reply("It is always the same file, so I stopped."))
+  ))
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 10))
+
+  result <- agent$run_sync("Export the findings until it changes")
+
+  expect_identical(result$stop_reason, "complete")
+  expect_match(result$response, "always the same file", fixed = TRUE)
+})
+
+test_that("a tool loop with a hard stop ends without an answer", {
   for (on_exceed in c("stop", "error")) {
-    server <- local_runtime_server(list(
-      runtime_reply(tool = "export_findings"),
-      runtime_reply(tool = "export_findings"),
-      runtime_reply(tool = "export_findings"),
-      runtime_reply("never asked for")
+    server <- local_runtime_server(c(
+      rep(list(runtime_reply(tool = "export_findings")), 5L),
+      list(runtime_reply("never asked for"))
     ))
     agent <- wrap_up_agent(
       server,
@@ -1029,8 +1096,289 @@ test_that("a tool loop without wrap-up still ends without an answer", {
 
     expect_identical(result$stop_reason, "tool_loop")
     expect_false(result$ending$wrapped_up)
-    expect_length(server$requests(), 3L)
+    expect_length(server$requests(), 5L)
   }
+})
+
+test_that("repeated errors and denials get the note too", {
+  failing <- ellmer::tool(
+    function() stop("The table is locked."),
+    name = "load_table",
+    description = "Load the table"
+  )
+  failing_async <- ellmer::tool(
+    function() promises::promise_reject("The table is locked."),
+    name = "load_table",
+    description = "Load the table"
+  )
+  cases <- list(
+    error = list(tool = failing),
+    async_error = list(tool = failing_async, async = TRUE),
+    denial = list(
+      tool = failing,
+      permissions = Permissions(can_use_tool = function(...) {
+        PermissionResultDeny("Not this table.")
+      })
+    )
+  )
+  for (name in names(cases)) {
+    case <- cases[[name]]
+    server <- local_runtime_server(c(
+      rep(list(runtime_reply(tool = "load_table")), 3L),
+      list(runtime_reply("I could not load the table."))
+    ))
+    agent <- Agent$new(
+      runtime_chat(server),
+      tools = list(case$tool),
+      permissions = case$permissions %||% permissions_full()
+    )
+    failures <- character()
+    agent$add_hook(HookMatcher(
+      event = "PostToolUseFailure",
+      callback = function(tool_error, ...) {
+        failures <<- c(
+          failures,
+          if (is.character(tool_error)) {
+            tool_error
+          } else {
+            conditionMessage(tool_error)
+          }
+        )
+        NULL
+      }
+    ))
+
+    result <- suppressWarnings(
+      if (isTRUE(case$async)) {
+        await_promise(agent$run_async("Load it"))
+      } else {
+        agent$run_sync("Load it")
+      }
+    )
+
+    expect_identical(result$stop_reason, "complete", info = name)
+    sent <- sent_tool_results(server)
+    expect_length(sent, 3L)
+    expect_identical(sent[[1]], sent[[2]], info = name)
+    expect_true(startsWith(sent[[3]], sent[[1]]), info = name)
+    expect_match(sent[[3]], "same result 3 times", fixed = TRUE, info = name)
+    expect_length(unique(failures), 1L)
+  }
+})
+
+test_that("a repeated large result keeps its reference, and a trusted one its value", {
+  large <- strrep("finding ", 4000L)
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "read_report")), 3L),
+    list(runtime_reply("It is one report."))
+  ))
+  hooked <- character()
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() large,
+      name = "read_report",
+      description = "Read the report"
+    )),
+    permissions = permissions_full(),
+    context_policy = ContextPolicy(max_tool_result_bytes = 1000)
+  )
+  agent$add_hook(HookMatcher(
+    event = "PostToolUse",
+    callback = function(tool_result, ...) {
+      hooked <<- c(hooked, tool_result)
+      NULL
+    }
+  ))
+  agent$run_sync("Read the report")
+  sent <- sent_tool_results(server)
+  expect_match(sent[[3]], "^\\[Tool result offloaded by Deputy\\]")
+  expect_true(startsWith(sent[[3]], sent[[1]]))
+  expect_match(sent[[3]], "same result 3 times", fixed = TRUE)
+  expect_identical(hooked, rep(large, 3L))
+
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "forecast")), 3L),
+    list(runtime_reply("The forecast is ready."))
+  ))
+  delivered <- list()
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() "12 degrees",
+      name = "forecast",
+      description = "Forecast",
+      annotations = ellmer::tool_annotations(
+        read_only_hint = TRUE,
+        open_world_hint = FALSE
+      )
+    )),
+    trusted_results = TrustedResults(
+      forecast = "forecast",
+      model_receipt = TRUE,
+      on_result = function(event) {
+        delivered[[length(delivered) + 1L]] <<- event$value
+      }
+    )
+  )
+  agent$run_sync("What is the forecast?")
+  expect_identical(delivered, rep(list("12 degrees"), 3L))
+  sent <- sent_tool_results(server)
+  expect_no_match(paste(sent, collapse = " "), "12 degrees", fixed = TRUE)
+  expect_match(sent[[3]], "same result 3 times", fixed = TRUE)
+})
+
+test_that("a tool that says it polls may repeat itself", {
+  polls <- 0L
+  polling_tool <- function(...) {
+    ellmer::tool(
+      function() {
+        polls <<- polls + 1L
+        if (polls < 8L) "running" else "done"
+      },
+      name = "job_status",
+      description = "Read the job's status",
+      annotations = ellmer::tool_annotations(read_only_hint = TRUE, ...)
+    )
+  }
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "job_status")), 8L),
+    list(runtime_reply("The job is done."))
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(polling_tool(polling_hint = TRUE)),
+    permissions = permissions_full()
+  )
+
+  result <- agent$run_sync("Wait for the job")
+
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(polls, 8L)
+  expect_identical(sent_tool_results(server), c(rep("running", 7L), "done"))
+
+  # Limits still apply to it.
+  polls <- 0L
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "job_status"),
+    runtime_reply(tool = "job_status"),
+    runtime_reply("The job is still running.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(polling_tool(polling_hint = TRUE)),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 2)
+  )
+  result <- agent$run_sync("Wait for the job")
+  expect_identical(result$stop_reason, "request_limit")
+  expect_match(result$response, "still running", fixed = TRUE)
+
+  expect_error(
+    Agent$new(
+      create_mock_chat(),
+      tools = list(polling_tool(polling_hint = "yes"))
+    ),
+    "polling_hint"
+  )
+})
+
+test_that("identical calls in one response count once", {
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "export_findings", calls = 6L),
+    runtime_reply("Exported.")
+  ))
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 10))
+
+  result <- agent$run_sync("Export the findings")
+
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(sent_tool_results(server), rep("export-0042", 6L))
+})
+
+test_that("a subagent and a retained agent are told about repeats too", {
+  replies <- c(
+    rep(list(runtime_reply(tool = "read_log")), 5L),
+    list(runtime_reply("The log never changed."))
+  )
+  log_tool <- ellmer::tool(
+    function() "no new lines",
+    name = "read_log",
+    description = "Read the log"
+  )
+  expect_told <- function(server, response) {
+    sent <- sent_tool_results(server)
+    expect_length(sent, 5L)
+    expect_match(sent[[3]], "same result 3 times", fixed = TRUE)
+    expect_match(response, "The log never changed.", fixed = TRUE)
+  }
+
+  child_server <- local_runtime_server(replies)
+  lead_server <- local_runtime_server(list(
+    runtime_reply(
+      tool = "delegate_to_agent",
+      arguments = list(agent_name = "watcher", task = "Watch the log")
+    ),
+    runtime_reply("Nothing changed.")
+  ))
+  lead <- LeadAgent$new(
+    runtime_chat(lead_server),
+    sub_agents = list(agent_definition(
+      "watcher",
+      "Watches the log",
+      "Watch.",
+      tools = list(log_tool)
+    )),
+    delegation_policy = DelegationPolicy(chat = function(...) {
+      runtime_chat(child_server)
+    }),
+    permissions = permissions_full()
+  )
+  result <- lead$run_sync("Watch the log")
+  expect_identical(result$stop_reason, "complete")
+  expect_identical(lead$list_subagents()$stop_reason, "tool_loop")
+  expect_told(child_server, sent_tool_results(lead_server)[[1]])
+
+  server <- local_runtime_server(replies)
+  owner <- Agent$new(create_mock_chat(), permissions = permissions_full())
+  handle <- owner$retain_agent(
+    Agent$new(
+      runtime_chat(server),
+      tools = list(log_tool),
+      permissions = permissions_full()
+    ),
+    UsageLimits(max_requests = 20)
+  )
+  result <- owner$continue_agent(
+    handle,
+    "Watch the log",
+    UsageLimits(max_requests = 10)
+  )
+  expect_identical(result$stop_reason, "tool_loop")
+  expect_true(result$ending$wrapped_up)
+  expect_told(server, result$response)
+})
+
+test_that("the note stays with its result in a saved session", {
+  server <- local_runtime_server(c(
+    rep(list(runtime_reply(tool = "export_findings")), 3L),
+    list(runtime_reply("Always the same file."), runtime_reply("Still so."))
+  ))
+  agent <- wrap_up_agent(server, UsageLimits(max_requests = 10))
+  agent$run_sync("Export the findings")
+  path <- withr::local_tempfile(fileext = ".rds")
+  suppressMessages(agent$save_session(path))
+
+  resumed <- wrap_up_agent(server, UsageLimits(max_requests = 10))
+  suppressMessages(resumed$load_session(path))
+  resumed$run_sync("And now?")
+
+  # Sent again as it was: a new run does not start from the old count, and
+  # earlier results are not edited.
+  requests <- server$requests()
+  before <- requests[[4L]]$body$messages
+  after <- requests[[5L]]$body$messages
+  expect_identical(after[seq_along(before)], before)
 })
 
 # Wall-clock limit ---------------------------------------------------------------
@@ -1073,7 +1421,7 @@ test_that("max_seconds stops the run before the next request", {
   ))
   agent <- time_agent(
     server,
-    UsageLimits(max_requests = 5, max_seconds = 60),
+    UsageLimits(max_requests = 5, max_seconds = 60, on_exceed = "stop"),
     clock
   )$agent
 

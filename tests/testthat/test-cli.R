@@ -371,6 +371,41 @@ test_that("task mode fails when the agent does not complete", {
   )
 })
 
+test_that("task mode at a limit prints the answer and still fails", {
+  withr::local_options(cli.num_colors = 1)
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "look"),
+    runtime_reply("I looked at one of the files.")
+  ))
+  agent <- Agent$new(
+    runtime_chat(server),
+    tools = list(ellmer::tool(
+      function() "one file",
+      name = "look",
+      description = "Look"
+    )),
+    permissions = permissions_full(),
+    usage_limits = cli_get_usage_limits(max_requests = 1L)
+  )
+
+  error <- NULL
+  output <- capture.output(
+    error <- tryCatch(
+      suppressMessages(cli_run_task(agent, "Look at the files")),
+      deputy_cli_task_failed = identity
+    )
+  )
+
+  expect_match(
+    paste(output, collapse = "\n"),
+    "I looked at one of the files.",
+    fixed = TRUE
+  )
+  expect_s3_class(error, "deputy_cli_task_failed")
+  expect_match(conditionMessage(error), "request_limit", fixed = TRUE)
+  expect_match(conditionMessage(error), "The answer above", fixed = TRUE)
+})
+
 test_that("interactive mode runs prompts until a quit command", {
   withr::local_options(cli.num_colors = 1)
   state <- new.env(parent = emptyenv())

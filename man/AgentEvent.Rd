@@ -51,7 +51,7 @@ ran. \code{tool_name} (\code{"web_search"} or \code{"web_fetch"}), \code{query} 
 compaction started, finished or failed.
 \item \code{"limit_wrap_up"}: the model is given one more request, without tools,
 to answer with what it has: a request, tool-call or time limit or a tool
-loop was reached in the middle of a run with \code{on_exceed = "wrap_up"}, or
+loop was reached in the middle of a run (see \link{UsageLimits}), or
 \verb{$request_wrap_up()} was called. \code{reason} is the run's stop reason, and
 \code{request_number}.
 \item \code{"fallback"}: a fallback Chat took over after a transient error.

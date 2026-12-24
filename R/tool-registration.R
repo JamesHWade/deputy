@@ -44,7 +44,8 @@ validate_tool_annotations <- function(annotations, tool_name) {
     "read_only_hint",
     "destructive_hint",
     "idempotent_hint",
-    "open_world_hint"
+    "open_world_hint",
+    "polling_hint"
   )) {
     value <- annotations[[field]]
     if (!is.null(value) && !rlang::is_bool(value)) {

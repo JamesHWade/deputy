@@ -139,13 +139,15 @@ from them:
 | `destructive_hint` | the tool may delete or overwrite data |
 | `open_world_hint` | the tool reaches outside the machine, for example the network |
 | `idempotent_hint` | calling it twice has the same effect as calling it once |
+| `polling_hint` | the model is meant to call it again until its result changes |
 
 Deputy takes annotations at their word; it doesn't inspect the function to
 check them. When you leave one out, Deputy assumes the risky answer: the tool
 might destroy data, might reach the network, and isn't safe to retry. A tool
 that might reach the network then needs a policy with `web = TRUE`, and one
 that might destroy data needs a policy that allows file writes or shell
-commands. So declare all four.
+commands. So declare the first four. `polling_hint` has no part in
+permissions; see [Repeated tool calls](permissions.html#repeated-tool-calls).
 In `"readonly"` mode a custom tool must also be listed in the policy's
 `tool_allowlist`.
 

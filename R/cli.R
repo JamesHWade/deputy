@@ -531,7 +531,10 @@ cli_run_task <- function(agent, task, verbose = FALSE, debug_log = NULL) {
     cli::cli_abort(
       c(
         "Task did not complete",
-        "x" = "Agent stopped with reason {.val {stop_reason}}"
+        "x" = "Agent stopped with reason {.val {stop_reason}}",
+        "i" = if (isTRUE(stop_event$ending$wrapped_up)) {
+          "The answer above uses what the agent had gathered by then."
+        }
       ),
       class = "deputy_cli_task_failed"
     )

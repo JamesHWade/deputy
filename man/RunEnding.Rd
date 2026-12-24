@@ -23,7 +23,7 @@ RunEndingLimit(
   wrapped_up = FALSE
 )
 
-RunEndingCutOff(finish_reason, refusal = NULL)
+RunEndingCutOff(finish_reason)
 
 RunEndingFailed(reason = "error", error = NULL, phase = NULL)
 }
@@ -46,15 +46,12 @@ unknown, as the cost is for \code{"cost_unavailable"}.}
 \item{limit}{The figure the limit allowed, or \code{NULL}.}
 
 \item{wrapped_up}{\code{TRUE} if the model answered in the extra request that a
-request, tool-call or time limit or a tool loop allows when
-\code{on_exceed = "wrap_up"}, or that \verb{$request_wrap_up()} asks for, \code{FALSE}
-(the default) otherwise.}
+request, tool-call or time limit or a tool loop allows unless
+\code{on_exceed} is \code{"stop"} or \code{"error"}, or that \verb{$request_wrap_up()} asks
+for, \code{FALSE} (the default) otherwise.}
 
-\item{finish_reason}{The provider's finish reason, as ellmer names it, such
-as \code{"max_tokens"} or \code{"pause_turn"}. Any non-empty string.}
-
-\item{refusal}{What the provider or the model said when it refused, or
-\code{NULL}. ellmer doesn't pass on the explanation Claude streams.}
+\item{finish_reason}{The provider's finish reason, as ellmer names it: one
+of \code{"max_tokens"}, \code{"context_window"} or \code{"content_filter"}.}
 
 \item{error}{The condition that ended the run, or \code{NULL}.}
 
@@ -76,14 +73,11 @@ and \code{reason} is the reason they gave.
 \code{actual} and \code{limit} give the \link{UsageLimits} field, the figure reached and
 the figure allowed, when the limit has them. \code{wrapped_up} is \code{TRUE} when
 the model was given one more request, without tools, to answer with what
-it had (with \code{on_exceed = "wrap_up"}, or after \verb{$request_wrap_up()}), and
-the result's \code{response} is that answer (see \link{UsageLimits}). A run ended
-by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
-\item \code{RunEndingCutOff}: the provider ended the response before the answer was
-finished: it reached a length limit, was refused, paused or broke off.
-\code{finish_reason} says why, and \code{refusal} is what was said with a refusal.
-The result's \code{stop_reason} is still \code{"complete"}, since the run was not
-stopped, and its \code{response} is the text that came.
+it had, and the result's \code{response} is that answer (see \link{UsageLimits}).
+A run ended by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
+\item \code{RunEndingCutOff}: the provider cut the answer short. \code{finish_reason} says
+why. The result's \code{stop_reason} is still \code{"complete"}, since the run was
+not stopped.
 \item \code{RunEndingFailed}: an error ended the run. \code{error} is the condition, when
 there is one, and \code{phase} says where it came from.
 }
@@ -98,8 +92,8 @@ Endings are read-only. Read a property with \code{$} (a missing one gives
 \section{Which ending a stop reason gives}{
 
 \itemize{
-\item \code{"complete"}: answered, or cut off when the last response has a finish
-reason that doesn't mean a finished answer (see below).
+\item \code{"complete"}: answered, or cut off when the last response's finish reason
+is \code{"max_tokens"}, \code{"context_window"} or \code{"content_filter"}.
 \item \code{"request_limit"}, \code{"tool_call_limit"}, \code{"input_token_limit"},
 \code{"output_token_limit"}, \code{"total_token_limit"}, \code{"cost_limit"},
 \code{"cost_unavailable"}, \code{"time_limit"}, \code{"tool_loop"},
@@ -115,52 +109,6 @@ to its end. A reason you pass to \verb{$interrupt()} or return from a hook is
 kept in \code{reason}, and whoever gave it is credited in \code{by}, whatever the
 reason says.
 }
-}
-
-\section{When the provider ends a response early}{
-
-
-A response is finished when its finish reason is one of ellmer's
-\code{"success"}, \code{"tool_use"} and \code{"stop_sequence"}, a word that other servers
-use for the same thing, such as \code{"eos_token"}, or missing, as it is from
-many gateways and local servers. With any other finish reason the answer was
-cut off, including one Deputy has never seen. These are the known ones, and
-what you can do:
-\itemize{
-\item \code{"max_tokens"}: the answer reached the output limit. Raise \code{max_tokens} in
-the chat's \code{ellmer::params()}, ask for a shorter answer, or ask the agent
-to go on.
-\item \code{"context_window"}: the conversation filled the model's context window.
-Compact it with \verb{$compact()}, or start a new one.
-\item \code{"content_filter"}: the provider or the model refused, or the provider
-held the answer back. Don't use the text that came. Show \code{refusal}, or a
-message of your own. The same request will probably be refused again,
-though another model may answer it. Gemini can also refuse with an HTTP
-error, which ends the run as failed.
-\item \code{"pause_turn"}: Claude paused a long turn that used a tool it runs itself,
-such as web search. It goes on only when it is sent the same content with
-no new message, which ellmer can't do, so Deputy doesn't continue the
-turn. A new message can fail if a search was still waiting. Run the task
-again from the conversation as it was before, with a smaller question or a
-lower \code{max_uses} on the tool.
-\item \code{"schema_enforcement_failed"}: Claude's output didn't match the schema it
-was given. Don't use the answer. Run the task again.
-\item \code{"requires_continuation"}: Gemini stopped part way through a long answer
-and waits for a request that ellmer can't make. Ask for a shorter answer.
-\item \code{"MALFORMED_FUNCTION_CALL"}, \code{"UNEXPECTED_TOOL_CALL"} and similar: Gemini
-wrote a tool call that couldn't be read. Run the task again. If it keeps
-happening, give the tool simpler arguments.
-\item \code{"failed"}, \code{"cancelled"}, \code{"error"} and anything else: the provider broke
-off. Treat the text as incomplete and run the task again.
-}
-
-The response stays in the conversation. To leave it out, keep
-\code{agent$get_turns()} from before the run and give it to \verb{$set_turns()}.
-
-Tool calls in a response that ended with \code{"content_filter"} or
-\code{"schema_enforcement_failed"} are not run, and the run ends there. A \code{Stop}
-hook can't send a run on after a response that was cut off, and with \code{type}
-no data is extracted from it.
 }
 
 \examples{

@@ -72,7 +72,8 @@ Agent <- R6::R6Class(
     #' @param permissions A [Permissions] policy. Defaults to
     #'   [permissions_standard()] for `working_dir`.
     #' @param usage_limits [UsageLimits] applied to each run separately.
-    #'   Defaults to 25 model requests per run. `UsageLimits()` sets no limits.
+    #'   Defaults to 25 model requests per run, and one more to answer if the
+    #'   run reaches that. `UsageLimits()` sets no limits.
     #' @param context_policy A [ContextPolicy] controlling automatic compaction
     #'   and where large tool results are stored. The default compacts the
     #'   conversation once it passes about 32,000 tokens.
@@ -2606,8 +2607,7 @@ Agent <- R6::R6Class(
       last_run_usage = NULL,
       .last_run_result = NULL,
       last_limit_status = NULL,
-      last_tool_cycle_signature = NULL,
-      consecutive_tool_cycles = 0L,
+      tool_loop = NULL,
       .last_compaction = NULL,
       .conversation_state = NULL,
       # Subagent tool calls shown in this conversation, by transcript turn;

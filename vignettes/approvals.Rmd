@@ -244,7 +244,8 @@ resume, the model is told those later calls weren't executed, so it can ask for
 them again. Calls that already ran are never repeated.
 
 With `approval_dir` set, a usage limit reached when the model asks for a tool
-also pauses the run as a pending approval, instead of ending it. To let it
+also pauses the run as a pending approval, instead of ending it with an
+answer from the work so far. To let it
 continue with a bigger budget, pass
 `usage_limits = UsageLimits(...)` to `resume_approval()`. The new limits can't
 exceed the agent's own limits, and usage from before the pause still counts.

@@ -152,9 +152,8 @@ ending_optional_text <- function(value, arg) {
 #'   `actual` and `limit` give the [UsageLimits] field, the figure reached and
 #'   the figure allowed, when the limit has them. `wrapped_up` is `TRUE` when
 #'   the model was given one more request, without tools, to answer with what
-#'   it had (with `on_exceed = "wrap_up"`, or after `$request_wrap_up()`), and
-#'   the result's `response` is that answer (see [UsageLimits]). A run ended
-#'   by `$request_wrap_up()` has the reason `"wrap_up_requested"`.
+#'   it had, and the result's `response` is that answer (see [UsageLimits]).
+#'   A run ended by `$request_wrap_up()` has the reason `"wrap_up_requested"`.
 #' * `RunEndingCutOff`: the provider ended the response before the answer was
 #'   finished: it reached a length limit, was refused, paused or broke off.
 #'   `finish_reason` says why, and `refusal` is what was said with a refusal.
@@ -245,9 +244,9 @@ ending_optional_text <- function(value, arg) {
 #'   unknown, as the cost is for `"cost_unavailable"`.
 #' @param limit The figure the limit allowed, or `NULL`.
 #' @param wrapped_up `TRUE` if the model answered in the extra request that a
-#'   request, tool-call or time limit or a tool loop allows when
-#'   `on_exceed = "wrap_up"`, or that `$request_wrap_up()` asks for, `FALSE`
-#'   (the default) otherwise.
+#'   request, tool-call or time limit or a tool loop allows unless
+#'   `on_exceed` is `"stop"` or `"error"`, or that `$request_wrap_up()` asks
+#'   for, `FALSE` (the default) otherwise.
 #' @param finish_reason The provider's finish reason, as ellmer names it, such
 #'   as `"max_tokens"` or `"pause_turn"`. Any non-empty string.
 #' @param refusal What the provider or the model said when it refused, or
