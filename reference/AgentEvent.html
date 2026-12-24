@@ -34,6 +34,7 @@ field that isn't there returns NULL. Events are read-only."><meta property="og:i
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -119,21 +120,30 @@ retries are not separate requests.</p></li>
 <code>tool_name</code>, <code>tool_input</code>.</p></li>
 <li><p><code>"tool_end"</code>: a tool call finished. <code>tool_call_id</code>, <code>tool_name</code>,
 <code>tool_result</code>, <code>tool_error</code>.</p></li>
+<li><p><code>"provider_tool_call"</code>: the provider ran one web search or page fetch
+itself. The event is recorded once the response is in, after the call
+ran. <code>tool_name</code> (<code>"web_search"</code> or <code>"web_fetch"</code>), <code>query</code> or <code>url</code>,
+<code>provider</code>, <code>request_number</code>.</p></li>
 <li><p><code>"turn"</code>: a turn finished. <code>turn</code>, <code>turn_number</code>.</p></li>
 <li><p><code>"permission"</code>, <code>"hook"</code>: a permission decision or hook result.</p></li>
 <li><p><code>"approval"</code>: a tool call is waiting for approval. <code>approval_id</code>, <code>path</code>,
 <code>tool_name</code>, <code>tool_input</code>, <code>reason</code>.</p></li>
 <li><p><code>"trusted_result"</code>: a trusted tool returned a value (see
 <a href="TrustedResults.html">TrustedResults</a>). <code>result_id</code>, <code>result_type</code>, <code>tool_name</code>, <code>value</code>.</p></li>
-<li><p><code>"compaction_start"</code>, <code>"compaction"</code>, <code>"compaction_error"</code>: automatic
-compaction started, finished or failed.</p></li>
-<li><p><code>"limit_wrap_up"</code>: the model is given one more request, without tools,
-to answer with what it has: a request, tool-call or time limit or a tool
-loop was reached in the middle of a run with <code>on_exceed = "wrap_up"</code>, or
+<li><p><code>"compaction_start"</code>, <code>"compaction"</code>: automatic compaction started or
+finished. <code>"compaction_error"</code>: one of its attempts gave no summary.</p></li>
+<li><p><code>"limit_wrap_up"</code>: the model is given one more request to answer with
+what it has: a request, tool-call or time limit or a tool loop was
+reached in the middle of a run (see <a href="UsageLimits.html">UsageLimits</a>), or
 <code>$request_wrap_up()</code> was called. <code>reason</code> is the run's stop reason, and
 <code>request_number</code>.</p></li>
+<li><p><code>"background_wait"</code>: the model has answered, and the run waits for the
+background tasks it started (see <code><a href="background_tools.html">background_tools()</a></code>). <code>task_ids</code>,
+<code>agents</code>.</p></li>
 <li><p><code>"fallback"</code>: a fallback Chat took over after a transient error.
-<code>fallback_index</code>, <code>condition</code>, <code>usage</code>.</p></li>
+<code>fallback_index</code>, <code>provider</code>, <code>model</code>, <code>condition</code>, <code>usage</code>,
+<code>tools_left_out</code>, the names of provider tools it can't use, and
+<code>files_left_out</code>, the uploaded files it can't open, or <code>NULL</code>.</p></li>
 <li><p><code>"structured_attempt"</code>: one attempt at structured output, with the
 <code>value</code>, whether it was <code>valid</code> and any <code>feedback</code>. It may hold sensitive
 data.</p></li>
@@ -166,7 +176,7 @@ parent and delegation IDs in subagent runs.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># Create a start event</span></span></span>
 <span class="r-in"><span><span class="fu">AgentEvent</span><span class="op">(</span><span class="st">"start"</span>, task <span class="op">=</span> <span class="st">"Analyze data.csv"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;AgentEvent: start &gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   timestamp: 2026-12-24 14:17:50</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   timestamp: 2026-12-24 14:22:22</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   task: Analyze data.csv</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Create a text event</span></span></span>

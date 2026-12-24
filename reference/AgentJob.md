@@ -134,7 +134,9 @@ AgentJob(
 
   Summary of the final
   [AgentResult](https://jameshwade.github.io/deputy/reference/AgentResult.md)
-  (`response`, `stop_reason`, `usage` and so on), or `NULL`.
+  (`response`, `stop_reason`, `finish_reason`, `cut_off`, `usage` and so
+  on), or `NULL`. A `"completed"` job can have an answer the provider
+  cut off, so check `result$cut_off`.
 
 - error:
 

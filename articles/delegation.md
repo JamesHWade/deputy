@@ -66,7 +66,8 @@ The model can write the same kind of brief when it calls
 `delegate_to_agent` itself, and can pick sources by ID and revision, but
 it can’t supply source text or change the scope. Your application
 decides what the sources contain and who may use them. They are a
-snapshot: to update a source, create a new lead.
+snapshot. To replace them, call `lead$set_delegation_sources()`. A
+delegation that is already running keeps the sources it started with.
 
 A delegation whose prepared prompt, first message or manifest is larger
 than 64 KiB is rejected before any request.
@@ -141,12 +142,12 @@ forward those too.
 
 ### Build each subagent’s chat
 
-By default a subagent’s chat is a copy of the lead’s, or a new chat from
-[`ellmer::chat()`](https://ellmer.tidyverse.org/reference/chat-any.html)
-when its definition names a `"provider/model"`. Give the policy a `chat`
-function to build it yourself, for example to keep your own provider,
-endpoint and credentials while running a subagent at a lower reasoning
-effort than the lead:
+By default a subagent’s chat is a copy of the lead’s, or a new chat when
+its definition names a `"provider/model"`. On the lead’s provider the
+new chat keeps the lead’s connection and account settings. Give the
+policy a `chat` function to build it yourself, for example to keep your
+own provider, endpoint and credentials while running a subagent at a
+lower reasoning effort than the lead:
 
 ``` r
 
@@ -168,6 +169,12 @@ agent is using, not the lead’s. The subagent runs on a copy of it,
 without its turns, tools and tool callbacks. If the function fails, the
 delegation fails before any request. It builds the chats for
 `$parallel_delegate()` too.
+
+You also need this function to use another provider when the lead’s chat
+limits where requests go, for example with a gateway or a data residency
+setting. Deputy refuses such a definition otherwise. It doesn’t check
+the chat your function returns, so set the endpoint, residency and user
+identifiers you need on that chat.
 
 ### Subagents that ask questions
 
@@ -202,8 +209,9 @@ JSON summary, a `DelegationOutcome`, rather than the subagent’s whole
 conversation. Its `runtime` part holds facts Deputy recorded: status,
 stop reason and identifiers. Its `answer` and optional `claims` (missing
 evidence, unresolved work) are what the model wrote, and nobody has
-checked them. `parallel_delegate()` returns the same outcomes as
-`batch$outcomes`.
+checked them. If the subagent stopped before it answered, `answer` holds
+its notes and tool results instead, and `runtime$handed_back` is `TRUE`.
+`parallel_delegate()` returns the same outcomes as `batch$outcomes`.
 
 Answers are capped at 8 KiB. A longer answer is stored like a [large
 tool

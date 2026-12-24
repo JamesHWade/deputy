@@ -10,7 +10,12 @@ in
 ## Usage
 
 ``` r
-tools_preset(name, env = NULL)
+tools_preset(
+  name,
+  env = NULL,
+  timeout = min(30, max_timeout),
+  max_timeout = 600
+)
 ```
 
 ## Arguments
@@ -42,6 +47,17 @@ tools_preset(name, env = NULL)
   either case, so `"HTTPS_PROXY"` passes `https_proxy` too. `"inherit"`
   passes your whole environment, including every key it holds.
 
+- timeout:
+
+  Seconds before a call is stopped when the model doesn't say.
+
+- max_timeout:
+
+  The most seconds the model can ask for. Your R session waits while a
+  call runs, so choose a low limit in a Shiny app, or use
+  [RSession](https://jameshwade.github.io/deputy/reference/RSession.md),
+  which doesn't block.
+
 ## Value
 
 A list of tools.
@@ -70,10 +86,10 @@ agent <- Agent$new(
   tools = tools_preset("standard")
 )
 
-# Data analysis with R code
+# Data analysis with R code that may take up to two minutes
 agent <- Agent$new(
   chat = ellmer::chat("openai/gpt-6.2-sol"),
-  tools = tools_preset("data"),
+  tools = tools_preset("data", max_timeout = 120),
   permissions = Permissions(r_code = TRUE)
 )
 } # }

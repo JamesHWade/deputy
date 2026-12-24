@@ -4,7 +4,11 @@ A tool that runs model-written R code and returns its printed output and
 value. Each call starts a fresh R process, so nothing carries over
 between calls; for a persistent session, use
 [RSession](https://jameshwade.github.io/deputy/reference/RSession.md).
-Calls time out after 30 seconds.
+
+A call is stopped after 30 seconds, or after the time the model asks
+for, up to 10 minutes. Set your own limits with
+[`tools_code()`](https://jameshwade.github.io/deputy/reference/tools_code.md).
+Your R session waits while the code runs.
 
 The code runs with your user account's access to files and the network.
 The separate process protects your R session from crashes; it is not a
@@ -28,7 +32,7 @@ code, run it under an account that can't read them, or in a sandbox.
 ## Usage
 
 ``` r
-tool_run_r_code(code)
+tool_run_r_code(code, timeout_seconds = NULL)
 ```
 
 ## Format
@@ -42,9 +46,22 @@ A tool definition created with
 
   R code to run.
 
+- timeout_seconds:
+
+  Seconds before the code is stopped.
+
 ## Value
 
-The captured output and the printed value as one string.
+One string: what the code printed, with its messages and warnings, then
+the printed value of its last expression. When the code was stopped or
+its R process crashed, an
+[ellmer::ContentToolResult](https://ellmer.tidyverse.org/reference/Content.html)
+whose `error` says so and holds the output so far.
+
+In an agent, a long result is saved as its
+[ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
+says, and the model sees the beginning, the end and a reference to the
+rest. Otherwise the middle of an output over 32 KB is left out.
 
 ## Examples
 

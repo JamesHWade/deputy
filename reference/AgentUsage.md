@@ -35,7 +35,8 @@ AgentUsage(
 
 - tool_calls:
 
-  Number of tool calls requested, including denied calls.
+  Number of tool calls requested, including denied calls and calls the
+  provider ran.
 
 - input_tokens:
 
@@ -53,7 +54,9 @@ AgentUsage(
 - cost_usd:
 
   Estimated cost in US dollars, or `NA_real_` if the cost of some
-  responses is unknown.
+  responses is unknown. It can be too low; see "Cost limits and prices"
+  in
+  [`UsageLimits()`](https://jameshwade.github.io/deputy/reference/UsageLimits.md).
 
 - known_cost_usd:
 

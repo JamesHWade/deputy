@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -119,7 +120,7 @@ runs.</p>
 <tbody>
 <tr class="odd">
 <td><code>tool_read_file</code></td>
-<td>Read a text file, or pages of a PDF</td>
+<td>Read a text file or part of one, or pages of a PDF</td>
 <td>read-only</td>
 </tr>
 <tr class="even">
@@ -192,14 +193,30 @@ Python <code>markitdown</code> module)</td>
 </table>
 <p><code>run_r_code</code> and <code>run_bash</code> are trusted-code
 tools: the code runs with your user account’s access to files and the
-network. The default permissions deny both. <a href="code-execution.html">Running R code</a> covers when to enable them
-and how to sandbox model-written code instead.</p>
+network. The default permissions deny both. <a href="code-execution.html">Running R code</a> covers when to enable
+them, how long a call may run, and how to sandbox model-written code
+instead.</p>
+<p>The file tools limit what one call returns and tell the model how to
+get the rest. <code>read_file</code> returns up to 2,000 numbered lines
+or 32 KB, and the model can ask for any part of the file:</p>
+<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/JamesHWade/deputy" class="external-link">deputy</a></span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">path</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".txt"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="st">"Row"</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">5000</span><span class="op">)</span>, <span class="va">path</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu"><a href="../reference/tool_read_file.html">tool_read_file</a></span><span class="op">(</span><span class="va">path</span>, start_line <span class="op">=</span> <span class="fl">2400</span>, max_lines <span class="op">=</span> <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; 2400 Row 2400</span></span>
+<span><span class="co">#&gt; 2401 Row 2401</span></span>
+<span><span class="co">#&gt; 2402 Row 2402</span></span>
+<span><span class="co">#&gt; [Lines 2400-2402 of 5000. To read on, set start_line to 2403.]</span></span></code></pre></div>
+<p>Listings stop after 500 entries and <code>grep_files</code> after 100
+matches, unless the model asks for more matches. Both say so.</p>
 </div>
 <div class="section level2">
 <h2 id="bundles-and-presets">Bundles and presets<a class="anchor" aria-label="anchor" href="#bundles-and-presets"></a>
 </h2>
 <p>Bundles group related tools:</p>
-<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/JamesHWade/deputy" class="external-link">deputy</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="../reference/tools_file.html">tools_file</a></span><span class="op">(</span><span class="op">)</span> <span class="co"># read_file, read_markdown, write_file, list_files</span></span>
@@ -208,7 +225,7 @@ and how to sandbox model-written code instead.</p>
 <span><span class="fu"><a href="../reference/tools_web.html">tools_web</a></span><span class="op">(</span><span class="op">)</span> <span class="co"># web_fetch, web_search</span></span>
 <span><span class="fu"><a href="../reference/tools_all.html">tools_all</a></span><span class="op">(</span><span class="op">)</span> <span class="co"># every built-in tool except ask_user</span></span></code></pre></div>
 <p>Combine them with <code><a href="https://rdrr.io/r/base/c.html" class="external-link">c()</a></code>:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fu"><a href="../reference/tools_file.html">tools_file</a></span><span class="op">(</span><span class="op">)</span>, <span class="fu"><a href="../reference/tools_web.html">tools_web</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -268,7 +285,7 @@ that allow code (<code>r_code = TRUE</code>,
 </h2>
 <p>A tool needs a function, a name, a description the model reads, and
 the types of its arguments. This one wraps <code><a href="https://rdrr.io/r/base/chartr.html" class="external-link">toupper()</a></code>:</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/JamesHWade/deputy" class="external-link">deputy</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">uppercase</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">tool</a></span><span class="op">(</span></span>
@@ -286,7 +303,7 @@ the types of its arguments. This one wraps <code><a href="https://rdrr.io/r/base
 <span><span class="fu">uppercase</span><span class="op">(</span><span class="st">"hello"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "HELLO"</span></span></code></pre></div>
 <p>Pass it to the agent like any other tool:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">uppercase</span><span class="op">)</span></span>
@@ -321,6 +338,10 @@ decided from them:</p>
 <td><code>idempotent_hint</code></td>
 <td>calling it twice has the same effect as calling it once</td>
 </tr>
+<tr class="odd">
+<td><code>polling_hint</code></td>
+<td>the model is meant to call it again until its result changes</td>
+</tr>
 </tbody>
 </table>
 <p>Deputy takes annotations at their word; it doesn’t inspect the
@@ -328,8 +349,9 @@ function to check them. When you leave one out, Deputy assumes the risky
 answer: the tool might destroy data, might reach the network, and isn’t
 safe to retry. A tool that might reach the network then needs a policy
 with <code>web = TRUE</code>, and one that might destroy data needs a
-policy that allows file writes or shell commands. So declare all four.
-In <code>"readonly"</code> mode a custom tool must also be listed in the
+policy that allows file writes or shell commands. So declare the first
+four. <code>polling_hint</code> has no part in permissions; see <a href="permissions.html#repeated-tool-calls">Repeated tool calls</a>. In
+<code>"readonly"</code> mode a custom tool must also be listed in the
 policy’s <code>tool_allowlist</code>.</p>
 </div>
 <div class="section level2">
@@ -341,13 +363,13 @@ is an error unless you pass <code>replace = TRUE</code>.
 <code>$set_tools()</code> replaces all tools at once. Deputy checks the
 whole batch before changing anything, so one bad tool leaves the agent’s
 tools as they were.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tool</span><span class="op">(</span><span class="va">tool_list_files</span><span class="op">)</span></span>
 <span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tool</span><span class="op">(</span><span class="va">uppercase</span>, replace <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
 <p><code><a href="../reference/tool_metadata.html">tool_metadata()</a></code> shows where a tool came from, which
 annotations it declares and which defaults Deputy will assume, without
 running it:</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/tool_metadata.html">tool_metadata</a></span><span class="op">(</span><span class="va">uppercase</span><span class="op">)</span></span>
 <span><span class="co">#&gt; $name</span></span>
 <span><span class="co">#&gt; [1] "uppercase"</span></span>
@@ -391,13 +413,106 @@ running it:</p>
 <span><span class="co">#&gt; [1] FALSE</span></span></code></pre></div>
 </div>
 <div class="section level2">
+<h2 id="many-tools">Many tools<a class="anchor" aria-label="anchor" href="#many-tools"></a>
+</h2>
+<p>The model reads every registered tool’s description and arguments on
+every request. A few dozen tools can cost thousands of tokens each time,
+and the model picks the right one less often.
+<code><a href="../reference/tools_on_request.html">tools_on_request()</a></code> keeps them out of the list until the
+model looks for them:</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
+<span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"anthropic/claude-sonnet-5-5"</span><span class="op">)</span>,</span>
+<span>  tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>    <span class="fu"><a href="../reference/tools_file.html">tools_file</a></span><span class="op">(</span><span class="op">)</span>, <span class="co"># needed in most conversations</span></span>
+<span>    <span class="fu"><a href="../reference/tools_on_request.html">tools_on_request</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">crm_tools</span>, <span class="fu"><a href="../reference/tools_mcp.html">tools_mcp</a></span><span class="op">(</span>servers <span class="op">=</span> <span class="st">"github"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>The model gets two tools in place of the list.
+<code>search_tools</code> finds tools by the words in their names and
+descriptions and returns their arguments. <code>call_tool</code> calls
+one by name. Nothing is added to the tool list along the way, so the
+provider’s prompt cache stays valid.</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">on_request</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/tools_on_request.html">tools_on_request</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">uppercase</span>, <span class="va">tool_read_csv</span>, <span class="va">tool_glob_files</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="fu">jsonlite</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/jsonlite/man/prettify.html" class="external-link">prettify</a></span><span class="op">(</span><span class="va">on_request</span><span class="op">$</span><span class="fu">search_tools</span><span class="op">(</span><span class="st">"read a table"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; {</span></span>
+<span><span class="co">#&gt;     "tools": [</span></span>
+<span><span class="co">#&gt;         {</span></span>
+<span><span class="co">#&gt;             "name": "read_csv",</span></span>
+<span><span class="co">#&gt;             "description": "Summarize a CSV file: its row and column counts, column types and first rows. Use it to see what the data looks like before working with it. It doesn't return all the rows, and counts them only up to n_max.",</span></span>
+<span><span class="co">#&gt;             "arguments": {</span></span>
+<span><span class="co">#&gt;                 "type": "object",</span></span>
+<span><span class="co">#&gt;                 "properties": {</span></span>
+<span><span class="co">#&gt;                     "path": {</span></span>
+<span><span class="co">#&gt;                         "type": "string",</span></span>
+<span><span class="co">#&gt;                         "description": "CSV file to read"</span></span>
+<span><span class="co">#&gt;                     },</span></span>
+<span><span class="co">#&gt;                     "n_max": {</span></span>
+<span><span class="co">#&gt;                         "type": "integer",</span></span>
+<span><span class="co">#&gt;                         "description": "Most rows to read. Default 1000."</span></span>
+<span><span class="co">#&gt;                     },</span></span>
+<span><span class="co">#&gt;                     "show_head": {</span></span>
+<span><span class="co">#&gt;                         "type": "integer",</span></span>
+<span><span class="co">#&gt;                         "description": "Rows to show. Default 10."</span></span>
+<span><span class="co">#&gt;                     }</span></span>
+<span><span class="co">#&gt;                 },</span></span>
+<span><span class="co">#&gt;                 "required": [</span></span>
+<span><span class="co">#&gt;                     "path"</span></span>
+<span><span class="co">#&gt;                 ],</span></span>
+<span><span class="co">#&gt;                 "additionalProperties": false</span></span>
+<span><span class="co">#&gt;             }</span></span>
+<span><span class="co">#&gt;         }</span></span>
+<span><span class="co">#&gt;     ],</span></span>
+<span><span class="co">#&gt;     "matches": 1,</span></span>
+<span><span class="co">#&gt;     "next_step": "Call one with call_tool(name, arguments). Its arguments must follow its schema."</span></span>
+<span><span class="co">#&gt; }</span></span></code></pre></div>
+<p>A call through <code>call_tool</code> is a call to the tool it names.
+Permissions, hooks, limits, tool cards and events all use that tool’s
+name, arguments and annotations, so rules you already have keep
+working:</p>
+<ul>
+<li>
+<code>tool_denylist = "refund_order"</code> stops
+<code>refund_order</code> whether it is registered or looked up. The
+model can still find a denied tool, but not call it.</li>
+<li>In read-only mode, looked-up tools need the same
+<code>tool_allowlist</code> entries as registered ones.
+<code>search_tools</code> needs none.</li>
+<li>Events and hook contexts have
+<code>called_through = "call_tool"</code> when a call came this way.
+<code>$get_context_turns()</code> shows the <code>call_tool</code>
+request the model made.</li>
+</ul>
+<p>Deputy checks the arguments before the tool runs. If one is missing
+or has the wrong type, the model is told which and can try again.</p>
+<p>Looking a tool up isn’t free: a search counts as a tool call and
+usually takes one more model request, and a model that doesn’t search
+may miss a tool it needs. So:</p>
+<ul>
+<li>With fewer than about 20 tools, register them all. Google suggests
+this for a stable set of fewer than 20, and OpenAI suggests showing the
+model fewer than 20 at the start of a turn.</li>
+<li>With more than 30 to 50, look most of them up. Anthropic reports
+that Claude chooses less accurately beyond that, and suggests search
+once definitions pass 10,000 tokens.</li>
+<li>Register the tools used in most conversations, whatever the total,
+and any tool the model must not overlook.</li>
+</ul>
+<p>An agent can have one set of tools on request, so give them all to
+one call. Subagents and retained agents can each have their own. Tools
+that delegate to other agents, <code><a href="../reference/tools_interactive.html">tools_interactive()</a></code>, a
+provider’s built-in tools and <a href="trusted-mini-agents.html">trusted
+results</a> tools have to be registered directly.</p>
+</div>
+<div class="section level2">
 <h2 id="web-tools">Web tools<a class="anchor" aria-label="anchor" href="#web-tools"></a>
 </h2>
 <p><code><a href="../reference/tools_web.html">tools_web()</a></code> returns Deputy’s own <code>web_fetch</code>
 and <code>web_search</code>, which work with any provider. Pass it your
 chat to use the provider’s built-in web tools instead, where there are
 any (Anthropic, Google, and OpenAI search):</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">chat</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"anthropic/claude-sonnet-5-5"</span><span class="op">)</span></span>
 <span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="va">chat</span>,</span>
@@ -414,6 +529,24 @@ with a <code>can_use_tool</code> callback can’t use them at all, because
 the callback would never see their arguments. Use
 <code>tools_web(chat, use_native = FALSE)</code> when you need per-call
 checks.</p>
+<p>Deputy learns of each search or fetch from the response, after it
+ran. It counts the call toward <code>max_tool_calls</code> and records a
+<code>"provider_tool_call"</code> event with the query or URL, but a
+<code>PreToolUse</code> hook never sees it and can’t stop it:</p>
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="st">"What changed in the latest R release?"</span><span class="op">)</span></span>
+<span><span class="va">searches</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/funprog.html" class="external-link">Filter</a></span><span class="op">(</span></span>
+<span>  <span class="kw">function</span><span class="op">(</span><span class="va">event</span><span class="op">)</span> <span class="va">event</span><span class="op">$</span><span class="va">type</span> <span class="op">==</span> <span class="st">"provider_tool_call"</span>,</span>
+<span>  <span class="va">result</span><span class="op">$</span><span class="va">events</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>To cap searches before they run, set the limit on the tool, for
+example <code>ellmer::claude_tool_web_search(max_uses = 3)</code>.</p>
+<p>Search and fetch are the only provider tools an agent accepts. It
+refuses code execution, file search, remote MCP servers and other tools
+that act on the provider’s side, whatever they’re named. It also refuses
+a chat that asks for such tools itself, through <code>api_args</code> or
+<code><a href="https://ellmer.tidyverse.org/reference/params.html" class="external-link">ellmer::params()</a></code>: those would be sent with every request,
+whatever the agent’s policy says.</p>
 </div>
 <div class="section level2">
 <h2 id="skills">Skills<a class="anchor" aria-label="anchor" href="#skills"></a>
@@ -421,38 +554,101 @@ checks.</p>
 <p>A skill packages instructions, tools and the packages they need, so
 you can give the same abilities to several agents. Create one in
 code:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">concise</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/skill_create.html">skill_create</a></span><span class="op">(</span></span>
 <span>  <span class="st">"concise"</span>,</span>
+<span>  description <span class="op">=</span> <span class="st">"Answer briefly."</span>,</span>
 <span>  prompt <span class="op">=</span> <span class="st">"Answer in one short paragraph."</span>,</span>
 <span>  requires <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>packages <span class="op">=</span> <span class="st">"base"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/skill_check_requirements.html">skill_check_requirements</a></span><span class="op">(</span><span class="va">concise</span><span class="op">)</span><span class="op">$</span><span class="va">ok</span></span>
 <span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
+<p>There are two ways to give a skill to an agent:</p>
+<ul>
+<li>
+<code>agent$load_skill()</code> puts its text in the system prompt
+of every request. Use it for a skill that applies to every task.</li>
+<li>
+<code><a href="../reference/skills_on_request.html">skills_on_request()</a></code> tells the model only the skill’s
+name and description, and the model loads the text when a task needs it.
+Use it when an agent has several skills and a task needs one or
+two.</li>
+</ul>
+<div class="section level3">
+<h3 id="skills-that-always-apply">Skills that always apply<a class="anchor" aria-label="anchor" href="#skills-that-always-apply"></a>
+</h3>
 <p><code>agent$load_skill(concise)</code> appends the prompt to the
 agent’s system prompt and registers the skill’s tools under the agent’s
-current permissions. Missing packages produce a warning, and a tool name
-that clashes with an existing tool is an error unless you pass
+current permissions. Call it before the first run: later it changes the
+system prompt and the tools, so the provider can’t reuse its prompt
+cache and the model can lose its earlier reasoning.</p>
+<p>Missing packages produce a warning, and a tool name that clashes with
+an existing tool is an error unless you pass
 <code>allow_conflicts = TRUE</code>. <code>agent$skills()</code> lists
 what’s loaded. While a skill is loaded,
 <code>agent$set_system_prompt()</code> keeps its prompt after the new
-prompt. A successful call to <code>$initialize()</code> on an existing
-agent starts a new configuration and clears the loaded-skill list. The
+prompt.</p>
+<p>A successful call to <code>$initialize()</code> on an existing agent
+starts a new configuration and clears the loaded-skill list. The
 supplied Chat’s tools remain ordinary configuration, and its prompt is
 used unless you pass <code>system_prompt</code>; Deputy does not reload
 skills from the old registry. Load any needed skills after initializing.
 Use a fresh Chat if you also want to discard tools that were already on
 the supplied Chat.</p>
+</div>
+<div class="section level3">
+<h3 id="skills-the-model-loads-when-it-needs-them">Skills the model loads when it needs them<a class="anchor" aria-label="anchor" href="#skills-the-model-loads-when-it-needs-them"></a>
+</h3>
+<p><code><a href="../reference/skills_on_request.html">skills_on_request()</a></code> returns tools to register: one
+called <code>load_skill</code>, and the skills’ own tools. Each skill
+needs a description, because the model chooses by it.</p>
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">review</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/skill_create.html">skill_create</a></span><span class="op">(</span></span>
+<span>  <span class="st">"code-review"</span>,</span>
+<span>  description <span class="op">=</span> <span class="st">"Review R code for correctness and style."</span>,</span>
+<span>  prompt <span class="op">=</span> <span class="st">"List bugs first, then style, one line each."</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">tools</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/skills_on_request.html">skills_on_request</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">concise</span>, <span class="va">review</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">tools</span><span class="op">)</span></span>
+<span><span class="co">#&gt; [1] "load_skill"</span></span></code></pre></div>
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>, tools <span class="op">=</span> <span class="va">tools</span><span class="op">)</span></span>
+<span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="st">"Review this function: function(x) mean(x)"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Which skills did the model load?</span></span>
+<span><span class="fu"><a href="../reference/result_tool_calls.html">result_tool_calls</a></span><span class="op">(</span><span class="va">result</span><span class="op">)</span></span></code></pre></div>
+<p>The text arrives as a tool result, so the system prompt and the tools
+stay the same for the whole conversation. Loading takes one tool call
+and usually one more model request, so this pays off when the skills are
+long or there are many of them. With one or two short skills,
+<code>agent$load_skill()</code> is simpler and costs about the same.</p>
+<p>After compaction the model can load a skill again.
+<code>load_skill</code> works in every permission mode, and the skills’
+own tools are checked like any others. For a subagent, add the tools to
+<code>tools</code> in <code><a href="../reference/agent_definition.html">agent_definition()</a></code>; its
+<code>skills</code> argument always puts the text in the subagent’s
+prompt.</p>
+</div>
+<div class="section level3">
+<h3 id="skill-directories">Skill directories<a class="anchor" aria-label="anchor" href="#skill-directories"></a>
+</h3>
 <p>Skills can also live in a directory with a <code>SKILL.md</code>
 prompt and a <code>SKILL.yaml</code> that lists tools and requirements.
 Deputy ships two: <code>data_analysis</code>, with exploratory analysis
 tools, and <code>debate</code>, a prompt for weighing opposing
 arguments.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">load_skill</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"skills"</span>, <span class="st">"data_analysis"</span>, package <span class="op">=</span> <span class="st">"deputy"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Loading a skill directory sources the R files its tools are defined
-in, so load only skills you trust. <code><a href="../reference/skills_list.html">skills_list()</a></code> lists the
-skills in a directory.</p>
+<p>Both ways accept paths. <code><a href="../reference/skills_list.html">skills_list()</a></code> lists the skills
+in a directory, so
+<code>skills_on_request(skills_list("skills")$path)</code> offers all of
+them. If an offered skill’s folder has other files, the model is told
+their names when it loads the skill. It can open them only if the agent
+has <code>tool_read_file</code> and permission to read files.</p>
+<p>Treat a skill like code you install. Loading a skill directory runs
+the R files its tools are defined in, and the model follows the skill’s
+text, so use only skills you trust.</p>
+</div>
 </div>
 <div class="section level2">
 <h2 id="more-tools">More tools<a class="anchor" aria-label="anchor" href="#more-tools"></a>

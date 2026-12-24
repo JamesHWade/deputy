@@ -82,6 +82,7 @@ and the run does not wait for the hook; see on_wrap_up below."><meta property="o
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -188,7 +189,7 @@ finishes.</p></li>
 turns are summarised.</p></li>
 <li><p><code>PostCompact(result, context)</code>: after compaction.</p></li>
 <li><p><code>Notification(message, context)</code>: when the agent reports something, such
-as a denied call.</p></li>
+as a denied call or a wait for background tasks.</p></li>
 <li><p><code>ConfigChange(key, old_value, new_value, context)</code>: when
 <code>set_permission_mode()</code> changes the mode.</p></li>
 </ul><p><code>tool_input</code> is the named list of tool arguments. After a successful call
@@ -249,13 +250,15 @@ conversation's cost, as returned by <code>agent$cost()</code>, and the run's
 <li><p><code>stop_hook_active</code> (Stop): <code>TRUE</code> when a hook has already sent this run
 on.</p></li>
 <li><p><code>total_turns</code>, <code>compact_count</code> (PreCompact, PostCompact): the number of
-turns in the conversation and the number being summarised.</p></li>
+turns in the model's context and the number being summarized. After an
+earlier compaction, the first of them is the message with its summary.</p></li>
 <li><p><code>automatic</code> (PostCompact): <code>TRUE</code> when compaction ran automatically
 during a run rather than through <code>compact()</code>.</p></li>
 <li><p><code>child_agent_id</code>, <code>child_run_id</code>, <code>status</code> (SubagentStart, SubagentStop):
 the subagent's identifiers and status.</p></li>
 <li><p><code>level</code>, <code>code</code> (Notification): a severity such as <code>"info"</code> or
-<code>"warning"</code>, and a notification code when there is one.</p></li>
+<code>"warning"</code>, and a notification code when there is one. The code
+<code>"background_wait"</code> comes with <code>task_ids</code>, the tasks waited for.</p></li>
 <li><p><code>permissions</code>, <code>provider</code>, <code>tools_count</code> (SessionStart): the agent's
 <a href="Permissions.html">Permissions</a>, a list with the provider <code>name</code> and <code>model</code>, and the
 number of registered tools.</p></li>

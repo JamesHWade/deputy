@@ -40,9 +40,9 @@ result$response
 ```
 
 The agent can list directories and read any file your R session can
-read. It can’t write files or run code, and it stops after six model
-requests or eight tool calls, whichever comes first. The result tells
-you how the run went:
+read. It can’t write files or run code, and after six model requests or
+eight tool calls, whichever comes first, it makes one last request to
+answer with what it has. The result tells you how the run went:
 
 ``` r
 
@@ -125,9 +125,9 @@ deputy --tools minimal
 The app uses OpenAI’s `gpt-6.2-sol` unless you pass `--model`, or
 `--provider` to switch provider (for example `--provider anthropic`). If
 you set `--max-cost` with a model newer than ellmer’s bundled price
-table, run
+table (on ellmer 0.5.2 that includes `gpt-6.2-sol`), run
 [`ellmer::models_update_prices()`](https://ellmer.tidyverse.org/reference/models_update_prices.html)
-first.
+first. Without a price, the app stops before it sends anything.
 
 ## Status
 
@@ -194,6 +194,8 @@ Tools for files, data, the web and code, and presets that bundle them.
 
 - [`tools_preset()`](https://jameshwade.github.io/deputy/reference/tools_preset.md)
   : Get a tool preset by name
+- [`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)
+  : Describe tools only when the model asks
 - [`tools_file()`](https://jameshwade.github.io/deputy/reference/tools_file.md)
   : Get the basic file tools
 - [`tools_code()`](https://jameshwade.github.io/deputy/reference/tools_code.md)
@@ -351,6 +353,8 @@ Package instructions and tools for reuse.
   : Load a skill from a directory
 - [`skills_list()`](https://jameshwade.github.io/deputy/reference/skills_list.md)
   : List available skills in a directory
+- [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  : Let the model load skills when it needs them
 - [`skill_check_requirements()`](https://jameshwade.github.io/deputy/reference/skill_check_requirements.md)
   : Check a skill's requirements
 
@@ -456,6 +460,8 @@ How each part of an agent works.
   output](https://jameshwade.github.io/deputy/articles/structured-output.md):
 - [Conversations and
   context](https://jameshwade.github.io/deputy/articles/conversations.md):
+- [Model
+  settings](https://jameshwade.github.io/deputy/articles/model-settings.md):
 - [Running R
   code](https://jameshwade.github.io/deputy/articles/code-execution.md):
 - [MCP servers](https://jameshwade.github.io/deputy/articles/mcp.md):

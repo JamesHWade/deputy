@@ -1,8 +1,8 @@
 # Text Deputy adds to a conversation that nobody typed
 
 Some user messages in an agent's conversation are written by Deputy, not
-by a person: the instruction to answer without tools when a run wraps
-up, a Stop hook's request to go on, and the like. Deputy sends them as
+by a person: the instruction to answer now when a run wraps up, a Stop
+hook's request to go on, and the like. Deputy sends them as
 `ContentRunInstruction` values. The class extends
 [ellmer::ContentText](https://ellmer.tidyverse.org/reference/Content.html),
 so every provider sends exactly the same text to the model as for plain
@@ -26,18 +26,35 @@ ContentRunInstruction(text = character(), kind = "wrap_up")
 
   What the instruction is for. Deputy uses:
 
-  - `"wrap_up"`: the instruction to answer now, without tools, after a
-    limit or `Agent$request_wrap_up()`.
+  - `"wrap_up"`: the instruction to answer now, after a limit or
+    `Agent$request_wrap_up()`.
 
-  - `"background_tasks"`: the background tasks the model had not
-    collected, given with that instruction.
+  - `"background_tasks"`: the results of
+    [`background_tools()`](https://jameshwade.github.io/deputy/reference/background_tools.md)
+    tasks the model had not read when it answered, or when a run wraps
+    up.
+
+  - `"full_results"`: the text of a large tool result the model had been
+    given in part, for that answer. It is the tool's output.
 
   - `"shortened_results"`: which large tool results were shortened for
     that answer.
 
+  - `"compaction_summary"`: the summary that stands for the turns
+    compaction removed, before the user's latest message from them.
+
+  - `"approval_continuation"`: the message that goes on after
+    `Agent$resume_approval()`.
+
   - `"stop_hook"`: the message of a
     [`HookResultStop()`](https://jameshwade.github.io/deputy/reference/HookResultStop.md)
     that sends a run on.
+
+  - `"hook_context"`: the `additional_context` of a
+    [`HookResultPreToolUse()`](https://jameshwade.github.io/deputy/reference/HookResultPreToolUse.md)
+    or
+    [`HookResultPostToolUse()`](https://jameshwade.github.io/deputy/reference/HookResultPostToolUse.md),
+    after the tool results it came with.
 
   - `"structured_correction"`: validation feedback asking for a
     corrected structured result.
@@ -56,7 +73,7 @@ A `ContentRunInstruction` object.
 
 ``` r
 instruction <- ContentRunInstruction(
-  "No more tools are available. Answer now.",
+  "Tool calls are no longer run. Answer now.",
   kind = "wrap_up"
 )
 S7::S7_inherits(instruction, ellmer::ContentText)

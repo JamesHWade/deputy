@@ -10,11 +10,7 @@ google_tool_web_fetch().
 OpenAI: openai_tool_web_search(), plus tool_web_fetch.
 Other providers: the default tools.
 
-
-Provider tools run on the provider's servers, so the agent checks them once,
-at registration, not on each call. It accepts them only if its permissions
-set web = TRUE, list the tool names in tool_allowlist, and have no
-can_use_tool callback."><meta property="og:description" content="Returns a web_search and a web_fetch tool. By default these are
+"><meta property="og:description" content="Returns a web_search and a web_fetch tool. By default these are
 tool_web_search (DuckDuckGo) and tool_web_fetch, which work with any
 provider. If you pass chat, the provider's own tools are used where
 available:
@@ -25,11 +21,7 @@ google_tool_web_fetch().
 OpenAI: openai_tool_web_search(), plus tool_web_fetch.
 Other providers: the default tools.
 
-
-Provider tools run on the provider's servers, so the agent checks them once,
-at registration, not on each call. It accepts them only if its permissions
-set web = TRUE, list the tool names in tool_allowlist, and have no
-can_use_tool callback."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
+"><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -56,6 +48,7 @@ can_use_tool callback."><meta property="og:image" content="https://jameshwade.gi
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -105,11 +98,7 @@ These cost extra and may need to be enabled by your organization's admin.</p></l
 <code>google_tool_web_fetch()</code>.</p></li>
 <li><p>OpenAI: <code>openai_tool_web_search()</code>, plus <a href="tool_web_fetch.html">tool_web_fetch</a>.</p></li>
 <li><p>Other providers: the default tools.</p></li>
-</ul><p>Provider tools run on the provider's servers, so the agent checks them once,
-at registration, not on each call. It accepts them only if its permissions
-set <code>web = TRUE</code>, list the tool names in <code>tool_allowlist</code>, and have no
-<code>can_use_tool</code> callback.</p>
-    </div>
+</ul></div>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
@@ -131,6 +120,24 @@ set <code>web = TRUE</code>, list the tool names in <code>tool_allowlist</code>,
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list of tools.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="the-provider-s-own-tools">The provider's own tools<a class="anchor" aria-label="anchor" href="#the-provider-s-own-tools"></a></h2>
+
+
+<p>Provider tools run on the provider's servers, so the agent checks them once,
+at registration, not on each call. It accepts them only if its permissions
+set <code>web = TRUE</code>, list the tool names in <code>tool_allowlist</code>, and have no
+<code>can_use_tool</code> callback.</p>
+<p>The agent learns of each search or fetch from the response, after it ran.
+It counts the call toward <code>max_tool_calls</code> and records it as a
+<code>"provider_tool_call"</code> event, but a <code>PreToolUse</code> or <code>PostToolUse</code> hook never
+sees it and can't stop it. Use <code>use_native = FALSE</code> when you need that.</p>
+<p>Search and fetch are the only provider tools an agent accepts. Code
+execution, file search, remote MCP servers and the like are errors, whatever
+the tool is called. So are newer Claude search and fetch versions that the
+provider's own code can call, unless you set the tool's <code>allowed_callers</code> to
+<code>list("direct")</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

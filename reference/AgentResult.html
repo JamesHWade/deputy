@@ -11,16 +11,18 @@ ending says how the run ended in terms of its own classes, so a host need
 not parse stop_reason; see RunEnding.
 finish_reason is the provider's finish reason for the run's final
 response, such as &quot;success&quot; or &quot;max_tokens&quot;, or NULL if there was none.
-cut_off is TRUE when the provider cut that response short (the output
-token limit, the context window or a content filter). Without another stop
-reason, the result has a RunEndingCutOff ending, its stop_reason is
-&quot;complete&quot;, and result_is_success() is TRUE. A truncated wrap-up answer
-keeps its RunEndingLimit ending and also has cut_off = TRUE. Check
-cut_off whenever you need a whole answer.
+cut_off is TRUE when the provider ended that response before the answer
+was finished: it reached a length limit, was refused, paused or broke off.
+RunEnding lists the reasons and what to do about each. Without another
+stop reason, the result has a RunEndingCutOff ending, its stop_reason is
+&quot;complete&quot;, since the run wasn't stopped, and result_is_success() is
+FALSE. A cut-off wrap-up answer keeps its RunEndingLimit ending and also
+has cut_off = TRUE.
 gathered is set when the run ended without an answer: it was stopped,
-hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+ended its last response before any text of an answer. It is what
 the run had gathered, unsummarised, as one text for whoever asked for the
-work: a line saying it was stopped before it wrote its answer, what it
+work: a line saying why there is no answer, what it
 wrote as it worked (and any wrap-up answer cut off part way), then the
 results of its tool calls that finished, the latest first, each labelled
 with its tool and arguments, and the calls that returned nothing. Results a
@@ -46,16 +48,18 @@ ending says how the run ended in terms of its own classes, so a host need
 not parse stop_reason; see RunEnding.
 finish_reason is the provider's finish reason for the run's final
 response, such as &quot;success&quot; or &quot;max_tokens&quot;, or NULL if there was none.
-cut_off is TRUE when the provider cut that response short (the output
-token limit, the context window or a content filter). Without another stop
-reason, the result has a RunEndingCutOff ending, its stop_reason is
-&quot;complete&quot;, and result_is_success() is TRUE. A truncated wrap-up answer
-keeps its RunEndingLimit ending and also has cut_off = TRUE. Check
-cut_off whenever you need a whole answer.
+cut_off is TRUE when the provider ended that response before the answer
+was finished: it reached a length limit, was refused, paused or broke off.
+RunEnding lists the reasons and what to do about each. Without another
+stop reason, the result has a RunEndingCutOff ending, its stop_reason is
+&quot;complete&quot;, since the run wasn't stopped, and result_is_success() is
+FALSE. A cut-off wrap-up answer keeps its RunEndingLimit ending and also
+has cut_off = TRUE.
 gathered is set when the run ended without an answer: it was stopped,
-hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+ended its last response before any text of an answer. It is what
 the run had gathered, unsummarised, as one text for whoever asked for the
-work: a line saying it was stopped before it wrote its answer, what it
+work: a line saying why there is no answer, what it
 wrote as it worked (and any wrap-up answer cut off part way), then the
 results of its tool calls that finished, the latest first, each labelled
 with its tool and arguments, and the calls that returned nothing. Results a
@@ -96,6 +100,7 @@ context."><meta property="og:image" content="https://jameshwade.github.io/deputy
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -148,16 +153,18 @@ session.</p>
 not parse <code>stop_reason</code>; see <a href="RunEnding.html">RunEnding</a>.</p>
 <p><code>finish_reason</code> is the provider's finish reason for the run's final
 response, such as <code>"success"</code> or <code>"max_tokens"</code>, or <code>NULL</code> if there was none.
-<code>cut_off</code> is <code>TRUE</code> when the provider cut that response short (the output
-token limit, the context window or a content filter). Without another stop
-reason, the result has a <a href="RunEnding.html">RunEndingCutOff</a> ending, its <code>stop_reason</code> is
-<code>"complete"</code>, and <code><a href="result_is_success.html">result_is_success()</a></code> is <code>TRUE</code>. A truncated wrap-up answer
-keeps its <a href="RunEnding.html">RunEndingLimit</a> ending and also has <code>cut_off = TRUE</code>. Check
-<code>cut_off</code> whenever you need a whole answer.</p>
+<code>cut_off</code> is <code>TRUE</code> when the provider ended that response before the answer
+was finished: it reached a length limit, was refused, paused or broke off.
+<a href="RunEnding.html">RunEnding</a> lists the reasons and what to do about each. Without another
+stop reason, the result has a <a href="RunEnding.html">RunEndingCutOff</a> ending, its <code>stop_reason</code> is
+<code>"complete"</code>, since the run wasn't stopped, and <code><a href="result_is_success.html">result_is_success()</a></code> is
+<code>FALSE</code>. A cut-off wrap-up answer keeps its <a href="RunEnding.html">RunEndingLimit</a> ending and also
+has <code>cut_off = TRUE</code>.</p>
 <p><code>gathered</code> is set when the run ended without an answer: it was stopped,
-hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+ended its last response before any text of an answer. It is what
 the run had gathered, unsummarised, as one text for whoever asked for the
-work: a line saying it was stopped before it wrote its answer, what it
+work: a line saying why there is no answer, what it
 wrote as it worked (and any wrap-up answer cut off part way), then the
 results of its tool calls that finished, the latest first, each labelled
 with its tool and arguments, and the calls that returned nothing. Results a
@@ -226,9 +233,9 @@ context.</p>
 
 
 <dt id="arg-stop-reason">stop_reason<a class="anchor" aria-label="anchor" href="#arg-stop-reason"></a></dt>
-<dd><p>Why the run stopped: <code>"complete"</code> if the model finished,
-otherwise a reason such as <code>"request_limit"</code>, <code>"interrupted"</code> or
-<code>"error"</code>.</p></dd>
+<dd><p>Why the run stopped: <code>"complete"</code> if nothing stopped it
+(see <code>cut_off</code>), otherwise a reason such as <code>"request_limit"</code>,
+<code>"interrupted"</code> or <code>"error"</code>.</p></dd>
 
 
 <dt id="arg-structured-output">structured_output<a class="anchor" aria-label="anchor" href="#arg-structured-output"></a></dt>

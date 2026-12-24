@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -155,7 +156,9 @@ rejected before any model request, and
 <code>delegate_to_agent</code> itself, and can pick sources by ID and
 revision, but it can’t supply source text or change the scope. Your
 application decides what the sources contain and who may use them. They
-are a snapshot: to update a source, create a new lead.</p>
+are a snapshot. To replace them, call
+<code>lead$set_delegation_sources()</code>. A delegation that is already
+running keeps the sources it started with.</p>
 <p>A delegation whose prepared prompt, first message or manifest is
 larger than 64 KiB is rejected before any request.
 <code>LeadAgent$new(delegation_max_bytes = )</code> changes the
@@ -229,11 +232,11 @@ other events in <code>observers</code> to forward those too.</p>
 <h3 id="build-each-subagents-chat">Build each subagent’s chat<a class="anchor" aria-label="anchor" href="#build-each-subagents-chat"></a>
 </h3>
 <p>By default a subagent’s chat is a copy of the lead’s, or a new chat
-from <code><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">ellmer::chat()</a></code> when its definition names a
-<code>"provider/model"</code>. Give the policy a <code>chat</code>
-function to build it yourself, for example to keep your own provider,
-endpoint and credentials while running a subagent at a lower reasoning
-effort than the lead:</p>
+when its definition names a <code>"provider/model"</code>. On the lead’s
+provider the new chat keeps the lead’s connection and account settings.
+Give the policy a <code>chat</code> function to build it yourself, for
+example to keep your own provider, endpoint and credentials while
+running a subagent at a lower reasoning effort than the lead:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">policy</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/DelegationPolicy.html">DelegationPolicy</a></span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">definition</span>, <span class="va">context</span><span class="op">)</span> <span class="op">{</span></span>
@@ -252,6 +255,11 @@ The subagent runs on a copy of it, without its turns, tools and tool
 callbacks. If the function fails, the delegation fails before any
 request. It builds the chats for <code>$parallel_delegate()</code>
 too.</p>
+<p>You also need this function to use another provider when the lead’s
+chat limits where requests go, for example with a gateway or a data
+residency setting. Deputy refuses such a definition otherwise. It
+doesn’t check the chat your function returns, so set the endpoint,
+residency and user identifiers you need on that chat.</p>
 </div>
 <div class="section level3">
 <h3 id="subagents-that-ask-questions">Subagents that ask questions<a class="anchor" aria-label="anchor" href="#subagents-that-ask-questions"></a>
@@ -286,8 +294,10 @@ than the subagent’s whole conversation. Its <code>runtime</code> part
 holds facts Deputy recorded: status, stop reason and identifiers. Its
 <code>answer</code> and optional <code>claims</code> (missing evidence,
 unresolved work) are what the model wrote, and nobody has checked them.
-<code>parallel_delegate()</code> returns the same outcomes as
-<code>batch$outcomes</code>.</p>
+If the subagent stopped before it answered, <code>answer</code> holds
+its notes and tool results instead, and <code>runtime$handed_back</code>
+is <code>TRUE</code>. <code>parallel_delegate()</code> returns the same
+outcomes as <code>batch$outcomes</code>.</p>
 <p>Answers are capped at 8 KiB. A longer answer is stored like a <a href="conversations.html#large-tool-results">large tool result</a>, and
 the outcome includes a reference to the full text.</p>
 </div>

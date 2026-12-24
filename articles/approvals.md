@@ -48,6 +48,20 @@ is passed on as the person’s own answer; give at most one per question.
 The model gets back, for each question, the `selected` labels and that
 `other_text`.
 
+The tool tells the model to ask only for what the user alone can decide
+or know, and to use a sensible default otherwise. To have it ask more or
+less often, change the description before you register the tool:
+
+``` r
+
+ask <- tools_interactive(callback = my_handler)[[1]]
+ask@description <- paste(
+  "Ask the user to choose a method before fitting any model.",
+  "The result gives their choice as `selected`."
+)
+agent$register_tool(ask)
+```
+
 A handler can answer in three ways:
 
 - return the answers directly, as above;
@@ -255,11 +269,11 @@ executed, so it can ask for them again. Calls that already ran are never
 repeated.
 
 With `approval_dir` set, a usage limit reached when the model asks for a
-tool also pauses the run as a pending approval, instead of ending it. To
-let it continue with a bigger budget, pass
-`usage_limits = UsageLimits(...)` to `resume_approval()`. The new limits
-can’t exceed the agent’s own limits, and usage from before the pause
-still counts.
+tool also pauses the run as a pending approval, instead of ending it
+with an answer from the work so far. To let it continue with a bigger
+budget, pass `usage_limits = UsageLimits(...)` to `resume_approval()`.
+The new limits can’t exceed the agent’s own limits, and usage from
+before the pause still counts.
 
 Each approval can be decided once. If R crashes while an approved tool
 is running, the record stays in the `"executing"` state and can’t be

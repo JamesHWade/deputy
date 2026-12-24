@@ -38,6 +38,7 @@ as a plain list, which is handy for logging."><meta property="og:image" content=
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -109,7 +110,8 @@ as a plain list, which is handy for logging.</p>
 
 
 <dt id="arg-tool-calls">tool_calls<a class="anchor" aria-label="anchor" href="#arg-tool-calls"></a></dt>
-<dd><p>Number of tool calls requested, including denied calls.</p></dd>
+<dd><p>Number of tool calls requested, including denied calls and
+calls the provider ran.</p></dd>
 
 
 <dt id="arg-input-tokens">input_tokens<a class="anchor" aria-label="anchor" href="#arg-input-tokens"></a></dt>
@@ -127,7 +129,8 @@ aren't added to <code>total_tokens</code>.</p></dd>
 
 <dt id="arg-cost-usd">cost_usd<a class="anchor" aria-label="anchor" href="#arg-cost-usd"></a></dt>
 <dd><p>Estimated cost in US dollars, or <code>NA_real_</code> if the cost of
-some responses is unknown.</p></dd>
+some responses is unknown. It can be too low; see "Cost limits and prices"
+in <code><a href="UsageLimits.html">UsageLimits()</a></code>.</p></dd>
 
 
 <dt id="arg-known-cost-usd">known_cost_usd<a class="anchor" aria-label="anchor" href="#arg-known-cost-usd"></a></dt>

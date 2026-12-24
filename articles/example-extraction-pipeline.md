@@ -59,8 +59,8 @@ step1 <- extractor$run_sync(
   "Extract the metadata of the R package in the working directory.",
   type = metadata_type
 )
-if (!result_is_success(step1)) {
-  cli::cli_abort("Extraction stopped early: {step1$stop_reason}.")
+if (is.null(step1$structured_output)) {
+  cli::cli_abort("Extraction ended without data: {class(step1$ending)[[1]]}.")
 }
 
 metadata <- step1$structured_output
@@ -111,8 +111,10 @@ step2 <- categoriser$run_sync(
   ),
   type = summary_type
 )
-if (!result_is_success(step2)) {
-  cli::cli_abort("Categorisation stopped early: {step2$stop_reason}.")
+if (is.null(step2$structured_output)) {
+  cli::cli_abort(
+    "Categorisation ended without data: {class(step2$ending)[[1]]}."
+  )
 }
 
 summaries <- step2$structured_output
@@ -160,7 +162,7 @@ summarise_package <- function(package_dir = ".") {
     )
     result <- agent$run_sync(task, type = type)
     if (!result_is_success(result)) {
-      cli::cli_abort("A step stopped early: {result$stop_reason}.")
+      cli::cli_abort("A step stopped early: {class(result$ending)[[1]]}.")
     }
     result
   }
@@ -205,8 +207,9 @@ pass for a real one.
 
 ## When a step fails
 
-A step can stop early because it hit a limit, or return a value that has
-the right shape but the wrong content.
+A step can stop early because it hit a limit or the provider cut its
+answer off, or return a value that has the right shape but the wrong
+content.
 [`result_is_success()`](https://jameshwade.github.io/deputy/reference/result_is_success.md)
 catches the first. For the second, pass a `validate` function, and
 optionally let the model correct itself with `max_corrections`:

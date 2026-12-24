@@ -11,9 +11,10 @@ checked first, and the approval prompt tool
   `install_packages`) and custom tools against their annotations.
 
 - `"readonly"`: allows the built-in file-reading tools, the web tools
-  when `web = TRUE`, the agent's own delegation tools and tools on
-  `tool_allowlist`. It denies writes, code execution, destructive tools
-  and, unless `web = TRUE`, open-world tools.
+  when `web = TRUE`, the agent's own delegation tools, `load_skill`,
+  `search_tools` and tools on `tool_allowlist`. It denies writes, code
+  execution, destructive tools and, unless `web = TRUE`, open-world
+  tools.
 
 - `"plan"`: allows only tools annotated as read-only, plus the approval
   prompt tool and the agent's own delegation tools. Open-world tools

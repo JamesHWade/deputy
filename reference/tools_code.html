@@ -52,6 +52,7 @@ account that can't read them, or in a sandbox."><meta property="og:image" conten
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -110,7 +111,7 @@ account that can't read them, or in a sandbox.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">tools_code</span><span class="op">(</span>env <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">tools_code</span><span class="op">(</span>env <span class="op">=</span> <span class="cn">NULL</span>, timeout <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">min</a></span><span class="op">(</span><span class="fl">30</span>, <span class="va">max_timeout</span><span class="op">)</span>, max_timeout <span class="op">=</span> <span class="fl">600</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -123,6 +124,16 @@ such as <code>c("HTTPS_PROXY", "NO_PROXY")</code> behind a proxy. Proxy settings
 match in either case, so <code>"HTTPS_PROXY"</code> passes <code>https_proxy</code> too.
 <code>"inherit"</code> passes your whole environment, including every key it
 holds.</p></dd>
+
+
+<dt id="arg-timeout">timeout<a class="anchor" aria-label="anchor" href="#arg-timeout"></a></dt>
+<dd><p>Seconds before a call is stopped when the model doesn't say.</p></dd>
+
+
+<dt id="arg-max-timeout">max_timeout<a class="anchor" aria-label="anchor" href="#arg-max-timeout"></a></dt>
+<dd><p>The most seconds the model can ask for. Your R session
+waits while a call runs, so choose a low limit in a Shiny app, or use
+<a href="RSession.html">RSession</a>, which doesn't block.</p></dd>
 
 </dl></div>
     <div class="section level2">

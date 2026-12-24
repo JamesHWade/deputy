@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -146,8 +147,10 @@ save <code>run_r_code</code> for the questions they don’t answer.</p>
 <code>Solar.R</code>, and daily readings over five months, so a good
 answer will mention both. Each run can take a different path, because
 the model chooses its next step from the results so far.</p>
-<p>The run stops after 15 model requests or <span class="math inline">$0.50, whichever comes first, and
-`result$</span>stop_reason` says which.</p>
+<p>The run works for at most 15 model requests, then makes one more to
+answer with what it has. If it reaches <span class="math inline">$0.50
+first, it stops without that request.
+`result$</span>stop_reason` says which limit it reached.</p>
 </div>
 <div class="section level2">
 <h2 id="watch-it-work">Watch it work<a class="anchor" aria-label="anchor" href="#watch-it-work"></a>

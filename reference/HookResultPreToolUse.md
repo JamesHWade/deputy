@@ -31,8 +31,13 @@ HookResultPreToolUse(
 
 - additional_context:
 
-  Optional text to add to the agent's system prompt. It stays there for
-  later turns; the same text is only added once.
+  Optional text for the model. It follows the tool results of the round,
+  marked as coming from the application, as a
+  [`ContentRunInstruction()`](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md)
+  of kind `"hook_context"`. If the run stops first, it goes with the
+  next message. While the model can still read the text, the same text
+  is not sent again. Return it only when there is something new to say:
+  with text after every tool result, a model may stop early.
 
 - stop_reason:
 

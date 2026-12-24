@@ -5,8 +5,11 @@ How one delegation ended. The runtime's record (IDs, `status`,
 (`answer` and `claims`). A `"completed"` status means the run ended
 normally, not that the task succeeded. `finish_reason` is the provider's
 finish reason for the subagent's final response, and `cut_off` is `TRUE`
-when the provider cut that response short, so a `"completed"` delegation
-can still carry a truncated `answer`.
+when the provider ended that response before it was finished, so a
+`"completed"` delegation can still carry part of an `answer`, or a
+refusal (see
+[RunEnding](https://jameshwade.github.io/deputy/reference/RunEnding.md)).
+The lead's model is told so in words too.
 [LeadAgent](https://jameshwade.github.io/deputy/reference/LeadAgent.md)
 returns outcomes from `$parallel_delegate()` and, as JSON, from the
 `delegate_to_agent` tool. Fields are read with `$`.
@@ -27,10 +30,11 @@ DelegationOutcome(runtime, answer = "", references = list(), claims = list())
 - answer:
 
   The subagent's final reply, cut to 8 KiB. A longer reply is saved in
-  full in `references`. A subagent stopped before it answered hands back
-  what it had gathered instead (its result's `gathered`; see
+  full in `references`. A subagent that ended before it answered hands
+  back what it had gathered instead (its result's `gathered`; see
   [AgentResult](https://jameshwade.github.io/deputy/reference/AgentResult.md)),
-  and `runtime$handed_back` is `TRUE`.
+  and `runtime$handed_back` is `TRUE`. With nothing gathered, a
+  refusal's own words are the reply.
 
 - references:
 

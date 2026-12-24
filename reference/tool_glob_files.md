@@ -2,7 +2,9 @@
 
 A tool that finds files and directories matching a glob pattern such as
 `"*.R"` or `"R/*.R"`. `*` and `?` don't match `/`; `**` matches across
-directories.
+directories, so `"R/**/*.R"` finds files in `R` and in every directory
+under it. It shows up to 500 paths and says how many it left out. A
+`.git` directory is left out unless `pattern` or `path` names it.
 
 ## Usage
 
@@ -40,6 +42,6 @@ directory <- tempfile()
 dir.create(directory)
 writeLines("example", file.path(directory, "example.txt"))
 tool_glob_files("*.txt", directory)
-#> [1] "Base path: /tmp/Rtmp1vJCd1/file1f35df0eb0f\nMatches: 1\n\nexample.txt"
+#> [1] "Base path: /tmp/Rtmp9C7CTr/file1f704d49f3da\nMatches: 1\n\nexample.txt"
 unlink(directory, recursive = TRUE)
 ```

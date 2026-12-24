@@ -30,6 +30,7 @@ result."><meta property="og:image" content="https://jameshwade.github.io/deputy/
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -106,8 +107,13 @@ instead of the tool's result.</p></dd>
 
 
 <dt id="arg-additional-context">additional_context<a class="anchor" aria-label="anchor" href="#arg-additional-context"></a></dt>
-<dd><p>Optional text to add to the agent's system prompt.
-It stays there for later turns; the same text is only added once.</p></dd>
+<dd><p>Optional text for the model. It follows the tool
+results of the round, marked as coming from the application, as a
+<code><a href="ContentRunInstruction.html">ContentRunInstruction()</a></code> of kind <code>"hook_context"</code>. If the run stops
+first, it goes with the next message. While the model can still read the
+text, the same text is not sent again. Return it only when there is
+something new to say: with text after every tool result, a model may stop
+early.</p></dd>
 
 
 <dt id="arg-stop-reason">stop_reason<a class="anchor" aria-label="anchor" href="#arg-stop-reason"></a></dt>

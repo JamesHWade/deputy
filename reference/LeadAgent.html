@@ -32,6 +32,7 @@ its answer. See vignette(&quot;multi-agent&quot;)."><meta property="og:image" co
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -126,6 +127,10 @@ its answer. See <code><a href="../articles/multi-agent.html">vignette("multi-age
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="delegation_graph_usage"><a href="Agent.html#method-delegation_graph_usage"><code>Agent$delegation_graph_usage()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="export_subagents"><a href="Agent.html#method-export_subagents"><code>Agent$export_subagents()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="extend_agent"><a href="Agent.html#method-extend_agent"><code>Agent$extend_agent()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_delete"><a href="Agent.html#method-file_delete"><code>Agent$file_delete()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_get"><a href="Agent.html#method-file_get"><code>Agent$file_get()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_list"><a href="Agent.html#method-file_list"><code>Agent$file_list()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_upload"><a href="Agent.html#method-file_upload"><code>Agent$file_upload()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_context_turns"><a href="Agent.html#method-get_context_turns"><code>Agent$get_context_turns()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_cost"><a href="Agent.html#method-get_cost"><code>Agent$get_cost()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_model"><a href="Agent.html#method-get_model"><code>Agent$get_model()</code></a></span></li>
@@ -217,7 +222,8 @@ its answer. See <code><a href="../articles/multi-agent.html">vignette("multi-age
 <span>  delegation_observation <span class="op">=</span> <span class="fu"><a href="../reference/DelegationObservation.html">DelegationObservation</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  approval_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  trusted_results <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  notes <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  notes <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  prices <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
 <h4 id="arguments">Arguments<a class="anchor" aria-label="anchor" href="#arguments"></a></h4>
@@ -231,8 +237,9 @@ its answer. See <code><a href="../articles/multi-agent.html">vignette("multi-age
 <dd><p>Tools for the lead, in addition to <code>delegate_to_agent</code>.</p></dd>
 
       <dt><code>system_prompt</code></dt>
-<dd><p>System prompt for the lead; a list of the
-subagents is appended.</p></dd>
+<dd><p>Optional system prompt for the lead. Replaces the
+Chat's system prompt when supplied. A list of the subagents is appended
+to either.</p></dd>
 
       <dt><code>permissions</code></dt>
 <dd><p><a href="Permissions.html">Permissions</a> for the lead and, by default, its
@@ -328,6 +335,10 @@ results are recorded in the lead's run and passed to its <code>on_result</code>.
 <dd><p>Optional function that recognizes the notes you add to
 turns with <code>$add_note()</code>; see <a href="Agent.html">Agent</a>.</p></dd>
 
+      <dt><code>prices</code></dt>
+<dd><p>Optional model prices, used for the lead and its subagents;
+see <a href="Agent.html">Agent</a>.</p></dd>
+
 
 </dl><p></p></div>
 </div><p></p><div class="section">
@@ -340,18 +351,14 @@ turns with <code>$add_note()</code>; see <a href="Agent.html">Agent</a>.</p></dd
 <p></p><hr><a id="method-LeadAgent-set_system_prompt"></a><div class="section">
 <h3 id="leadagent-set-system-prompt-"><code>LeadAgent$set_system_prompt()</code><a class="anchor" aria-label="anchor" href="#leadagent-set-system-prompt-"></a></h3>
 <p>Replace the lead's system prompt while keeping its
-generated subagent routing section. Loaded skills and the compaction
-summary follow <a href="Agent.html">Agent</a> <code>$set_system_prompt()</code> behavior.</p><div class="section">
+generated subagent routing section. Loaded skills follow <a href="Agent.html">Agent</a>
+<code>$set_system_prompt()</code> behavior.</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">LeadAgent</span><span class="op">$</span><span class="fu">set_system_prompt</span><span class="op">(</span><span class="va">value</span>, keep_summary <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">LeadAgent</span><span class="op">$</span><span class="fu">set_system_prompt</span><span class="op">(</span><span class="va">value</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
 <h4 id="arguments-1">Arguments<a class="anchor" aria-label="anchor" href="#arguments-1"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>value</code></dt>
 <dd><p>The new system prompt, as one or more strings, or <code>NULL</code>.</p></dd>
-
-      <dt><code>keep_summary</code></dt>
-<dd><p>Keep the compaction summary. With <code>FALSE</code>, the
-summary is dropped unless <code>value</code> contains it.</p></dd>
 
 
 </dl><p></p></div>

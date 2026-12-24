@@ -8,13 +8,14 @@ and reason is the reason they gave.
 RunEndingLimit: the run reached a limit. reason names it, and field,
 actual and limit give the UsageLimits field, the figure reached and
 the figure allowed, when the limit has them. wrapped_up is TRUE when
-the model was given one more request, without tools, to answer with what
-it had (with on_exceed = &quot;wrap_up&quot;, or after $request_wrap_up()), and
-the result's response is that answer (see UsageLimits). A run ended
-by $request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
-RunEndingCutOff: the provider cut the answer short. finish_reason says
-why. The result's stop_reason is still &quot;complete&quot;, since the run was
-not stopped.
+the model was given one more request to answer with what it had, and the
+result's response is that answer (see UsageLimits). A run ended by
+$request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
+RunEndingCutOff: the provider ended the response before the answer was
+finished: it reached a length limit, was refused, paused or broke off.
+finish_reason says why, and refusal is what was said with a refusal.
+The result's stop_reason is still &quot;complete&quot;, since the run was not
+stopped, and its response is the text that came.
 RunEndingFailed: an error ended the run. error is the condition, when
 there is one, and phase says where it came from.
 
@@ -32,13 +33,14 @@ and reason is the reason they gave.
 RunEndingLimit: the run reached a limit. reason names it, and field,
 actual and limit give the UsageLimits field, the figure reached and
 the figure allowed, when the limit has them. wrapped_up is TRUE when
-the model was given one more request, without tools, to answer with what
-it had (with on_exceed = &quot;wrap_up&quot;, or after $request_wrap_up()), and
-the result's response is that answer (see UsageLimits). A run ended
-by $request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
-RunEndingCutOff: the provider cut the answer short. finish_reason says
-why. The result's stop_reason is still &quot;complete&quot;, since the run was
-not stopped.
+the model was given one more request to answer with what it had, and the
+result's response is that answer (see UsageLimits). A run ended by
+$request_wrap_up() has the reason &quot;wrap_up_requested&quot;.
+RunEndingCutOff: the provider ended the response before the answer was
+finished: it reached a length limit, was refused, paused or broke off.
+finish_reason says why, and refusal is what was said with a refusal.
+The result's stop_reason is still &quot;complete&quot;, since the run was not
+stopped, and its response is the text that came.
 RunEndingFailed: an error ended the run. error is the condition, when
 there is one, and phase says where it came from.
 
@@ -74,6 +76,7 @@ NULL), @ or S7::prop()."><meta property="og:image" content="https://jameshwade.g
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -122,13 +125,14 @@ and <code>reason</code> is the reason they gave.</p></li>
 <li><p><code>RunEndingLimit</code>: the run reached a limit. <code>reason</code> names it, and <code>field</code>,
 <code>actual</code> and <code>limit</code> give the <a href="UsageLimits.html">UsageLimits</a> field, the figure reached and
 the figure allowed, when the limit has them. <code>wrapped_up</code> is <code>TRUE</code> when
-the model was given one more request, without tools, to answer with what
-it had (with <code>on_exceed = "wrap_up"</code>, or after <code>$request_wrap_up()</code>), and
-the result's <code>response</code> is that answer (see <a href="UsageLimits.html">UsageLimits</a>). A run ended
-by <code>$request_wrap_up()</code> has the reason <code>"wrap_up_requested"</code>.</p></li>
-<li><p><code>RunEndingCutOff</code>: the provider cut the answer short. <code>finish_reason</code> says
-why. The result's <code>stop_reason</code> is still <code>"complete"</code>, since the run was
-not stopped.</p></li>
+the model was given one more request to answer with what it had, and the
+result's <code>response</code> is that answer (see <a href="UsageLimits.html">UsageLimits</a>). A run ended by
+<code>$request_wrap_up()</code> has the reason <code>"wrap_up_requested"</code>.</p></li>
+<li><p><code>RunEndingCutOff</code>: the provider ended the response before the answer was
+finished: it reached a length limit, was refused, paused or broke off.
+<code>finish_reason</code> says why, and <code>refusal</code> is what was said with a refusal.
+The result's <code>stop_reason</code> is still <code>"complete"</code>, since the run was not
+stopped, and its <code>response</code> is the text that came.</p></li>
 <li><p><code>RunEndingFailed</code>: an error ended the run. <code>error</code> is the condition, when
 there is one, and <code>phase</code> says where it came from.</p></li>
 </ul><p><code>RunEnding</code> is the parent class; use it to test for any ending with
@@ -154,7 +158,7 @@ the constructors to build an <a href="AgentResult.html">AgentResult</a> yourself
 <span>  wrapped_up <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">RunEndingCutOff</span><span class="op">(</span><span class="va">finish_reason</span><span class="op">)</span></span>
+<span><span class="fu">RunEndingCutOff</span><span class="op">(</span><span class="va">finish_reason</span>, refusal <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">RunEndingFailed</span><span class="op">(</span>reason <span class="op">=</span> <span class="st">"error"</span>, error <span class="op">=</span> <span class="cn">NULL</span>, phase <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -192,14 +196,19 @@ unknown, as the cost is for <code>"cost_unavailable"</code>.</p></dd>
 
 <dt id="arg-wrapped-up">wrapped_up<a class="anchor" aria-label="anchor" href="#arg-wrapped-up"></a></dt>
 <dd><p><code>TRUE</code> if the model answered in the extra request that a
-request, tool-call or time limit or a tool loop allows when
-<code>on_exceed = "wrap_up"</code>, or that <code>$request_wrap_up()</code> asks for, <code>FALSE</code>
-(the default) otherwise.</p></dd>
+request, tool-call or time limit or a tool loop allows unless
+<code>on_exceed</code> is <code>"stop"</code> or <code>"error"</code>, or that <code>$request_wrap_up()</code> asks
+for, <code>FALSE</code> (the default) otherwise.</p></dd>
 
 
 <dt id="arg-finish-reason">finish_reason<a class="anchor" aria-label="anchor" href="#arg-finish-reason"></a></dt>
-<dd><p>The provider's finish reason, as ellmer names it: one
-of <code>"max_tokens"</code>, <code>"context_window"</code> or <code>"content_filter"</code>.</p></dd>
+<dd><p>The provider's finish reason, as ellmer names it, such
+as <code>"max_tokens"</code> or <code>"pause_turn"</code>. Any non-empty string.</p></dd>
+
+
+<dt id="arg-refusal">refusal<a class="anchor" aria-label="anchor" href="#arg-refusal"></a></dt>
+<dd><p>What the provider or the model said when it refused, or
+<code>NULL</code>. ellmer doesn't pass on the explanation Claude streams.</p></dd>
 
 
 <dt id="arg-error">error<a class="anchor" aria-label="anchor" href="#arg-error"></a></dt>
@@ -219,8 +228,8 @@ of <code>"max_tokens"</code>, <code>"context_window"</code> or <code>"content_fi
     <h2 id="which-ending-a-stop-reason-gives">Which ending a stop reason gives<a class="anchor" aria-label="anchor" href="#which-ending-a-stop-reason-gives"></a></h2>
 
 
-<ul><li><p><code>"complete"</code>: answered, or cut off when the last response's finish reason
-is <code>"max_tokens"</code>, <code>"context_window"</code> or <code>"content_filter"</code>.</p></li>
+<ul><li><p><code>"complete"</code>: answered, or cut off when the last response has a finish
+reason that doesn't mean a finished answer (see below).</p></li>
 <li><p><code>"request_limit"</code>, <code>"tool_call_limit"</code>, <code>"input_token_limit"</code>,
 <code>"output_token_limit"</code>, <code>"total_token_limit"</code>, <code>"cost_limit"</code>,
 <code>"cost_unavailable"</code>, <code>"time_limit"</code>, <code>"tool_loop"</code>,
@@ -236,6 +245,48 @@ to its end. A reason you pass to <code>$interrupt()</code> or return from a hook
 kept in <code>reason</code>, and whoever gave it is credited in <code>by</code>, whatever the
 reason says.</p></li>
 </ul></div>
+    <div class="section level2">
+    <h2 id="when-the-provider-ends-a-response-early">When the provider ends a response early<a class="anchor" aria-label="anchor" href="#when-the-provider-ends-a-response-early"></a></h2>
+
+
+
+<p>A response is finished when its finish reason is one of ellmer's
+<code>"success"</code>, <code>"tool_use"</code> and <code>"stop_sequence"</code>, a word that other servers
+use for the same thing, such as <code>"eos_token"</code>, or missing, as it is from
+many gateways and local servers. With any other finish reason the answer was
+cut off, including one Deputy has never seen. These are the known ones, and
+what you can do:</p><ul><li><p><code>"max_tokens"</code>: the answer reached the output limit. Raise <code>max_tokens</code> in
+the chat's <code><a href="https://ellmer.tidyverse.org/reference/params.html" class="external-link">ellmer::params()</a></code>, ask for a shorter answer, or ask the agent
+to go on.</p></li>
+<li><p><code>"context_window"</code>: the conversation filled the model's context window.
+Compact it with <code>$compact()</code>, or start a new one.</p></li>
+<li><p><code>"content_filter"</code>: the provider or the model refused, or the provider
+held the answer back. Don't use the text that came. Show <code>refusal</code>, or a
+message of your own. The same request will probably be refused again,
+though another model may answer it. Gemini can also refuse with an HTTP
+error, which ends the run as failed.</p></li>
+<li><p><code>"pause_turn"</code>: Claude paused a long turn that used a tool it runs itself,
+such as web search. It goes on only when it is sent the same content with
+no new message, which ellmer can't do, so Deputy doesn't continue the
+turn. A new message can fail if a search was still waiting. Run the task
+again from the conversation as it was before, with a smaller question or a
+lower <code>max_uses</code> on the tool.</p></li>
+<li><p><code>"schema_enforcement_failed"</code>: Claude's output didn't match the schema it
+was given. Don't use the answer. Run the task again.</p></li>
+<li><p><code>"requires_continuation"</code>: Gemini stopped part way through a long answer
+and waits for a request that ellmer can't make. Ask for a shorter answer.</p></li>
+<li><p><code>"MALFORMED_FUNCTION_CALL"</code>, <code>"UNEXPECTED_TOOL_CALL"</code> and similar: Gemini
+wrote a tool call that couldn't be read. Run the task again. If it keeps
+happening, give the tool simpler arguments.</p></li>
+<li><p><code>"failed"</code>, <code>"cancelled"</code>, <code>"error"</code> and anything else: the provider broke
+off. Treat the text as incomplete and run the task again.</p></li>
+</ul><p>The response stays in the conversation. To leave it out, keep
+<code>agent$get_turns()</code> from before the run and give it to <code>$set_turns()</code>.</p>
+<p>Tool calls in a response that ended with <code>"content_filter"</code> or
+<code>"schema_enforcement_failed"</code> are not run, and the run ends there. A <code>Stop</code>
+hook can't send a run on after a response that was cut off, and with <code>type</code>
+no data is extracted from it.</p>
+    </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><a href="AgentResult.html">AgentResult</a></p></div>

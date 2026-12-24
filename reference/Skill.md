@@ -3,7 +3,9 @@
 A skill bundles extra system prompt text, tools, and the packages and
 providers it needs, so you can add them to an
 [Agent](https://jameshwade.github.io/deputy/reference/Agent.md) in one
-step with `agent$load_skill(skill)`.
+step with `agent$load_skill(skill)`, or let the model load it when a
+task needs it with
+[`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md).
 
 ## Usage
 
@@ -33,11 +35,13 @@ Skill(
 
 - description:
 
-  Optional description.
+  Optional description. A skill offered with
+  [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  needs one, because the model chooses by it.
 
 - prompt:
 
-  Optional text to add to the system prompt.
+  Optional text the skill gives the model.
 
 - tools:
 
@@ -52,7 +56,10 @@ Skill(
 
 - path:
 
-  Optional path to the skill directory. It is recorded, not read.
+  Optional path to the skill directory. Creating a skill doesn't read
+  it;
+  [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  lists the names of the files in it.
 
 ## Value
 

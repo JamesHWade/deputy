@@ -42,6 +42,7 @@ handler must return the answers or a promise."><meta property="og:image" content
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -96,10 +97,10 @@ handler must return the answers or a promise.</p>
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">AskUserDeferred</span><span class="op">(</span></span>
-<span>  instructions <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="st">"The questions are now displayed to the person."</span>,</span>
-<span>    <span class="st">"End your turn with at most one short sentence."</span>,</span>
-<span>    <span class="st">"Do not answer the questions for them or assume a choice;"</span>,</span>
-<span>    <span class="st">"their answers will arrive in their next message."</span><span class="op">)</span>,</span>
+<span>  instructions <span class="op">=</span></span>
+<span>    <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="st">"The user can see the questions and will answer in their next message."</span>,</span>
+<span>    <span class="st">"End your turn now, with one short sentence at most,"</span>,</span>
+<span>    <span class="st">"and leave the answers to them."</span><span class="op">)</span>,</span>
 <span>  extra <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>

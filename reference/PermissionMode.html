@@ -7,9 +7,9 @@ without further checks.
 (file_read, file_write, bash, r_code, web, install_packages)
 and custom tools against their annotations.
 &quot;readonly&quot;: allows the built-in file-reading tools, the web tools when
-web = TRUE, the agent's own delegation tools and tools on
-tool_allowlist. It denies writes, code execution, destructive tools
-and, unless web = TRUE, open-world tools.
+web = TRUE, the agent's own delegation tools, load_skill,
+search_tools and tools on tool_allowlist. It denies writes, code
+execution, destructive tools and, unless web = TRUE, open-world tools.
 &quot;plan&quot;: allows only tools annotated as read-only, plus the approval
 prompt tool and the agent's own delegation tools. Open-world tools also
 need web = TRUE.
@@ -36,9 +36,9 @@ without further checks.
 (file_read, file_write, bash, r_code, web, install_packages)
 and custom tools against their annotations.
 &quot;readonly&quot;: allows the built-in file-reading tools, the web tools when
-web = TRUE, the agent's own delegation tools and tools on
-tool_allowlist. It denies writes, code execution, destructive tools
-and, unless web = TRUE, open-world tools.
+web = TRUE, the agent's own delegation tools, load_skill,
+search_tools and tools on tool_allowlist. It denies writes, code
+execution, destructive tools and, unless web = TRUE, open-world tools.
 &quot;plan&quot;: allows only tools annotated as read-only, plus the approval
 prompt tool and the agent's own delegation tools. Open-world tools also
 need web = TRUE.
@@ -84,6 +84,7 @@ HookEvent)."><meta property="og:image" content="https://jameshwade.github.io/dep
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -131,9 +132,9 @@ without further checks.</p><ul><li><p><code>"standard"</code>: checks built-in t
 (<code>file_read</code>, <code>file_write</code>, <code>bash</code>, <code>r_code</code>, <code>web</code>, <code>install_packages</code>)
 and custom tools against their annotations.</p></li>
 <li><p><code>"readonly"</code>: allows the built-in file-reading tools, the web tools when
-<code>web = TRUE</code>, the agent's own delegation tools and tools on
-<code>tool_allowlist</code>. It denies writes, code execution, destructive tools
-and, unless <code>web = TRUE</code>, open-world tools.</p></li>
+<code>web = TRUE</code>, the agent's own delegation tools, <code>load_skill</code>,
+<code>search_tools</code> and tools on <code>tool_allowlist</code>. It denies writes, code
+execution, destructive tools and, unless <code>web = TRUE</code>, open-world tools.</p></li>
 <li><p><code>"plan"</code>: allows only tools annotated as read-only, plus the approval
 prompt tool and the agent's own delegation tools. Open-world tools also
 need <code>web = TRUE</code>.</p></li>

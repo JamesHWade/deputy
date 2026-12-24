@@ -8,8 +8,11 @@ conversation, branch or revision; your `authorize` function in
 [`fork_agent()`](https://jameshwade.github.io/deputy/reference/fork_agent.md)
 confirms them. The copy keeps text, tool calls and results, but not tool
 functions, hidden thinking or provider-specific data. A tool call
-without its result, or a result without its call, becomes plain text,
-and provider file uploads are replaced by a note.
+without its result, or a result without its call, becomes plain text. An
+uploaded file that a tool returned is replaced by a note. One attached
+to a message is kept, and
+[`fork_agent()`](https://jameshwade.github.io/deputy/reference/fork_agent.md)
+decides whether the new agent can open it.
 
 ## Usage
 

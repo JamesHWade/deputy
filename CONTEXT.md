@@ -75,10 +75,11 @@ by `save_session()` and `load_session()`. Concerns what was said, not
 who is saying it. The host owns durable storage and branches. *Avoid*:
 session, session file, saved session, conversation state
 
-**Compaction**: Replacing older turns in model context with a summary to
-reduce input size. The complete selected conversation remains available
-through `get_turns()`; `get_context_turns()` exposes only the current
-model context. *Avoid*: truncation, pruning, summarization
+**Compaction**: Replacing older turns in model context with one user
+message that holds a summary and the user’s latest request from those
+turns, to reduce input size. The complete selected conversation remains
+available through `get_turns()`; `get_context_turns()` exposes only the
+current model context. *Avoid*: truncation, pruning, summarization
 
 **Checkpoint**: A recorded state of the files in the workspace,
 restorable by rewinding. Concerns the filesystem, never the
@@ -89,6 +90,13 @@ conversation. *Avoid*: snapshot, save point
 **Tool**: A function exposed to the model, carrying a description and
 annotations that declare its effects. *Avoid*: function, capability,
 action
+
+**Tool on request**: A tool the model isn’t shown until it searches for
+it, given to
+[`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md).
+The model calls it through `call_tool`; everyone else sees a call to the
+tool itself (ADR-0041). *Avoid*: deferred tool, hidden tool, dynamic
+tool, catalog
 
 **Tool annotation**: A declaration of a tool’s effects — whether it
 reads only, destroys, reaches outside the workspace, or is safe to
@@ -143,14 +151,16 @@ associations and reconciliation of indeterminate effects (ADR-0016).
 *Avoid*: trigger, lifecycle stage
 
 **Skill**: A read-only configuration value bundling prompt text, tools,
-and metadata that can be loaded into an Agent to specialize it.
-Executable tools retain their caller-owned state. *Avoid*: plugin,
-extension, module, capability pack
+and metadata that can be loaded into an Agent to specialize it, or
+offered for the Agent’s model to load when a task needs it. Executable
+tools retain their caller-owned state. *Avoid*: plugin, extension,
+module, capability pack
 
 **Background task**: A delegation to a retained agent that the owner’s
 model starts and whose tool call returns before the delegation finishes.
 The model collects, follows up on or cancels it by task ID. It belongs
-to the run that started it and ends with that run; it is not a job and
+to the run that started it: a model that answers first is given its
+result and goes on, and no task outlives the run. It is not a job and
 does not survive the process (ADR-0038). *Avoid*: background job, async
 delegation, detached task
 

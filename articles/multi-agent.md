@@ -96,8 +96,7 @@ result$response
 Add a subagent later with `lead$register_sub_agent(definition)`, which
 also updates the list of subagents in the lead’s system prompt.
 `lead$set_system_prompt()` replaces the lead’s base prompt and keeps
-that generated list, along with loaded skill prompts and the compaction
-summary.
+that generated list, along with loaded skill prompts.
 
 When the lead delegates, the subagent runs to completion and its answer
 comes back as the result of the `delegate_to_agent` call. When the model
@@ -105,6 +104,12 @@ delegates several tasks in one turn, they can run concurrently. The lead
 waits either way; to let its model keep working while a specialist runs,
 see [Background
 tasks](https://jameshwade.github.io/deputy/articles/background-tasks.md).
+
+The tool already tells the model that delegating pays off for a sizable
+task that stands on its own, and that a subagent sees only its own
+instructions and the task it is sent. Use the lead’s `system_prompt` to
+say which work in your app to hand over, and each definition’s
+`description` to say what that subagent is for.
 
 ### Choose each subagent’s model
 
@@ -117,9 +122,24 @@ tasks](https://jameshwade.github.io/deputy/articles/background-tasks.md).
   provider, endpoint and credentials with a different model, for example
   a cheaper one for simple work.
 - `"provider/model"`, such as `"openai/gpt-6.2-sol"` or
-  `"google_gemini/gemini-4-neon"`, creates a new chat with
-  [`ellmer::chat()`](https://ellmer.tidyverse.org/reference/chat-any.html).
-  Use this form for model ids that contain `/`.
+  `"google_gemini/gemini-4-neon"`, creates a new chat. Use this form for
+  model ids that contain `/`.
+
+A `"provider/model"` on the lead’s own provider keeps the lead’s
+endpoint, credentials, headers and account settings, such as data
+residency, a user identifier or a service tier. Settings that belong to
+a model, such as Claude’s `thinking`, aren’t copied. Azure and Bedrock
+chats are the exception: ellmer connects to those for each model, so
+credentials come from your environment.
+
+A `"provider/model"` on another provider starts from that provider’s
+defaults. Deputy warns once with the names of the settings the subagent
+runs without. It refuses the definition when the lead’s chat limits
+where requests go: it has `inference_geo` or OpenRouter’s `provider`
+setting, or it uses a gateway, a cloud account, a regional endpoint or a
+local server. To allow such a subagent, build its chat yourself with
+`DelegationPolicy(chat = )` (see
+[`vignette("delegation")`](https://jameshwade.github.io/deputy/articles/delegation.md)).
 
 `params` sets the subagent’s request parameters, such as its reasoning
 effort, with
@@ -144,7 +164,9 @@ lead’s
 has a `chat` function that builds each subagent’s chat (see
 [`vignette("delegation")`](https://jameshwade.github.io/deputy/articles/delegation.md)).
 `$get_subagent_contexts()` shows the provider, model and parameters each
-subagent started with.
+subagent started with. It also names the lead’s settings the subagent
+kept and ran without, in `policies$binding$chat_settings`, but never
+their values.
 
 ## Permissions and budgets
 
@@ -174,8 +196,12 @@ narrows its subagents too.
 Subagents spend from the lead run’s budget. Each delegated task gets
 whatever is left of the lead’s `UsageLimits`, further capped by the
 definition’s `max_requests`, and its usage is added to the lead’s
-`result$usage`. When the model delegates several tasks at once, each
-reserves its share before it starts, so together they can’t overspend.
+`result$usage`. When the model delegates several tasks in one turn, they
+share what is left equally, so together they can’t overspend. What a
+task doesn’t use goes back to the lead. A subagent that reaches its
+limit answers with what it has, like any other run, and the lead keeps
+one request back so that it can answer too. With `on_exceed = "stop"`
+neither happens.
 
 A few things subagents can’t do. They can’t use tools that run on the
 provider’s side, because Deputy can’t check those calls. They can’t
@@ -233,8 +259,8 @@ using them. `max_active` sets how many run at once; the batch works
 through the tasks in waves of that size. Request limits are reserved
 before each wave starts, and token and cost limits are split across it,
 so a wave can overshoot a token or cost limit by up to one response per
-subagent. With the default `on_exceed = "stop"`, a limit returns the
-answers so far.
+subagent. A batch that reaches a limit returns the answers so far; with
+`on_exceed = "error"` it signals an error.
 
 In Shiny, use `parallel_delegate_async()`, which returns a promise.
 `lead$interrupt()` stops tasks that haven’t started and asks running

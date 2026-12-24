@@ -4,14 +4,18 @@ fork_agent() can start a new agent from them. Deputy doesn't check the
 owner, conversation, branch or revision; your authorize function in
 fork_agent() confirms them. The copy keeps text, tool calls and results,
 but not tool functions, hidden thinking or provider-specific data. A tool
-call without its result, or a result without its call, becomes plain text,
-and provider file uploads are replaced by a note."><meta property="og:description" content="Records turns from one of your conversations, and where they came from, so
+call without its result, or a result without its call, becomes plain text.
+An uploaded file that a tool returned is replaced by a note. One attached to
+a message is kept, and fork_agent() decides whether the new agent can
+open it."><meta property="og:description" content="Records turns from one of your conversations, and where they came from, so
 fork_agent() can start a new agent from them. Deputy doesn't check the
 owner, conversation, branch or revision; your authorize function in
 fork_agent() confirms them. The copy keeps text, tool calls and results,
 but not tool functions, hidden thinking or provider-specific data. A tool
-call without its result, or a result without its call, becomes plain text,
-and provider file uploads are replaced by a note."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
+call without its result, or a result without its call, becomes plain text.
+An uploaded file that a tool returned is replaced by a note. One attached to
+a message is kept, and fork_agent() decides whether the new agent can
+open it."><meta property="og:image" content="https://jameshwade.github.io/deputy/logo.svg"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -38,6 +42,7 @@ and provider file uploads are replaced by a note."><meta property="og:image" con
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -83,8 +88,10 @@ and provider file uploads are replaced by a note."><meta property="og:image" con
 owner, conversation, branch or revision; your <code>authorize</code> function in
 <code><a href="fork_agent.html">fork_agent()</a></code> confirms them. The copy keeps text, tool calls and results,
 but not tool functions, hidden thinking or provider-specific data. A tool
-call without its result, or a result without its call, becomes plain text,
-and provider file uploads are replaced by a note.</p>
+call without its result, or a result without its call, becomes plain text.
+An uploaded file that a tool returned is replaced by a note. One attached to
+a message is kept, and <code><a href="fork_agent.html">fork_agent()</a></code> decides whether the new agent can
+open it.</p>
     </div>
 
     <div class="section level2">

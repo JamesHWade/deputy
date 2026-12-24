@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -145,8 +146,9 @@ whatever model and settings that chat has.</p>
 <code>permissions</code> allows reading and denies writing files,
 running code and using the web.</li>
 <li>
-<code>usage_limits</code> ends the run after six model requests or
-eight tool calls.</li>
+<code>usage_limits</code> ends the work after six model requests or
+eight tool calls. The agent then makes one last request to answer with
+what it has.</li>
 <li>
 <code>working_dir</code> is where relative paths start. To explain a
 package somewhere else, use its path instead of
@@ -173,11 +175,13 @@ ended:</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">result</span><span class="op">$</span><span class="va">stop_reason</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">usage</span></span></code></pre></div>
-<p><code>"complete"</code> means the model finished. A limit stops the
-run with a reason such as <code>"request_limit"</code> or
-<code>"tool_call_limit"</code>, and the response may be partial.
-<code>result$usage</code> counts requests, tool calls and tokens, and
-the cost when ellmer can price the model.</p>
+<p><code>"complete"</code> means no limit or error stopped the run. The
+provider can still have refused the answer or cut it off, so check
+<code>result_is_success(result)</code> too. A limit stops the run with a
+reason such as <code>"request_limit"</code> or
+<code>"tool_call_limit"</code>. The response is then the model’s answer
+from the work it had done. <code>result$usage</code> counts requests,
+tool calls and tokens, and the cost when ellmer can price the model.</p>
 <p>To see which files the agent read, list its tool calls and their
 results:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
@@ -291,13 +295,23 @@ on. Custom tools also need accurate annotations; see <a href="tools.html">Tools<
 <dd>
 Look at <code>result$stop_reason</code> and <code>result$usage</code>,
 then give the agent a smaller task or raise the limit it hit.
-<code>"tool_loop"</code> means the model made the same tool call with
-the same result three times in a row. <code>"cost_unavailable"</code>
-means you set a cost limit but ellmer couldn’t price the model, so
-Deputy stopped rather than guess. <code><a href="../reference/UsageLimits.html">?UsageLimits</a></code> lists every
-limit. <code>result$ending</code> says the same as a value: whether the
-run was answered, stopped, hit a limit, was cut off by the provider or
-failed, with the details of each (<code><a href="../reference/RunEnding.html">?RunEnding</a></code>).
+<code>"tool_loop"</code> means the model kept making the same tool call
+and getting the same result. <code>"cost_unavailable"</code> means you
+set a cost limit but ellmer couldn’t price the model, so Deputy stopped
+rather than guess. <code><a href="../reference/UsageLimits.html">?UsageLimits</a></code> lists every limit and what
+to do about a missing price. <code>result$ending</code> says the same as
+a value: whether the run was answered, stopped, hit a limit, was cut off
+by the provider or failed, with the details of each
+(<code><a href="../reference/RunEnding.html">?RunEnding</a></code>).
+</dd>
+<dt>The answer is empty or stops in the middle</dt>
+<dd>
+Look at <code>result$cut_off</code>. <code>TRUE</code> means the
+provider ended the response early: the model refused, reached its output
+limit, or paused. <code>stop_reason</code> is still
+<code>"complete"</code>. <code>result$finish_reason</code> says why,
+<code>result$ending$refusal</code> holds the words of a refusal, and
+<code><a href="../reference/RunEnding.html">?RunEnding</a></code> says what you can do.
 </dd>
 </dl>
 </div>

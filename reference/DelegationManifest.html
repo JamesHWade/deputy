@@ -34,6 +34,7 @@ the starting point only, not what happened during the run."><meta property="og:i
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -142,7 +143,10 @@ definition's <code>initial_prompt</code> and the evidence.</p></dd>
 
 <dt id="arg-policies">policies<a class="anchor" aria-label="anchor" href="#arg-policies"></a></dt>
 <dd><p>A summary of the permission, context and <a href="DelegationPolicy.html">DelegationPolicy</a>
-settings, with hashes that identify them. Callbacks are not recorded.</p></dd>
+settings, with hashes that identify them. Callbacks are not recorded.
+<code>binding$chat_settings</code> names the settings of the lead's chat that the
+subagent has (<code>carried</code>) and runs without (<code>left_out</code>), never their
+values.</p></dd>
 
 
 <dt id="arg-size">size<a class="anchor" aria-label="anchor" href="#arg-size"></a></dt>

@@ -48,6 +48,7 @@
     <li><a class="dropdown-item" href="articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -121,7 +122,7 @@
 <span>  <span class="st">"Read DESCRIPTION and list R/. What does this package do? Cite the files you used."</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">response</span></span></code></pre></div>
-<p>The agent can list directories and read any file your R session can read. It can’t write files or run code, and it stops after six model requests or eight tool calls, whichever comes first. The result tells you how the run went:</p>
+<p>The agent can list directories and read any file your R session can read. It can’t write files or run code, and after six model requests or eight tool calls, whichever comes first, it makes one last request to answer with what it has. The result tells you how the run went:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">result</span><span class="op">$</span><span class="va">stop_reason</span>        <span class="co"># "complete", or the limit that stopped the run</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">usage</span>              <span class="co"># requests, tool calls, tokens and cost</span></span>
@@ -167,7 +168,7 @@
 <span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a></span>
 <span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="ex">ir</span> tool install github::JamesHWade/deputy</span>
 <span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a><span class="ex">deputy</span> <span class="at">--tools</span> minimal</span></code></pre></div>
-<p>The app uses OpenAI’s <code>gpt-6.2-sol</code> unless you pass <code>--model</code>, or <code>--provider</code> to switch provider (for example <code>--provider anthropic</code>). If you set <code>--max-cost</code> with a model newer than ellmer’s bundled price table, run <code><a href="https://ellmer.tidyverse.org/reference/models_update_prices.html" class="external-link">ellmer::models_update_prices()</a></code> first.</p>
+<p>The app uses OpenAI’s <code>gpt-6.2-sol</code> unless you pass <code>--model</code>, or <code>--provider</code> to switch provider (for example <code>--provider anthropic</code>). If you set <code>--max-cost</code> with a model newer than ellmer’s bundled price table (on ellmer 0.5.2 that includes <code>gpt-6.2-sol</code>), run <code><a href="https://ellmer.tidyverse.org/reference/models_update_prices.html" class="external-link">ellmer::models_update_prices()</a></code> first. Without a price, the app stops before it sends anything.</p>
 </div>
 <div class="section level2">
 <h2 id="status">Status<a class="anchor" aria-label="anchor" href="#status"></a>

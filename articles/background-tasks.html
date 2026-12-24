@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -103,11 +104,12 @@ anything else. Background tasks remove the wait. The lead’s model starts
 a task on a <a href="retained-agents.html">retained agent</a>, gets a
 task ID straight away, and keeps working. Later it collects whichever
 result is ready, sends the same agent a follow-up, or cancels a task it
-no longer needs.</p>
+no longer needs. If it answers while tasks are still open, the run waits
+for them and gives it their results.</p>
 <p>Use background tasks when the lead has useful work of its own to do
 while specialists run, when it should act on the first result without
 waiting for the rest, or when it may decide partway through that a task
-isn’t needed. If the model should simply ask and wait, a
+isn’t needed. If the lead can do nothing until it has the answer, a
 <code><a href="../reference/delegation_tool.html">delegation_tool()</a></code> is simpler; see <a href="#which-kind-of-delegation">Which kind of delegation</a> below.</p>
 <p>Background tasks last only as long as the run that started them. For
 work that should outlive the R process, see <a href="background-jobs.html">Background jobs</a>.</p>
@@ -213,7 +215,8 @@ task (<code>"all"</code>) has finished</td>
 </tbody>
 </table>
 <p>A typical run has the model call <code>task_start</code> once or
-more, do some work of its own, and then call <code>task_wait</code>.</p>
+more, do some work of its own, and then call <code>task_wait</code>, or
+answer and be sent the results (see <a href="#when-the-lead-answers">When the lead answers</a>).</p>
 <p><code>task_wait</code> is a single tool call that stays open until a
 task finishes. The lead makes no model request while it waits, so
 waiting costs nothing. It returns every finished task the model hasn’t
@@ -261,8 +264,8 @@ without being told everything again.</p>
 </tr>
 <tr class="even">
 <td><code>cancelled</code></td>
-<td>Stopped by <code>task_cancel</code> or because the lead’s run
-ended</td>
+<td>Stopped by <code>task_cancel</code>, by your code or because the
+lead’s run ended</td>
 </tr>
 <tr class="odd">
 <td><code>stopped</code></td>
@@ -288,13 +291,14 @@ going:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">tasks</span> <span class="op">&lt;-</span> <span class="va">lead</span><span class="op">$</span><span class="fu">background_tasks</span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="va">tasks</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"agent"</span>, <span class="st">"state"</span>, <span class="st">"collected"</span>, <span class="st">"previous_task_id"</span><span class="op">)</span><span class="op">]</span></span></code></pre></div>
-<p><code>collected</code> says whether the model read the result with
-<code>task_wait</code>, and <code>previous_task_id</code> is set on a
-follow-up. A task the model cancelled has the <code>stop_reason</code>
-<code>"cancelled"</code>, with the reason the model gave, if any, in
-<code>cancel_note</code>; a task cancelled because the lead stopped has
-the lead’s stop reason, such as <code>"parent_completed"</code>. The
-rows stay until the lead’s next run starts.</p>
+<p><code>collected</code> says whether the model has been given the
+result, by <code>task_wait</code> or in a message after it answered.
+<code>previous_task_id</code> is set on a follow-up. A task the model
+cancelled has the <code>stop_reason</code> <code>"cancelled"</code>,
+with the reason the model gave, if any, in <code>cancel_note</code>; a
+task cancelled because the lead stopped has the lead’s stop reason, such
+as <code>"time_limit"</code>. The rows stay until the lead’s next run
+starts.</p>
 <p>Each task is an ordinary delegation, so the methods described in <a href="delegation.html">Briefing and inspecting subagents</a> work with
 the <code>delegation_id</code> column:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
@@ -331,14 +335,19 @@ task starts. When the task finishes, what it didn’t use is returned and
 what it did use is added to the run’s usage. While a task runs, the
 lead’s own requests and tool calls can’t use what is set aside. The lead
 and its tasks together therefore stay within the run’s request and
-tool-call limits, and <code>result$usage</code> includes every task.</p>
-<p>Three things follow:</p>
+tool-call limits, plus the one request the lead may make to answer at
+its limit, and <code>result$usage</code> includes every task.</p>
+<p>Four things follow:</p>
 <ul>
+<li>A task that reaches its request limit makes one more request, to
+answer with what it has, and that request is set aside too: a task
+limited to 5 requests sets aside 6. Give the tasks
+<code>on_exceed = "stop"</code> if they shouldn’t.</li>
 <li>A <code>task_start</code> that would leave the lead nothing under
 one of its run’s limits is refused, and the model is told why. With a
-lead limited to 30 requests and 10 set aside per task, the model can
-have two tasks pending and still make requests of its own, but not
-three.</li>
+lead limited to 30 requests and tasks limited to 9, which set aside 10
+each, the model can have two tasks pending and still make requests of
+its own, but not three.</li>
 <li>Give <code>usage_limits</code> a value for each limit the lead’s run
 has. If the lead has a <code>max_tool_calls</code> and the tasks don’t,
 a task could use all of it, so every start is refused.</li>
@@ -353,20 +362,66 @@ given to <code>retain_agent()</code>. <code>max_active</code> (default
 beyond either are refused until a task finishes.</p>
 </div>
 <div class="section level2">
-<h2 id="when-the-lead-stops">When the lead stops<a class="anchor" aria-label="anchor" href="#when-the-lead-stops"></a>
+<h2 id="when-the-lead-answers">When the lead answers<a class="anchor" aria-label="anchor" href="#when-the-lead-answers"></a>
 </h2>
-<p>Tasks belong to the run that started them. When the lead’s model
-stops, for any reason (it answered, a limit was reached, you called
-<code>lead$interrupt()</code>, or an error ended the run), Deputy
-cancels the tasks still queued, asks the running ones to stop, and waits
-for them before the run returns. Nothing keeps running after
-<code>run_sync()</code> returns or the promise from
+<p>Models often start tasks, say so, and stop. The run isn’t over then.
+It waits for the tasks still open, sends the model every result it
+hasn’t read in one message, and lets it go on with all its tools. That
+includes tasks that failed or were rejected, so the model can say so.
+The model isn’t sent the result of a task it cancelled. The run doesn’t
+wait for one either, unless the next request needs the budget that task
+still holds. It then waits until the task has stopped.</p>
+<p>The result’s <code>response</code> is the model’s last answer. An app
+that streams the run with <code>stream_async()</code> shows the first
+answer, then the later one below it. <code>Stop</code> and
+<code>SessionEnd</code> <a href="hooks.html">hooks</a> run after the
+last one. The message is a <code><a href="../reference/ContentRunInstruction.html">ContentRunInstruction()</a></code> of kind
+<code>"background_tasks"</code>, so an app that shows the conversation
+can tell it from what a person typed.</p>
+<p>While it waits, the run makes no request of its own. It records a
+<code>"background_wait"</code> event with the <code>task_ids</code> and
+<code>agents</code> it is waiting for, and calls
+<code>Notification</code> hooks with the code
+<code>"background_wait"</code>, so an app can say why nothing is
+happening:</p>
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu">coro</span><span class="fu">::</span><span class="fu"><a href="https://coro.r-lib.org/reference/collect.html" class="external-link">loop</a></span><span class="op">(</span><span class="kw">for</span> <span class="op">(</span><span class="va">event</span> <span class="kw">in</span> <span class="va">lead</span><span class="op">$</span><span class="fu">run</span><span class="op">(</span><span class="st">"Report on batch 12."</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="kw"><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch</a></span><span class="op">(</span></span>
+<span>    <span class="va">event</span><span class="op">$</span><span class="va">type</span>,</span>
+<span>    text <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span><span class="va">event</span><span class="op">$</span><span class="va">text</span><span class="op">)</span>,</span>
+<span>    background_wait <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/message.html" class="external-link">message</a></span><span class="op">(</span><span class="st">"Waiting for "</span>, <span class="fu"><a href="https://rdrr.io/r/base/toString.html" class="external-link">toString</a></span><span class="op">(</span><span class="va">event</span><span class="op">$</span><span class="va">agents</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">}</span><span class="op">)</span></span></code></pre></div>
+<p>Waiting makes a run longer, and the message costs a request that
+includes the whole conversation. The run’s limits still apply. If the
+run reaches its request or time limit first, it asks the running tasks
+to wrap up, waits up to a minute for their answers, and makes one last
+request with them. With <code>on_exceed = "stop"</code>, or at a token
+or cost limit, it ends with the answer it has and cancels its tasks. A
+run that starts more tasks each time it is sent results is held by
+<code>max_tasks</code> and its own limits. Set a
+<code>max_seconds</code> to bound the wait.</p>
+</div>
+<div class="section level2">
+<h2 id="when-the-run-ends-another-way">When the run ends another way<a class="anchor" aria-label="anchor" href="#when-the-run-ends-another-way"></a>
+</h2>
+<p>Tasks belong to the run that started them. Nothing keeps running
+after <code>run_sync()</code> returns or the promise from
 <code>run_async()</code> resolves, and the run’s usage is complete.</p>
-<p>A model that answers without collecting a task therefore loses that
-task’s result. The task still appears in
-<code>lead$background_tasks()</code> with
-<code>collected = FALSE</code>, and whatever the specialist did before
-it stopped stays in its conversation.</p>
+<p>When the run reaches its request, tool-call or time limit, or you
+call <code>lead$request_wrap_up()</code>, Deputy cancels the tasks still
+queued and asks the running ones to wrap up. It waits up to a minute for
+their answers (<code>options(deputy.wrap_up_grace = )</code>, in
+seconds) and stops any task still running after that. The lead then
+answers from what its tasks returned.</p>
+<p>A token or cost limit, any limit with
+<code>on_exceed = "stop"</code>, a hook that stops the run,
+<code>lead$interrupt()</code> and an error end the run without that
+answer. Deputy then cancels the tasks still queued, asks the running
+ones to stop, and waits for them. The model doesn’t see the results of
+these tasks. They still appear in <code>lead$background_tasks()</code>
+with <code>collected = FALSE</code>, and whatever the specialist did
+before it stopped stays in its conversation.</p>
 <p>Because the run waits for running tasks to stop, a specialist in the
 middle of a slow tool call delays the lead’s result until that call
 returns.</p>
@@ -436,7 +491,8 @@ pending.</li>
 <tr class="even">
 <td>While the work runs</td>
 <td>The lead waits for the answer</td>
-<td>The lead keeps working, and waits when it chooses</td>
+<td>The lead keeps working, and waits when it chooses or when it has
+answered</td>
 <td>The lead makes no request</td>
 </tr>
 <tr class="odd">
@@ -468,20 +524,23 @@ pending.</li>
 </tbody>
 </table>
 <p>Choose blocking delegation when the lead needs the answer before it
-can do anything else: it is the simplest for the model to use well.
-Choose background tasks when the lead can make progress in the meantime
-or may not need every result. Choose <code>parallel_delegate()</code>
-when your code, not the model, decides to ask several subagents the same
-kind of question and each can answer in one reply without tools.</p>
+can do anything else: it is the simplest for the model to use well. It
+isn’t slower for several subagents, because the calls a model makes in
+one turn run side by side. Choose background tasks when the lead can
+make progress in the meantime, should act on the first result, or may
+not need every one. Choose <code>parallel_delegate()</code> when your
+code, not the model, decides to ask several subagents the same kind of
+question and each can answer in one reply without tools.</p>
 </div>
 <div class="section level2">
 <h2 id="a-complete-example">A complete example<a class="anchor" aria-label="anchor" href="#a-complete-example"></a>
 </h2>
 <p>The <code>background-tasks</code> example runs the whole sequence
 (two starts, the lead’s own tool call, a wait, a follow-up, a
-cancellation) and prints what each of the methods above returns. It uses
-a local test server, so it needs no API key:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+cancellation, and an answer before the follow-up is back) and prints
+what each of the methods above returns. It uses a local test server, so
+it needs no API key:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/source.html" class="external-link">source</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"examples"</span>, <span class="st">"background-tasks"</span>, <span class="st">"run.R"</span>, package <span class="op">=</span> <span class="st">"deputy"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

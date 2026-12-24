@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -99,8 +100,9 @@
     
 <p>Deputy checks every tool call against the agent’s permission policy
 before the tool runs, and counts every request and tool call against its
-usage limits. Both are set when you create the agent. You can tighten
-them afterwards, but you can’t loosen them.</p>
+usage limits. Both are set when you create the agent. You can narrow its
+permissions afterwards, but not widen them. A single run can have usage
+limits of its own.</p>
 <div class="section level2">
 <h2 id="presets">Presets<a class="anchor" aria-label="anchor" href="#presets"></a>
 </h2>
@@ -297,9 +299,10 @@ applied:</p>
 </tr>
 <tr class="even">
 <td><code>"readonly"</code></td>
-<td>Deputy’s read tools, plus web tools if <code>web = TRUE</code> and
-custom tools you list in <code>tool_allowlist</code>; never writes, code
-or destructive tools</td>
+<td>Deputy’s read tools, plus web tools if <code>web = TRUE</code>,
+<code>load_skill</code>, <code>search_tools</code>, and custom tools you
+list in <code>tool_allowlist</code>; never writes, code or destructive
+tools</td>
 </tr>
 <tr class="odd">
 <td><code>"plan"</code></td>
@@ -393,7 +396,8 @@ when you only want to block a few calls, and a <a href="hooks.html#allow-a-denie
 allow a call the policy denies, for example after asking you.</p>
 <p>Tools that run on the provider’s servers, such as Anthropic’s web
 search, can’t be checked per call. An agent whose policy has a callback
-refuses to register them.</p>
+refuses to register them. See <a href="tools.html#web-tools">Web
+tools</a> for what Deputy does check.</p>
 <p><code><a href="../reference/PermissionResultPending.html">PermissionResultPending()</a></code> pauses the run until a person
 approves the call. <a href="approvals.html">Human input and
 approvals</a> explains how to set that up.</p>
@@ -455,63 +459,131 @@ run, so a restored conversation starts with a fresh budget.</p>
 </table>
 <p>Request, tool-call and time limits are checked before each request or
 call. Token and cost limits can only be checked once a response reports
-its usage, so a run can overshoot them by one response. A time limit can
-be overshot by a request or tool call that is under way when it is
-reached; time a hook spends waiting, for example for a person, counts
-towards it.</p>
-<p>Cost comes from ellmer’s price table. For models newer than your
-installed ellmer’s bundled table (such as <code>gpt-6.2-sol</code> or
-<code>gemini-4-neon</code> on ellmer 0.5.2), run
-<code><a href="https://ellmer.tidyverse.org/reference/models_update_prices.html" class="external-link">ellmer::models_update_prices()</a></code> once to fetch current
-prices. If you set <code>max_cost_usd</code> and ellmer still can’t
-price the model, the run stops with <code>"cost_unavailable"</code>
-rather than guess. Set
+its usage, so a run can overshoot them by one response. The same goes
+for searches and fetches the provider runs itself: they count as tool
+calls once the response that made them arrives. A time limit can be
+overshot by a request or tool call that is under way when it is reached;
+time a hook spends waiting, for example for a person, counts towards
+it.</p>
+<p>A cost limit needs a price for the model. ellmer has a table of them,
+and <code><a href="https://ellmer.tidyverse.org/reference/models_update_prices.html" class="external-link">ellmer::models_update_prices()</a></code> downloads the current
+one, which you need for models newer than your installed ellmer (such as
+<code>gpt-6.2-sol</code> or <code>gemini-4-neon</code> on ellmer 0.5.2).
+For a model that isn’t in it, or when you pay another price, give the
+agent the price in US dollars per million tokens:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
+<span>  <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"anthropic/claude-opus-5-6"</span><span class="op">)</span>,</span>
+<span>  prices <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
+<span>    <span class="st">"claude-opus-5-6"</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>      input <span class="op">=</span> <span class="fl">4</span>,</span>
+<span>      output <span class="op">=</span> <span class="fl">20</span>,</span>
+<span>      cached_input <span class="op">=</span> <span class="fl">0.2</span>,</span>
+<span>      cache_write <span class="op">=</span> <span class="fl">5</span></span>
+<span>    <span class="op">)</span></span>
+<span>  <span class="op">)</span>,</span>
+<span>  usage_limits <span class="op">=</span> <span class="fu"><a href="../reference/UsageLimits.html">UsageLimits</a></span><span class="op">(</span>max_cost_usd <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>Without a price, a run with <code>max_cost_usd</code> ends with
+<code>"cost_unavailable"</code> before it sends a request. For providers
+Deputy can’t check in advance, it ends after the first response. Set
 <code>UsageLimits(on_unknown_cost = "continue")</code> to let such a run
 go on: the limit is then checked against the cost that is known.
 Likewise, <code>result$cost$total</code> is <code>NA</code> whenever any
 response couldn’t be priced, and <code>result$cost$missing</code> counts
 those responses; <code>result$usage$known_cost_usd</code> is the cost of
 the ones that could.</p>
-<p>By default a limit returns an <code>AgentResult</code> with the
-reason in <code>stop_reason</code> and a <code>RunEndingLimit</code> in
-<code>ending</code>, which holds the figure reached and the figure
-allowed. With <code>UsageLimits(on_exceed = "error")</code>, it signals
-an error instead, and <code>agent$last_run()</code> still holds the
-partial result.</p>
-<p>Deputy also stops a run with <code>"tool_loop"</code> when the model
-makes the same tool call three times in a row and gets the same result
-each time.</p>
+<p>ellmer’s price can also be too low. It leaves out search fees, faster
+service tiers and the higher price of long prompts, for example, so a
+run can go over its limit by that much. A run with a cost limit warns
+when it sees such a charge. <code><a href="../reference/UsageLimits.html">?UsageLimits</a></code> lists them.</p>
+<p>A run that reaches a limit returns an <code>AgentResult</code> with
+the reason in <code>stop_reason</code> and a <code>RunEndingLimit</code>
+in <code>ending</code>, which holds the figure reached and the figure
+allowed.</p>
 <p>Subagents get the lead agent’s remaining budget, further limited by
 their own definition, and at most the lead’s remaining time. See <a href="multi-agent.html">Subagents</a>.</p>
 <div class="section level3">
 <h3 id="answer-with-what-it-has">Answer with what it has<a class="anchor" aria-label="anchor" href="#answer-with-what-it-has"></a>
 </h3>
-<p>A run stopped by a limit has no answer, only whatever text had
-streamed and, in the result’s <code>gathered</code>, its notes and tool
-results, unsummarised. With
-<code>UsageLimits(on_exceed = "wrap_up")</code>, a run that reaches its
-request, tool-call or time limit, or that stops on
-<code>"tool_loop"</code>, gets one more request, without tools, telling
-the model to answer now with what it has gathered and to say what it
-could not check. The stop reason is still the limit’s, and
-<code>result$ending$wrapped_up</code> is <code>TRUE</code>:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<p>When a run reaches its request, tool-call or time limit, the model
+gets one more request, telling it to answer now with what it has
+gathered and to say what it could not check. The stop reason is still
+the limit’s, and <code>result$ending$wrapped_up</code> is
+<code>TRUE</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span></span>
 <span>  <span class="st">"Review every open issue."</span>,</span>
-<span>  usage_limits <span class="op">=</span> <span class="fu"><a href="../reference/UsageLimits.html">UsageLimits</a></span><span class="op">(</span>max_seconds <span class="op">=</span> <span class="fl">600</span>, on_exceed <span class="op">=</span> <span class="st">"wrap_up"</span><span class="op">)</span></span>
+<span>  usage_limits <span class="op">=</span> <span class="fu"><a href="../reference/UsageLimits.html">UsageLimits</a></span><span class="op">(</span>max_seconds <span class="op">=</span> <span class="fl">600</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">stop_reason</span>        <span class="co"># "time_limit"</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">ending</span><span class="op">$</span><span class="va">wrapped_up</span>  <span class="co"># TRUE: result$response is the model's answer</span></span></code></pre></div>
+<p>No tool runs for that answer. If the model asks for one anyway, the
+call is refused and the model is asked once more; if it asks again, it
+gets a last request without tools. These requests come on top of
+<code>max_requests</code>, so a run limited to 10 requests usually makes
+at most 11, and at most 13 if the model goes on asking for tools. A lead
+whose subagents do the same can make a few more. Tools the provider runs
+itself, such as its own web search, can still run. For a hard stop, set
+<code>on_exceed = "stop"</code>: the result then has no answer, only the
+text that had streamed and, in <code>gathered</code>, the run’s notes
+and tool results. <code>on_exceed = "error"</code> stops the same way
+and signals an error; <code>agent$last_run()</code> still holds the
+partial result.</p>
+<p>Token and cost limits always stop hard, because one more request is
+what they are there to prevent. <code><a href="../reference/UsageLimits.html">?UsageLimits</a></code> lists the
+other runs that get no answer request, and how far a run can go past
+each limit.</p>
+<p>Deputy doesn’t show the model its limits or a count of what is left,
+which can make a model cut its work short. If the model should plan
+around a limit, say so in the task or the system prompt, for example
+“You can make about 10 searches, so start with the most useful
+ones.”</p>
+</div>
+<div class="section level3">
+<h3 id="repeated-tool-calls">Repeated tool calls<a class="anchor" aria-label="anchor" href="#repeated-tool-calls"></a>
+</h3>
+<p>A model sometimes makes the same tool call again and again. When a
+call returns the same result three times in a row, Deputy adds a note to
+that result telling the model to change its approach or answer with what
+it has. If the model carries on, the run ends at the fifth identical
+result with <code>"tool_loop"</code>, and the model answers as it does
+at a limit.</p>
+<p>A tool that polls, such as one that reads a job’s status, is meant to
+return the same result until something changes. Say so with
+<code>polling_hint</code>, and its calls are never counted as
+repeats:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">job_status</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">tool</a></span><span class="op">(</span></span>
+<span>  <span class="kw">function</span><span class="op">(</span><span class="va">id</span><span class="op">)</span> <span class="fu">read_job_status</span><span class="op">(</span><span class="va">id</span><span class="op">)</span>, <span class="co"># your function</span></span>
+<span>  name <span class="op">=</span> <span class="st">"job_status"</span>,</span>
+<span>  description <span class="op">=</span> <span class="st">"Read a job's status."</span>,</span>
+<span>  arguments <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>id <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_string</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  annotations <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool_annotations.html" class="external-link">tool_annotations</a></span><span class="op">(</span></span>
+<span>    read_only_hint <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>    destructive_hint <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>    open_world_hint <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>    idempotent_hint <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>    polling_hint <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>Each poll is still a model request and a tool call, so the run’s
+limits bound it. A tool that waits for the job to finish and then
+returns costs less.</p>
+</div>
+<div class="section level3">
+<h3 id="end-the-work-yourself">End the work yourself<a class="anchor" aria-label="anchor" href="#end-the-work-yourself"></a>
+</h3>
 <p>To decide yourself when the work should end, call
 <code>agent$request_wrap_up()</code> while the run streams, for example
 from a timer or after asking the user. Tool calls that are running
 finish, the calls the model asks for next are refused, and the model
-then answers without tools. The reason you give is passed to the model
-so it can say why the answer is incomplete. Subagents working for the
-run wrap up the same way, and the lead answers from their partial
-answers. This works whatever <code>on_exceed</code> is, and the run ends
-with <code>"wrap_up_requested"</code>:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+then answers. The reason you give is passed to the model so it can say
+why the answer is incomplete. Subagents working for the run wrap up the
+same way, and the lead answers from their partial answers. This works
+whatever <code>on_exceed</code> is, and the run ends with
+<code>"wrap_up_requested"</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">stream</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">stream_async</span><span class="op">(</span><span class="va">input</span><span class="op">$</span><span class="va">chat_user_input</span><span class="op">)</span></span>
 <span><span class="va">timer</span> <span class="op">&lt;-</span> <span class="fu">later</span><span class="fu">::</span><span class="fu"><a href="https://later.r-lib.org/reference/later.html" class="external-link">later</a></span><span class="op">(</span></span>
 <span>  <span class="kw">function</span><span class="op">(</span><span class="op">)</span> <span class="va">agent</span><span class="op">$</span><span class="fu">request_wrap_up</span><span class="op">(</span><span class="st">"The time limit for this answer was reached."</span><span class="op">)</span>,</span>
@@ -530,7 +602,7 @@ with <code>"wrap_up_requested"</code>:</p>
 asks a person, is refused as soon as the run wraps up; the run does not
 wait for the hook. A hook that puts a question to a person can take it
 down when that happens:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">add_hook</span><span class="op">(</span><span class="fu"><a href="../reference/HookMatcher.html">HookMatcher</a></span><span class="op">(</span></span>
 <span>  <span class="st">"PreToolUse"</span>,</span>
 <span>  promise_timeout <span class="op">=</span> <span class="fl">960</span>,</span>
@@ -563,6 +635,14 @@ files such as <code>~/.Renviron</code> or <code>~/.ssh/</code>. A
 away from particular files, refuse their paths in
 <code>can_use_tool</code>, or run the agent as a user that can’t read
 them.</p>
+<p>Permissions, hooks and usage limits apply when the agent itself talks
+to the model, through methods such as <code>$run_sync()</code>,
+<code>$chat()</code> and <code>$stream_async()</code>. ellmer’s
+<code>parallel_chat()</code> and <code>batch_chat()</code> functions
+don’t go through the agent, so they give an error when you pass them
+one. To send many prompts, use one agent per prompt with
+<code>$run_async()</code>, or <a href="multi-agent.html#ask-several-subagents-at-once">ask several
+subagents at once</a>.</p>
 <p>To make sure the results you show a user come from one trusted tool
 rather than from model text, see <a href="trusted-mini-agents.html">Trusted mini-agents</a>.</p>
 </div>

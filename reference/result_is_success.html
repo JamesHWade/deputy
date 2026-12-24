@@ -26,6 +26,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -84,9 +85,10 @@
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p><code>TRUE</code> if the stop reason is <code>"complete"</code>, meaning the model
-finished on its own. It doesn't check the answer, and it is <code>TRUE</code> for an
-answer the provider cut short: the result's <code>ending</code> tells those apart.</p>
+    <p><code>TRUE</code> if the model finished its answer: the stop reason is
+<code>"complete"</code> and the provider didn't refuse the answer or cut it short. It
+doesn't check what the answer says. The result's <code>ending</code> says why a run
+wasn't completed.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

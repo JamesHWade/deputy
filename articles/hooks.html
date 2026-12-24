@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -320,7 +321,11 @@ run after the current tool:</p>
 <span><span class="op">)</span></span></code></pre></div>
 <p><code><a href="../reference/HookResultPreToolUse.html">HookResultPreToolUse()</a></code> also takes <code>continue</code>
 and <code>stop_reason</code>. Both take <code>additional_context</code>,
-text that Deputy appends to the system prompt.</p>
+text for the model. It reads the text right after the tool results,
+marked as coming from your application and not from the user. The same
+text is sent once, and again only if the model can no longer read it.
+Return it when there is something new to say: a model that finds text
+after every tool result may stop early.</p>
 </div>
 <div class="section level2">
 <h2 id="check-an-answer-and-send-the-run-on">Check an answer and send the run on<a class="anchor" aria-label="anchor" href="#check-an-answer-and-send-the-run-on"></a>

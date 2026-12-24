@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -132,6 +133,16 @@ other, and <code>agent$last_run()$usage</code> shows what it cost.</p>
 <span><span class="st">    "required": ["status"],</span></span>
 <span><span class="st">    "additionalProperties": false}'</span></span>
 <span><span class="op">)</span></span></code></pre></div>
+<p>List every property you want back. Claude Opus and Sonnet from 5.5,
+and Fable and Mythos from 5.1, can’t return properties the type doesn’t
+list. If the type allows others, Deputy stops with an error before it
+sends anything. When you can’t know the names in advance, ask for an
+array of name and value pairs:</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">readings_type</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_array</a></span><span class="op">(</span><span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_object</a></span><span class="op">(</span></span>
+<span>  name <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_string</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  value <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_string</a></span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="do-the-work-then-extract">Do the work, then extract<a class="anchor" aria-label="anchor" href="#do-the-work-then-extract"></a>
@@ -141,7 +152,7 @@ other, and <code>agent$last_run()$usage</code> shows what it cost.</p>
 two steps: it completes the task with its tools as usual, then extracts
 the typed value from the conversation. Both steps share one budget, and
 the extraction step doesn’t call tools, so no tool runs twice.</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  tools <span class="op">=</span> <span class="fu"><a href="../reference/tools_file.html">tools_file</a></span><span class="op">(</span><span class="op">)</span>,</span>
@@ -151,25 +162,28 @@ the extraction step doesn’t call tools, so no tool runs twice.</p>
 <span></span>
 <span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="st">"Review the README."</span>, type <span class="op">=</span> <span class="va">status_type</span><span class="op">)</span></span>
 <span></span>
-<span><span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="fu"><a href="../reference/result_is_success.html">result_is_success</a></span><span class="op">(</span><span class="va">result</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
-<span>  <span class="fu">cli</span><span class="fu">::</span><span class="fu"><a href="https://cli.r-lib.org/reference/cli_abort.html" class="external-link">cli_abort</a></span><span class="op">(</span><span class="st">"The review stopped early: {result$stop_reason}."</span><span class="op">)</span></span>
+<span><span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/NULL.html" class="external-link">is.null</a></span><span class="op">(</span><span class="va">result</span><span class="op">$</span><span class="va">structured_output</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu">cli</span><span class="fu">::</span><span class="fu"><a href="https://cli.r-lib.org/reference/cli_abort.html" class="external-link">cli_abort</a></span><span class="op">(</span><span class="st">"The review has no result: {class(result$ending)[[1]]}."</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
 <span><span class="va">result</span><span class="op">$</span><span class="va">structured_output</span></span></code></pre></div>
 <p><code>result$response</code> holds the model’s text from the first
 step, and <code>result$structured_output</code> holds the extracted
-value. Check <code><a href="../reference/result_is_success.html">result_is_success()</a></code> first: a run that hit a
-limit has no structured value.</p>
+value. Check that it isn’t <code>NULL</code> first: a run that hit a
+limit, or whose answer the provider refused or cut off, has no
+structured value. <code>result$ending</code> says which
+(<code><a href="../reference/RunEnding.html">?RunEnding</a></code>).</p>
 </div>
 <div class="section level2">
 <h2 id="check-the-value-yourself">Check the value yourself<a class="anchor" aria-label="anchor" href="#check-the-value-yourself"></a>
 </h2>
-<p>ellmer makes sure the value has the right shape. Rules about its
-content are yours to check. Pass a <code>validate</code> function that
-returns <code>TRUE</code> when the value is acceptable, and
-<code>FALSE</code> or a string explaining the problem when it isn’t.
-With <code>max_corrections</code> above zero, Deputy sends the
-explanation back to the model and asks again:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<p>Most providers hold the model to the type, so the value has the right
+shape. They can’t enforce your own rules about its content. For those,
+pass a <code>validate</code> function that returns <code>TRUE</code>
+when the value is acceptable, and <code>FALSE</code> or a string
+explaining the problem when it isn’t. With <code>max_corrections</code>
+above zero, Deputy sends the explanation back to the model and asks
+again:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">data</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">chat_structured</span><span class="op">(</span></span>
 <span>  <span class="st">"Extract the review status."</span>,</span>
 <span>  type <span class="op">=</span> <span class="va">status_type</span>,</span>

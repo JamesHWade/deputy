@@ -1,10 +1,11 @@
 # Fallbacks, tracing and evaluation
 
 Deputy leaves provider requests to ellmer: connections, retries,
-timeouts and model parameters. It adds the things an agent needs on top
-of that: a second provider to try when the first is down, a record of
-every request, and OpenTelemetry spans that tie model calls to the run
-that made them.
+timeouts and [model
+settings](https://jameshwade.github.io/deputy/articles/model-settings.md).
+It adds the things an agent needs on top of that: a second provider to
+try when the first is down, a record of every request, and OpenTelemetry
+spans that tie model calls to the run that made them.
 
 ## Fall back to another provider
 
@@ -37,14 +38,34 @@ conversation, system prompt and tools; its model, credentials and
 settings stay as you configured them. Pass chats with no history or
 tools. Once Deputy switches, it stays on the new chat for later runs,
 moving further down the list if that one fails too. It never picks a
-provider or model you didn’t list, and it doesn’t adapt content that a
-fallback provider can’t accept.
+provider or model you didn’t list.
+
+A fallback on another provider can’t use everything the first one could:
+
+- The model’s earlier reasoning is removed from the history, because
+  only the provider that wrote it can read it.
+- A provider’s own web search or fetch tool is replaced by the new
+  provider’s. It is left out if you gave it settings, such as
+  `allowed_domains`, because providers don’t share them. It is also left
+  out if the new provider has no such tool, as OpenAI has none for
+  fetching pages, or if a Gemini model doesn’t take it beside your own
+  tools. Deputy warns with the names of the tools it left out, and the
+  `"fallback"` event has them in `tools_left_out`. They stay out for
+  later runs.
+- A file you uploaded to the first provider can’t be opened by another.
+  A note that names the file takes its place, and the `"fallback"` event
+  lists it in `files_left_out`. Files sent in the message itself stay.
+
+[`tools_web()`](https://jameshwade.github.io/deputy/reference/tools_web.md),
+without a chat, returns web tools that work with every provider.
 
 Automatic compaction has its own fallback list,
 `ContextPolicy(summary_fallback_chats = )`; see [Conversations and
 context](https://jameshwade.github.io/deputy/articles/conversations.md).
-A lead agent’s fallbacks apply to the lead only; subagents use the
-provider the lead is currently on.
+A lead agent’s fallbacks apply to the lead only. A subagent that copies
+the lead’s chat uses the provider the lead is currently on. A subagent
+with a `"provider/model"` on the lead’s first provider keeps that chat’s
+connection and account settings.
 
 ## Retries and timeouts
 
@@ -70,8 +91,9 @@ requests and tool execution. Deputy adds a `deputy.run` span around each
 run, with attributes such as `deputy.run.id` and `deputy.agent.id`, and
 events for permission decisions, hooks, fallbacks, compaction,
 checkpoints, delegation and the stop. ellmer’s `gen_ai.conversation.id`
-is set to the agent’s session ID, and spans from subagents stay
-connected to the run that delegated to them.
+is the agent’s `conversation_id`, which shinychat sets, or its session
+ID if there is none. A subagent uses the ID of the run that delegated to
+it, and its spans stay connected to that run.
 
 Configure an OpenTelemetry exporter before loading ellmer and Deputy. To
 try it without an exporter, record spans in memory with otelsdk:

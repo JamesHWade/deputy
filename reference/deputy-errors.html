@@ -32,6 +32,7 @@ such as HTTP errors, are passed through unchanged."><meta property="og:image" co
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -88,8 +89,8 @@ wasn't allowed.</p></li>
 <li><p><code>deputy_tool_execution</code> (also <code>deputy_tool</code>): a tool failed.</p></li>
 <li><p><code>deputy_budget</code>: a usage limit was reached. Only signalled when
 <code><a href="UsageLimits.html">UsageLimits()</a></code> has <code>on_exceed = "error"</code>.</p><ul><li><p><code>deputy_request_limit</code>: <code>max_requests</code> was reached.</p></li>
-<li><p><code>deputy_cost_unavailable</code>: <code>max_cost_usd</code> is set but a response's cost
-is unknown.</p></li>
+<li><p><code>deputy_cost_unavailable</code>: <code>max_cost_usd</code> is set but the model has no
+price, or a response's cost is unknown.</p></li>
 <li><p><code>deputy_budget_exceeded</code>: a tool-call, token or cost limit was
 reached. The error's <code>budget_type</code>, <code>actual</code> and <code>limit</code> fields say
 which.</p></li>

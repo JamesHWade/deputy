@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -114,7 +115,7 @@ message and tool call. This is what you show a user or store.</li>
 <li>
 <code>agent$get_context_turns()</code> is what the model receives on
 its next request. After compaction it is shorter: older turns are
-replaced by a summary.</li>
+replaced by one message with a summary.</li>
 </ul>
 <p>Until the first compaction the two are the same. Code that measures
 the model’s context should use <code>get_context_turns()</code>.
@@ -124,34 +125,60 @@ give it and discards any summary.</p>
 <div class="section level2">
 <h2 id="compaction">Compaction<a class="anchor" aria-label="anchor" href="#compaction"></a>
 </h2>
-<p>Every agent has a <code>ContextPolicy</code>. By default, before a
-request whose estimated size exceeds 32,000 tokens, Deputy asks the
-model to summarise the older turns, adds the summary to the system
-prompt, and keeps only the recent turns in the model’s context. The
-check runs at the start of each run and between rounds of tool calls,
-after all pending tool results are in.</p>
+<p>Every agent has a <code>ContextPolicy</code>. When a run starts and
+the context is estimated at more than 75,000 tokens, Deputy asks the
+model to summarize the older turns. The model then works from:</p>
+<ol style="list-style-type: decimal">
+<li>the system prompt and tools, unchanged;</li>
+<li>one user message with the summary, followed by the user’s latest
+message from the removed turns, word for word and with its images and
+files. Files from earlier messages are listed by name;</li>
+<li>the most recent turns, as they were.</li>
+</ol>
+<p>Inside a run, Deputy waits until the context passes 1.25 times that
+size, then compacts between two rounds of tool calls. A long task can
+compact several times, and the user’s request stays in the context each
+time.</p>
+<p>The default is the same for every model. Set a lower
+<code>max_tokens</code> for a model with a small context window, such as
+many local models. Leave room for the model’s reply and for a large tool
+result: Deputy can’t look up the window, and doesn’t compact for you
+when the provider rejects a prompt as too long. Set a higher one for a
+large model if you would rather compact less often than save cost.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/JamesHWade/deputy" class="external-link">deputy</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  tools <span class="op">=</span> <span class="fu"><a href="../reference/tools_file.html">tools_file</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  context_policy <span class="op">=</span> <span class="fu"><a href="../reference/ContextPolicy.html">ContextPolicy</a></span><span class="op">(</span>max_tokens <span class="op">=</span> <span class="fl">64000</span><span class="op">)</span></span>
+<span>  context_policy <span class="op">=</span> <span class="fu"><a href="../reference/ContextPolicy.html">ContextPolicy</a></span><span class="op">(</span>max_tokens <span class="op">=</span> <span class="fl">150000</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
+<p><code>compact_to</code> sets how much of <code>max_tokens</code> the
+recent turns may take up afterwards, 0.2 by default. Every later request
+sends those turns again, so a larger share costs more.</p>
 <p>Some providers and gateways can’t count tokens. Deputy then estimates
 the size from the usage the provider reported for its latest response
-plus what was added since;
-<code>ContextPolicy(estimator = "provider")</code> instead turns
-automatic compaction off for those providers.</p>
+plus what was added since. An uploaded file counts by its type and size,
+for example 3,000 tokens for each 50 KB of a PDF, or 30,000 if its size
+isn’t known. <code>ContextPolicy(estimator = "provider")</code> instead
+turns automatic compaction off for those providers.</p>
 <p><code>ContextPolicy(max_tokens = NULL)</code> turns automatic
-compaction off. The summary request is an ordinary model request: it
-counts against the run’s limits and can be interrupted with the run.
-Because the summary lives in the system prompt, replacing the prompt
-with <code>set_system_prompt()</code> after a compaction drops the
-summary, unless your new prompt includes it.</p>
-<p>If the summary request fails, the run stops by default and the
-context is left as it was. <code>fallback = "text"</code> instead falls
-back to a truncated copy of the old turns and emits a
+compaction off. The summary request goes to the agent’s model at the end
+of the conversation, so the provider can read the rest from its prompt
+cache. It counts against the run’s limits and can be interrupted with
+the run. Deputy only makes it when the run has at least one more request
+to answer with. The summary isn’t part of the system prompt, so
+<code>set_system_prompt()</code> doesn’t affect it;
+<code>compaction_summary()</code> returns it.</p>
+<p>With Claude, compaction also takes the model’s thinking out of the
+turns that stay in the context, because Claude accepts thinking only
+after the exact conversation it was written in. <code>get_turns()</code>
+keeps it.</p>
+<p>If the model asks for a tool instead, gives an empty or cut-off
+reply, or the provider refuses the request, Deputy asks once more with
+the older turns as text. If that fails too, the run stops by default and
+the context is left as it was. <code>fallback = "text"</code> instead
+falls back to a truncated copy of the old turns and emits a
 <code>Notification</code> with code <code>"compact_fallback"</code>. To
 send summaries to a second provider when the first is down, list it in
 <code>summary_fallback_chats</code>:</p>
@@ -161,7 +188,7 @@ send summaries to a second provider when the first is down, list it in
 <span>  summary_fallback_chats <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"anthropic/claude-sonnet-5-5"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <p>Summary fallbacks never take over the task itself, and they receive
-only the turns to summarise, without tools. <a href="runtime-integration.html">Fallbacks, tracing and evaluation</a>
+only the turns to summarize, as text and without tools. <a href="runtime-integration.html">Fallbacks, tracing and evaluation</a>
 covers fallbacks for the task.</p>
 <div class="section level3">
 <h3 id="watch-or-control-compaction">Watch or control compaction<a class="anchor" aria-label="anchor" href="#watch-or-control-compaction"></a>
@@ -178,14 +205,15 @@ sees the result:</p>
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">add_hook</span><span class="op">(</span><span class="fu"><a href="../reference/HookMatcher.html">HookMatcher</a></span><span class="op">(</span></span>
 <span>  event <span class="op">=</span> <span class="st">"PostCompact"</span>,</span>
 <span>  callback <span class="op">=</span> <span class="kw">function</span><span class="op">(</span><span class="va">result</span>, <span class="va">context</span><span class="op">)</span> <span class="op">{</span></span>
-<span>    <span class="fu">cli</span><span class="fu">::</span><span class="fu"><a href="https://cli.r-lib.org/reference/cli_abort.html" class="external-link">cli_inform</a></span><span class="op">(</span><span class="st">"Summarised {result$turns_compacted} turns ({result$method})."</span><span class="op">)</span></span>
+<span>    <span class="fu">cli</span><span class="fu">::</span><span class="fu"><a href="https://cli.r-lib.org/reference/cli_abort.html" class="external-link">cli_inform</a></span><span class="op">(</span><span class="st">"Summarized {result$turns_compacted} turns ({result$method})."</span><span class="op">)</span></span>
 <span>    <span class="cn">NULL</span></span>
 <span>  <span class="op">}</span></span>
 <span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>To compact on demand, call <code>agent$compact()</code>. It runs
 straight away, outside any run. <code>keep_last</code> sets how many
 recent turns to keep, and <code>summary</code> lets you write the
-summary yourself.</p>
+summary yourself. Deputy keeps a turn or more extra when that is needed
+to keep a tool call with its result.</p>
 </div>
 <div class="section level3">
 <h3 id="clear-old-tool-results">Clear old tool results<a class="anchor" aria-label="anchor" href="#clear-old-tool-results"></a>
@@ -200,32 +228,93 @@ with a short marker, without a model request:</p>
 Like compaction, this only changes the model’s context:
 <code>get_turns()</code> and saved conversations keep the original
 results.</p>
+<p>With current models, prefer compaction. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again
+without its prompt cache, and Claude can no longer use the thinking that
+came after it. Compaction pays that price once, and leaves a summary of
+what it removed.</p>
 </div>
+</div>
+<div class="section level2">
+<h2 id="files-and-images">Files and images<a class="anchor" aria-label="anchor" href="#files-and-images"></a>
+</h2>
+<p>Put a file in the message with one of ellmer’s functions, such as
+<code><a href="https://ellmer.tidyverse.org/reference/content_pdf_file.html" class="external-link">ellmer::content_pdf_file()</a></code> or
+<code><a href="https://ellmer.tidyverse.org/reference/content_image_url.html" class="external-link">ellmer::content_image_file()</a></code>, or upload it once and send
+only its ID:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">file</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">file_upload</span><span class="op">(</span><span class="st">"report.pdf"</span>, expires_in_h <span class="op">=</span> <span class="fl">24</span> <span class="op">*</span> <span class="fl">14</span><span class="op">)</span></span>
+<span><span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">file</span>, <span class="st">"Summarize this report."</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">agent</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="st">"Which figures changed most?"</span><span class="op">)</span></span></code></pre></div>
+<p>An upload is stored at the provider, under your account. It makes
+requests smaller but not cheaper: the provider reads the whole file for
+every request until compaction removes it.
+<code>agent$file_list()</code>, <code>agent$file_get()</code> and
+<code>agent$file_delete()</code> manage your uploads. Only your code can
+upload or delete a file; the model has no tool for it.</p>
+<p><strong>How long uploads last.</strong> 48 hours unless you set
+<code>expires_in_h</code>, up to 90 days with Claude and 30 with OpenAI,
+or <code>Inf</code>. Gemini always deletes them after 48 hours. While
+the model’s context holds a file that is gone, every request fails.
+<code>agent$compact()</code> removes files in older messages. If the
+file came with the latest message, start a new conversation. For a
+conversation that people may come back to later, send the file in the
+message instead.</p>
+<p><strong>After compaction</strong>, files sent with the user’s latest
+message stay. Earlier ones leave the model’s context, since one report
+can be larger than everything else compaction keeps. The model gets a
+list of their names and the messages they came with, so it can ask for
+one again. <code>agent$get_turns()</code> still has them.</p>
+<p><strong>With another provider or account</strong>, an upload can’t be
+opened. When an agent moves to a fallback Chat, or you call
+<code>agent$set_chat()</code>, a note that names the file takes its
+place, and the <code>"fallback"</code> event lists the files in
+<code>files_left_out</code>. A session loaded into an agent on another
+account isn’t changed, so its requests fail while an upload is in the
+context. Files sent in the message work everywhere the format does.</p>
+<p><strong>What each provider reads.</strong> Images and PDFs work with
+Claude, OpenAI and Gemini. Claude opens uploaded CSV, Excel, JSON and
+XML files only in its code execution tool, so send text formats with
+<code><a href="https://ellmer.tidyverse.org/reference/content_document_file.html" class="external-link">ellmer::content_document_file()</a></code>. Sound and video work with
+Gemini only, as uploads. OpenAI’s <code>detail</code> setting applies to
+<code><a href="https://ellmer.tidyverse.org/reference/content_image_url.html" class="external-link">ellmer::content_image_url()</a></code>; uploaded images use
+<code>"auto"</code>, and there is no setting for Gemini’s media
+resolution.</p>
 </div>
 <div class="section level2">
 <h2 id="large-tool-results">Large tool results<a class="anchor" aria-label="anchor" href="#large-tool-results"></a>
 </h2>
 <p>A single tool result can be bigger than is sensible to send to the
 model. When one exceeds 64 KiB, Deputy saves it to disk and gives the
-model a preview and a <code>deputy://tool-result/...</code> reference
-instead. Deputy also gives the model a
-<code>deputy_read_tool_result</code> tool, so it can read the stored
-result a chunk at a time if it needs more.</p>
+model a preview (its beginning and end) and a
+<code>deputy://tool-result/...</code> reference instead. Deputy also
+gives the model a <code>deputy_read_tool_result</code> tool, so it can
+read the stored result a chunk at a time if it needs more.</p>
+<p>Images, PDFs and other files that a tool returns have limits of their
+own: 2 MiB in total and four images for each result. The model sees
+those within the limits, however long the text beside them is. When
+something is over a limit, the whole result is saved and a note tells
+the model what was left out.</p>
+<p>An agent with tools has <code>deputy_read_tool_result</code> from the
+start, and you see it in <code>agent$get_tools()</code>: adding it later
+would change what the model has already seen. It costs about 200 tokens.
+A <code><a href="../reference/ContextPolicy.html">ContextPolicy()</a></code> that saves no results leaves it out.</p>
 <p>Your code gets the full value back with
 <code>resolve_tool_result()</code>:</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">value</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">resolve_tool_result</span><span class="op">(</span><span class="st">"deputy://tool-result/..."</span><span class="op">)</span></span></code></pre></div>
 <p><code><a href="../reference/ContextPolicy.html">ContextPolicy()</a></code> sets the size limit
-(<code>max_tool_result_bytes</code>), limits on images returned by
-tools, and where results are stored (<code>offload_dir</code>). By
-default they go in Deputy’s user cache directory. They are plain files
-that stay until you delete them with
+(<code>max_tool_result_bytes</code>), the limits on images and files
+(<code>max_tool_result_images</code> and
+<code>max_tool_result_image_bytes</code>), and where results are stored
+(<code>offload_dir</code>). By default they go in Deputy’s user cache
+directory. They are plain files that stay until you delete them with
 <code>agent$clear_tool_results()</code>, for example when the
 conversation ends; after that, the conversation keeps only their
 previews.</p>
 <p>If tool results hold data that must not be written to disk, turn this
 off:</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">policy</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/ContextPolicy.html">ContextPolicy</a></span><span class="op">(</span></span>
 <span>  max_tool_result_bytes <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  max_tool_result_images <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -238,7 +327,7 @@ against the results its tools returned, can find saved results with
 <code><a href="../reference/tool_result_reference.html">tool_result_reference()</a></code> and put back what the tool returned
 (its value, its error or its content objects) with
 <code>restore_tool_result()</code>:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw">for</span> <span class="op">(</span><span class="va">turn</span> <span class="kw">in</span> <span class="va">agent</span><span class="op">$</span><span class="fu">get_turns</span><span class="op">(</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="kw">for</span> <span class="op">(</span><span class="va">content</span> <span class="kw">in</span> <span class="va">turn</span><span class="op">@</span><span class="va">contents</span><span class="op">)</span> <span class="op">{</span></span>
 <span>    <span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/NULL.html" class="external-link">is.null</a></span><span class="op">(</span><span class="fu"><a href="../reference/tool_result_reference.html">tool_result_reference</a></span><span class="op">(</span><span class="va">content</span><span class="op">)</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
@@ -252,7 +341,7 @@ against the results its tools returned, can find saved results with
 </h2>
 <p><code>save_session()</code> writes the conversation to an RDS file,
 and <code>load_session()</code> restores it into an agent:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">save_session</span><span class="op">(</span><span class="st">"review.rds"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">later</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
@@ -262,9 +351,9 @@ and <code>load_session()</code> restores it into an agent:</p>
 <span><span class="op">)</span></span>
 <span><span class="va">later</span><span class="op">$</span><span class="fu">load_session</span><span class="op">(</span><span class="st">"review.rds"</span><span class="op">)</span></span>
 <span><span class="va">later</span><span class="op">$</span><span class="fu">run_sync</span><span class="op">(</span><span class="st">"Pick up where we left off."</span><span class="op">)</span></span></code></pre></div>
-<p>The file holds both views of the conversation, the system prompt and
-any compaction summary, copies of stored tool results, the run context,
-and file checkpoint history if checkpointing is on. It holds no tools,
+<p>The file holds both views of the conversation, the system prompt, any
+compaction summary, copies of stored tool results, the run context, and
+file checkpoint history if checkpointing is on. It holds no tools,
 permissions or hooks: the receiving agent’s own configuration applies,
 so loading a conversation never grants an agent more than it was created
 with.</p>
@@ -278,7 +367,7 @@ application.</p>
 <p>shinychat’s conversation history works with compaction. It stores and
 restores the whole conversation (<code>get_turns()</code>), while the
 model keeps receiving the compacted context. See <a href="example-shiny-chat.html">Shiny chat</a> for an app that tells
-users when older messages have been summarised.</p>
+users when older messages have been summarized.</p>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>

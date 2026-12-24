@@ -1,7 +1,8 @@
 # Write content to a file
 
 A tool that writes text to a file, creating the file and any missing
-parent directories.
+parent directories. A file that isn't appended to ends with a newline,
+which is added if `content` has none.
 
 ## Usage
 

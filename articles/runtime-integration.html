@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -98,10 +99,10 @@
     
     
 <p>Deputy leaves provider requests to ellmer: connections, retries,
-timeouts and model parameters. It adds the things an agent needs on top
-of that: a second provider to try when the first is down, a record of
-every request, and OpenTelemetry spans that tie model calls to the run
-that made them.</p>
+timeouts and <a href="model-settings.html">model settings</a>. It adds
+the things an agent needs on top of that: a second provider to try when
+the first is down, a record of every request, and OpenTelemetry spans
+that tie model calls to the run that made them.</p>
 <div class="section level2">
 <h2 id="fall-back-to-another-provider">Fall back to another provider<a class="anchor" aria-label="anchor" href="#fall-back-to-another-provider"></a>
 </h2>
@@ -129,12 +130,33 @@ conversation, system prompt and tools; its model, credentials and
 settings stay as you configured them. Pass chats with no history or
 tools. Once Deputy switches, it stays on the new chat for later runs,
 moving further down the list if that one fails too. It never picks a
-provider or model you didn’t list, and it doesn’t adapt content that a
-fallback provider can’t accept.</p>
+provider or model you didn’t list.</p>
+<p>A fallback on another provider can’t use everything the first one
+could:</p>
+<ul>
+<li>The model’s earlier reasoning is removed from the history, because
+only the provider that wrote it can read it.</li>
+<li>A provider’s own web search or fetch tool is replaced by the new
+provider’s. It is left out if you gave it settings, such as
+<code>allowed_domains</code>, because providers don’t share them. It is
+also left out if the new provider has no such tool, as OpenAI has none
+for fetching pages, or if a Gemini model doesn’t take it beside your own
+tools. Deputy warns with the names of the tools it left out, and the
+<code>"fallback"</code> event has them in <code>tools_left_out</code>.
+They stay out for later runs.</li>
+<li>A file you uploaded to the first provider can’t be opened by
+another. A note that names the file takes its place, and the
+<code>"fallback"</code> event lists it in <code>files_left_out</code>.
+Files sent in the message itself stay.</li>
+</ul>
+<p><code><a href="../reference/tools_web.html">tools_web()</a></code>, without a chat, returns web tools that work
+with every provider.</p>
 <p>Automatic compaction has its own fallback list,
 <code>ContextPolicy(summary_fallback_chats = )</code>; see <a href="conversations.html">Conversations and context</a>. A lead agent’s
-fallbacks apply to the lead only; subagents use the provider the lead is
-currently on.</p>
+fallbacks apply to the lead only. A subagent that copies the lead’s chat
+uses the provider the lead is currently on. A subagent with a
+<code>"provider/model"</code> on the lead’s first provider keeps that
+chat’s connection and account settings.</p>
 </div>
 <div class="section level2">
 <h2 id="retries-and-timeouts">Retries and timeouts<a class="anchor" aria-label="anchor" href="#retries-and-timeouts"></a>
@@ -164,9 +186,10 @@ requests and tool execution. Deputy adds a <code>deputy.run</code> span
 around each run, with attributes such as <code>deputy.run.id</code> and
 <code>deputy.agent.id</code>, and events for permission decisions,
 hooks, fallbacks, compaction, checkpoints, delegation and the stop.
-ellmer’s <code>gen_ai.conversation.id</code> is set to the agent’s
-session ID, and spans from subagents stay connected to the run that
-delegated to them.</p>
+ellmer’s <code>gen_ai.conversation.id</code> is the agent’s
+<code>conversation_id</code>, which shinychat sets, or its session ID if
+there is none. A subagent uses the ID of the run that delegated to it,
+and its spans stay connected to that run.</p>
 <p>Configure an OpenTelemetry exporter before loading ellmer and Deputy.
 To try it without an exporter, record spans in memory with otelsdk:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">

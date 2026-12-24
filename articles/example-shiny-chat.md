@@ -44,7 +44,9 @@ its own conversation, usage and hooks. shinychat calls the agent’s
 `stream_async()` method, passing text and attachments through unchanged,
 and handles the input box, cancellation and conversation history. After
 each reply, `agent$last_run()` returns the run’s `AgentResult`, and its
-`ending` says how the run ended. If you call `stream_async()` yourself,
+`ending` says how the run ended. A refusal can leave the reply empty:
+the ending is then a `RunEndingCutOff`, so show its `refusal`, or a
+message of your own. If you call `stream_async()` yourself,
 `stream_result(stream)` gives a promise of that result. Pass
 `usage_limits` to `stream_async()` to limit one message differently from
 the rest.

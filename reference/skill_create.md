@@ -27,11 +27,13 @@ skill_create(
 
 - description:
 
-  Short description.
+  Short description. A skill offered with
+  [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  needs one, because the model chooses by it.
 
 - prompt:
 
-  Text to add to the system prompt.
+  Text the skill gives the model.
 
 - tools:
 

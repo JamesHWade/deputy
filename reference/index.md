@@ -53,6 +53,8 @@ Tools for files, data, the web and code, and presets that bundle them.
 
 - [`tools_preset()`](https://jameshwade.github.io/deputy/reference/tools_preset.md)
   : Get a tool preset by name
+- [`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)
+  : Describe tools only when the model asks
 - [`tools_file()`](https://jameshwade.github.io/deputy/reference/tools_file.md)
   : Get the basic file tools
 - [`tools_code()`](https://jameshwade.github.io/deputy/reference/tools_code.md)
@@ -210,6 +212,8 @@ Package instructions and tools for reuse.
   : Load a skill from a directory
 - [`skills_list()`](https://jameshwade.github.io/deputy/reference/skills_list.md)
   : List available skills in a directory
+- [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  : Let the model load skills when it needs them
 - [`skill_check_requirements()`](https://jameshwade.github.io/deputy/reference/skill_check_requirements.md)
   : Check a skill's requirements
 

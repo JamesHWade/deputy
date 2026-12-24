@@ -52,6 +52,22 @@ them with `agent$load_mcp(servers = "github", replace = TRUE)`, which
 also removes tools the server no longer offers. Tools from other servers
 are left alone.
 
+Some servers offer dozens of tools, and each one’s description is sent
+with every request.
+[`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)
+lets the model look them up instead:
+
+``` r
+
+agent$register_tools(tools_on_request(tools_mcp(servers = "github")))
+```
+
+It works with the tools from an `McpConnection` too, and offers only
+those you allowed. To reload the server’s tools, run the same call with
+`replace = TRUE` in `$register_tools()`. See [Many
+tools](https://jameshwade.github.io/deputy/articles/tools.html#many-tools)
+for when it pays off.
+
 ## A connection per conversation
 
 [`tools_mcp()`](https://jameshwade.github.io/deputy/reference/tools_mcp.md)

@@ -36,6 +36,7 @@ conversation. See vignette(&quot;retained-agents&quot;)."><meta property="og:ima
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -127,6 +128,14 @@ combined.</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A handle for <code>parent</code>'s <code>$continue_agent()</code>, <code>$cancel_agent()</code> and
 <code>$release_agent()</code>. It only works with <code>parent</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>A file uploaded with <code>$file_upload()</code> stays when it is also in <code>parent</code>'s own
+conversation and <code>agent</code> uses the same provider, address and credentials as
+<code>parent</code>. Any other upload is replaced by a note that names it, because
+<code>agent</code> might not be able to open it, and the omissions in the delegation's
+manifest include <code>"provider_upload"</code>.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

@@ -19,11 +19,6 @@ tools are used where available:
 
 - Other providers: the default tools.
 
-Provider tools run on the provider's servers, so the agent checks them
-once, at registration, not on each call. It accepts them only if its
-permissions set `web = TRUE`, list the tool names in `tool_allowlist`,
-and have no `can_use_tool` callback.
-
 ## Usage
 
 ``` r
@@ -43,6 +38,25 @@ tools_web(chat = NULL, use_native = TRUE)
 ## Value
 
 A list of tools.
+
+## The provider's own tools
+
+Provider tools run on the provider's servers, so the agent checks them
+once, at registration, not on each call. It accepts them only if its
+permissions set `web = TRUE`, list the tool names in `tool_allowlist`,
+and have no `can_use_tool` callback.
+
+The agent learns of each search or fetch from the response, after it
+ran. It counts the call toward `max_tool_calls` and records it as a
+`"provider_tool_call"` event, but a `PreToolUse` or `PostToolUse` hook
+never sees it and can't stop it. Use `use_native = FALSE` when you need
+that.
+
+Search and fetch are the only provider tools an agent accepts. Code
+execution, file search, remote MCP servers and the like are errors,
+whatever the tool is called. So are newer Claude search and fetch
+versions that the provider's own code can call, unless you set the
+tool's `allowed_callers` to `list("direct")`.
 
 ## See also
 

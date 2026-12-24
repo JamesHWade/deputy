@@ -1,7 +1,9 @@
 # Search file contents with grep-like matching
 
-A tool that searches the lines of files under a directory with a
-Perl-compatible regular expression.
+A tool that searches the lines of one file, or of the files under a
+directory, with a Perl-compatible regular expression. Files with NUL
+bytes near their start are skipped as not text, and so is a `.git`
+directory unless `path` names it.
 
 ## Usage
 
@@ -28,7 +30,7 @@ A tool definition created with
 
 - path:
 
-  Directory to search. Defaults to the working directory.
+  File or directory to search. Defaults to the working directory.
 
 - recursive:
 
@@ -40,11 +42,14 @@ A tool definition created with
 
 - max_matches:
 
-  Maximum number of matching lines to return. Defaults to 100.
+  Maximum number of matching lines to return. Defaults to 100. One call
+  returns at most 32 KB.
 
 ## Value
 
-Matching lines formatted as `file:line: text`.
+Matching lines formatted as `file:line: text`, and a note when the
+search stopped before the last match. Lines over 500 characters are cut
+to the part around the match.
 
 ## Examples
 

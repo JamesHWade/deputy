@@ -22,25 +22,28 @@ need not parse `stop_reason`; see
 
 `finish_reason` is the provider's finish reason for the run's final
 response, such as `"success"` or `"max_tokens"`, or `NULL` if there was
-none. `cut_off` is `TRUE` when the provider cut that response short (the
-output token limit, the context window or a content filter). Without
-another stop reason, the result has a
+none. `cut_off` is `TRUE` when the provider ended that response before
+the answer was finished: it reached a length limit, was refused, paused
+or broke off.
+[RunEnding](https://jameshwade.github.io/deputy/reference/RunEnding.md)
+lists the reasons and what to do about each. Without another stop
+reason, the result has a
 [RunEndingCutOff](https://jameshwade.github.io/deputy/reference/RunEnding.md)
-ending, its `stop_reason` is `"complete"`, and
+ending, its `stop_reason` is `"complete"`, since the run wasn't stopped,
+and
 [`result_is_success()`](https://jameshwade.github.io/deputy/reference/result_is_success.md)
-is `TRUE`. A truncated wrap-up answer keeps its
+is `FALSE`. A cut-off wrap-up answer keeps its
 [RunEndingLimit](https://jameshwade.github.io/deputy/reference/RunEnding.md)
-ending and also has `cut_off = TRUE`. Check `cut_off` whenever you need
-a whole answer.
+ending and also has `cut_off = TRUE`.
 
 `gathered` is set when the run ended without an answer: it was stopped,
-hit a limit with no wrap-up, or its wrap-up answer was cut off. It is
+hit a limit with no wrap-up, its wrap-up answer was cut off, or the
+provider ended its last response before any text of an answer. It is
 what the run had gathered, unsummarised, as one text for whoever asked
-for the work: a line saying it was stopped before it wrote its answer,
-what it wrote as it worked (and any wrap-up answer cut off part way),
-then the results of its tool calls that finished, the latest first, each
-labelled with its tool and arguments, and the calls that returned
-nothing. Results a
+for the work: a line saying why there is no answer, what it wrote as it
+worked (and any wrap-up answer cut off part way), then the results of
+its tool calls that finished, the latest first, each labelled with its
+tool and arguments, and the calls that returned nothing. Results a
 [ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
 kept outside the conversation are given as their text, not as
 references. It is at most four times the policy's
@@ -110,8 +113,9 @@ AgentResult(
 
 - stop_reason:
 
-  Why the run stopped: `"complete"` if the model finished, otherwise a
-  reason such as `"request_limit"`, `"interrupted"` or `"error"`.
+  Why the run stopped: `"complete"` if nothing stopped it (see
+  `cut_off`), otherwise a reason such as `"request_limit"`,
+  `"interrupted"` or `"error"`.
 
 - structured_output:
 

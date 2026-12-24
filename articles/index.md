@@ -19,6 +19,8 @@ How each part of an agent works.
   output](https://jameshwade.github.io/deputy/articles/structured-output.md):
 - [Conversations and
   context](https://jameshwade.github.io/deputy/articles/conversations.md):
+- [Model
+  settings](https://jameshwade.github.io/deputy/articles/model-settings.md):
 - [Running R
   code](https://jameshwade.github.io/deputy/articles/code-execution.md):
 - [MCP servers](https://jameshwade.github.io/deputy/articles/mcp.md):

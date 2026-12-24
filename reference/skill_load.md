@@ -43,8 +43,8 @@ entries that can't be loaded are skipped with a warning.
         file: tools.R
         function: tool_my_tool
 
-The body of `SKILL.md` is added to the agent's system prompt. Its
-optional YAML front matter overrides fields from `SKILL.yaml`:
+The body of `SKILL.md` is the skill's prompt. Its optional YAML front
+matter overrides fields from `SKILL.yaml`:
 
     ---
     name: my_skill

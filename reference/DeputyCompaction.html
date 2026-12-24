@@ -32,6 +32,7 @@ out the fields you need rather than saving or logging it whole."><meta property=
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -109,7 +110,8 @@ and <code>"cancelled"</code> means a hook cancelled it.</p></dd>
 
 
 <dt id="arg-turns-compacted">turns_compacted<a class="anchor" aria-label="anchor" href="#arg-turns-compacted"></a></dt>
-<dd><p>Number of turns removed from the model context.</p></dd>
+<dd><p>Number of turns removed from the model context. The
+message that held an earlier summary counts as one.</p></dd>
 
 
 <dt id="arg-turns-kept">turns_kept<a class="anchor" aria-label="anchor" href="#arg-turns-kept"></a></dt>
@@ -129,8 +131,11 @@ and <code>"cancelled"</code> means a hook cancelled it.</p></dd>
 
 
 <dt id="arg-attempts">attempts<a class="anchor" aria-label="anchor" href="#arg-attempts"></a></dt>
-<dd><p>List of summary attempts, each with <code>fallback_index</code>,
-<code>provider</code>, <code>model</code>, <code>usage</code> and the error <code>condition</code> (or <code>NULL</code>).</p></dd>
+<dd><p>List of summary attempts, each with <code>form</code>,
+<code>fallback_index</code>, <code>provider</code>, <code>model</code>, <code>usage</code> and the error <code>condition</code>
+(or <code>NULL</code>). <code>form</code> is <code>"conversation"</code> when the model was asked at the
+end of the conversation, or <code>"text"</code> when it was given the older turns as
+text.</p></dd>
 
 
 <dt id="arg-run-id">run_id<a class="anchor" aria-label="anchor" href="#arg-run-id"></a></dt>

@@ -5,9 +5,10 @@ later calls, for example through a
 [`delegation_tool()`](https://jameshwade.github.io/deputy/reference/delegation_tool.md).
 The copy keeps the provider, model settings, system prompt, tools and,
 optionally, turns, but drops callbacks such as `on_tool_request()`; the
-new agent's permissions and hooks apply instead. The original chat is
-unchanged but shares its tools, and any state they hold, with the copy.
-To keep an existing `Agent`, use `owner$retain_agent()`. See
+new agent's permissions and hooks apply instead. The new agent uses the
+owner's `prices`. The original chat is unchanged but shares its tools,
+and any state they hold, with the copy. To keep an existing `Agent`, use
+`owner$retain_agent()`. See
 [`vignette("retained-agents")`](https://jameshwade.github.io/deputy/articles/retained-agents.md).
 
 ## Usage

@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -141,6 +142,17 @@ such as <code>c("Tables", "Charts")</code>. Any string that isn’t one of
 the labels is passed on as the person’s own answer; give at most one per
 question. The model gets back, for each question, the
 <code>selected</code> labels and that <code>other_text</code>.</p>
+<p>The tool tells the model to ask only for what the user alone can
+decide or know, and to use a sensible default otherwise. To have it ask
+more or less often, change the description before you register the
+tool:</p>
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">ask</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/tools_interactive.html">tools_interactive</a></span><span class="op">(</span>callback <span class="op">=</span> <span class="va">my_handler</span><span class="op">)</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span></span>
+<span><span class="va">ask</span><span class="op">@</span><span class="va">description</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span></span>
+<span>  <span class="st">"Ask the user to choose a method before fitting any model."</span>,</span>
+<span>  <span class="st">"The result gives their choice as `selected`."</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tool</span><span class="op">(</span><span class="va">ask</span><span class="op">)</span></span></code></pre></div>
 <p>A handler can answer in three ways:</p>
 <ul>
 <li>return the answers directly, as above;</li>
@@ -168,7 +180,7 @@ apps.)</p>
 <p>Deputy ships a small recipe, <code>approval-gates.R</code>, that
 turns a <code>PreToolUse</code> hook into an approval prompt. Load
 it:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/source.html" class="external-link">source</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"examples"</span>, <span class="st">"approval-gates.R"</span>, package <span class="op">=</span> <span class="st">"deputy"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p><code>approval_gate()</code> asks, through an <code>ask_user</code>
 handler, whether to run each matching tool call (by default
@@ -177,7 +189,7 @@ the tool name and every argument with its declared type. Only the answer
 <code>"Approve"</code> lets the call run; any other answer, a cancelled
 prompt, or an error in the handler denies it.</p>
 <p>Here it is with a handler that always declines:</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">decline</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">questions</span>, <span class="va">context</span><span class="op">)</span> <span class="op">{</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/stats/setNames.html" class="external-link">setNames</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="st">"Deny"</span><span class="op">)</span>, <span class="va">questions</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">$</span><span class="va">question</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
@@ -191,7 +203,7 @@ prompt, or an error in the handler denies it.</p>
 <p>Add the gate to an agent whose permissions already allow the tools it
 guards. A hook can deny a call the policy allows, but it can’t allow one
 the policy denies:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span><span class="op">$</span><span class="fu">add_hook</span><span class="op">(</span><span class="fu">approval_gate</span><span class="op">(</span>callback <span class="op">=</span> <span class="va">my_approval_handler</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Add approval hooks before other hooks for the same event that return
 a result. The first hook to return a result decides, so an earlier hook
@@ -203,7 +215,7 @@ before <code>push_changes</code> only if an
 <code>install_dependency</code> tool succeeded earlier in the same run.
 It shows how hooks can share state keyed by
 <code>context$run_id</code>:</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">hooks</span> <span class="op">&lt;-</span> <span class="fu">approval_after_install</span><span class="op">(</span>callback <span class="op">=</span> <span class="va">decline</span><span class="op">)</span></span>
 <span><span class="va">run</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>run_id <span class="op">=</span> <span class="st">"installation-run"</span><span class="op">)</span></span>
 <span><span class="co"># PostToolUse: record a successful installation.</span></span>
@@ -243,7 +255,7 @@ decision;</li>
 the raw JSON arguments and can check them. The reviewer may edit those
 arguments, so the tool must validate its own inputs.</li>
 </ul>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">approval_dir</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"approvals"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">approval_dir</span>, showWarnings <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
@@ -288,7 +300,7 @@ arguments, so the tool must validate its own inputs.</li>
 <p>The run stops with <code>"approval_pending"</code>.
 <code>agent$pending_approval()</code> describes the call, and its
 <code>source$path</code> is what you store to find it again:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">pending</span> <span class="op">&lt;-</span> <span class="va">agent</span><span class="op">$</span><span class="fu">pending_approval</span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="va">pending</span><span class="op">$</span><span class="va">request</span><span class="op">$</span><span class="va">tool_name</span></span>
 <span><span class="va">pending</span><span class="op">$</span><span class="va">request</span><span class="op">$</span><span class="va">tool_input</span></span>
@@ -298,7 +310,7 @@ description without a chat or an agent, so a review screen or another
 process can show it. To decide, build an agent with the same tools,
 permission callback, IDs, working directory and approval directory, and
 resume:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">resumed</span> <span class="op">&lt;-</span> <span class="fu">make_agent</span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="va">result</span> <span class="op">&lt;-</span> <span class="va">resumed</span><span class="op">$</span><span class="fu">resume_approval</span><span class="op">(</span></span>
 <span>  <span class="va">approval_path</span>,</span>
@@ -322,10 +334,10 @@ executed, so it can ask for them again. Calls that already ran are never
 repeated.</p>
 <p>With <code>approval_dir</code> set, a usage limit reached when the
 model asks for a tool also pauses the run as a pending approval, instead
-of ending it. To let it continue with a bigger budget, pass
-<code>usage_limits = UsageLimits(...)</code> to
-<code>resume_approval()</code>. The new limits can’t exceed the agent’s
-own limits, and usage from before the pause still counts.</p>
+of ending it with an answer from the work so far. To let it continue
+with a bigger budget, pass <code>usage_limits = UsageLimits(...)</code>
+to <code>resume_approval()</code>. The new limits can’t exceed the
+agent’s own limits, and usage from before the pause still counts.</p>
 <p>Each approval can be decided once. If R crashes while an approved
 tool is running, the record stays in the <code>"executing"</code> state
 and can’t be resumed, because Deputy can’t tell whether the tool
@@ -347,7 +359,7 @@ mini-agents</a> for a pattern that works around this.</p>
 one row per argument, with its declared type and description, and the
 value the model proposed. The reviewer can edit simple values (text,
 numbers, logicals and choices from a list) and then approve or deny.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ui</span> <span class="op">&lt;-</span> <span class="fu">bslib</span><span class="fu">::</span><span class="fu"><a href="https://rstudio.github.io/bslib/reference/page.html" class="external-link">page_fluid</a></span><span class="op">(</span><span class="fu"><a href="../reference/approval_review_ui.html">approval_review_ui</a></span><span class="op">(</span><span class="st">"review"</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">server</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">input</span>, <span class="va">output</span>, <span class="va">session</span><span class="op">)</span> <span class="op">{</span></span>
@@ -360,7 +372,7 @@ which blocks it while the model continues. In a deployed app, pass
 (for example with mirai) and returns a promise.</p>
 <p><code><a href="../reference/tool_input_review.html">tool_input_review()</a></code> builds the same table as a data
 frame, for use in your own UI, a hook, or a permission callback:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">arguments</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_object</a></span><span class="op">(</span></span>
 <span>  city <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_string</a></span><span class="op">(</span><span class="st">"City to forecast"</span><span class="op">)</span>,</span>
 <span>  days <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/type_boolean.html" class="external-link">type_integer</a></span><span class="op">(</span><span class="st">"Number of days"</span><span class="op">)</span></span>

@@ -147,6 +147,14 @@ would exceed the checkpoint size limits is refused.
 
 - [`Agent$stream_async()`](#method-Agent-stream_async)
 
+- [`Agent$file_upload()`](#method-Agent-file_upload)
+
+- [`Agent$file_list()`](#method-Agent-file_list)
+
+- [`Agent$file_get()`](#method-Agent-file_get)
+
+- [`Agent$file_delete()`](#method-Agent-file_delete)
+
 - [`Agent$last_run()`](#method-Agent-last_run)
 
 - [`Agent$last_compaction()`](#method-Agent-last_compaction)
@@ -292,7 +300,8 @@ Create a new agent.
       delegation_disclosure = DelegationDisclosure(),
       delegation_observation = DelegationObservation(),
       trusted_results = NULL,
-      notes = NULL
+      notes = NULL,
+      prices = list()
     )
 
 #### Arguments
@@ -301,6 +310,14 @@ Create a new agent.
 
   An ellmer Chat, for example from
   [`ellmer::chat()`](https://ellmer.tidyverse.org/reference/chat-any.html).
+  A Chat whose `api_args` or
+  [`ellmer::params()`](https://ellmer.tidyverse.org/reference/params.html)
+  give the provider tools of its own, such as `tools`, `mcp_servers` or
+  `container`, is an error, because the agent's permissions wouldn't
+  apply to them. The same goes for every other Chat the agent or its
+  subagents use. For the provider's web search, pass its tool in
+  `tools`; see
+  [`tools_web()`](https://jameshwade.github.io/deputy/reference/tools_web.md).
 
 - `tools`:
 
@@ -328,7 +345,8 @@ Create a new agent.
 - `usage_limits`:
 
   [UsageLimits](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
-  applied to each run separately. Defaults to 25 model requests per run.
+  applied to each run separately. Defaults to 25 model requests per run,
+  and one more to answer if the run reaches that.
   [`UsageLimits()`](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
   sets no limits.
 
@@ -338,7 +356,7 @@ Create a new agent.
   [ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
   controlling automatic compaction and where large tool results are
   stored. The default compacts the conversation once it passes about
-  32,000 tokens.
+  75,000 tokens.
 
 - `enable_file_checkpointing`:
 
@@ -386,8 +404,13 @@ Create a new agent.
   or 504) before the run has received any response or called any tool.
   Each must have no turns or tools; the agent copies it and gives it the
   agent's system prompt, history and tools. Once used, a fallback stays
-  in use for later runs. Compaction summaries don't use these; see
-  `summary_fallback_chats` in
+  in use for later runs. A fallback on another provider doesn't get the
+  reasoning in the history, which only the provider that wrote it can
+  read. A provider's own web tool is replaced by the new provider's, or
+  left out with a warning if it has settings such as allowed domains, or
+  the new chat has no such tool. A file uploaded with another provider,
+  address or credentials is replaced by a note that names it. Compaction
+  summaries don't use these chats; see `summary_fallback_chats` in
   [`ContextPolicy()`](https://jameshwade.github.io/deputy/reference/ContextPolicy.md).
 
 - `approval_dir`:
@@ -436,6 +459,18 @@ Create a new agent.
   give them, such as a restored conversation, so it must recognize every
   note you add. A note is usually an instance of your own subclass of
   [ellmer::ContentText](https://ellmer.tidyverse.org/reference/Content.html).
+
+- `prices`:
+
+  Optional prices, in US dollars per million tokens, as a list named by
+  model:
+  `list("claude-opus-5-6" = c(input = 4, output = 20, cached_input = 0.2, cache_write = 5))`.
+  Use it for models ellmer can't price, and for the prices of a gateway,
+  a contract or a faster service tier. It replaces ellmer's price for
+  the models it names. `cached_input` (tokens read from the cache) and
+  `cache_write` (tokens Claude writes to it) default to the `input`
+  price. See "Cost limits and prices" in
+  [`UsageLimits()`](https://jameshwade.github.io/deputy/reference/UsageLimits.md).
 
 #### Details
 
@@ -706,13 +741,13 @@ in its current run, or in its latest run when none is going. `state` is
 `"cancelled"`, `"stopped"` (a limit or a hook ended it) or `"rejected"`
 (refused when its turn came, with the reason in `error`). `"completed"`
 means the agent finished normally, not that it did the task well.
-`collected` says whether the model read the result with `task_wait`. A
-task the model cancelled has the `stop_reason` `"cancelled"` and the
-model's own reason, if it gave one, in `cancel_note`. Pass
-`delegation_id` to `$inspect_subagents()` or `$read_subagent_result()`
-for the task's history and outcome. A task that was cancelled or
-rejected before its turn came never ran, so nothing was recorded for it
-there.
+`collected` says whether the model has been given the result, by
+`task_wait` or in a message after it answered. A task the model
+cancelled has the `stop_reason` `"cancelled"` and the model's own
+reason, if it gave one, in `cancel_note`. Pass `delegation_id` to
+`$inspect_subagents()` or `$read_subagent_result()` for the task's
+history and outcome. A task that was cancelled or rejected before its
+turn came never ran, so nothing was recorded for it there.
 
 #### Usage
 
@@ -1109,7 +1144,9 @@ the reason, and `$last_run()` then returns the
 
 - `task`:
 
-  The task for the agent.
+  The task for the agent: a string, an ellmer content object, or a list
+  of these for a message with several parts, such as a file and a
+  question.
 
 - `usage_limits`:
 
@@ -1134,7 +1171,7 @@ the reason, and `$last_run()` then returns the
   [`ellmer::type_object()`](https://ellmer.tidyverse.org/reference/type_boolean.html).
   After the task, the agent extracts data of this type from the
   conversation into the result's `structured_output`. This counts toward
-  the run's limits.
+  the run's limits. An answer the provider cut off gives no data.
 
 - `validate`:
 
@@ -1145,9 +1182,11 @@ the reason, and `$last_run()` then returns the
 
 - `max_corrections`:
 
-  How many times to ask the model to fix a rejected value. Defaults
-  to 0. If the value is still rejected, the run errors. Every attempt
-  counts toward the run's limits.
+  How many times to ask the model to fix a value that `validate`
+  rejected, or a reply that isn't valid JSON. Defaults to 0: most
+  providers hold the model to `type`, so corrections are for the rules
+  in your own `validate`. If the last attempt is rejected too, the run
+  errors. Every attempt counts toward the run's limits.
 
 #### Returns
 
@@ -1181,7 +1220,9 @@ which holds every event.
 
 - `task`:
 
-  The task for the agent.
+  The task for the agent: a string, an ellmer content object, or a list
+  of these for a message with several parts, such as a file and a
+  question.
 
 - `usage_limits`:
 
@@ -1205,7 +1246,7 @@ which holds every event.
   [`ellmer::type_object()`](https://ellmer.tidyverse.org/reference/type_boolean.html).
   After the task, the agent extracts data of this type from the
   conversation into `result$structured_output`. This counts toward the
-  run's limits.
+  run's limits. An answer the provider cut off gives no data.
 
 - `validate`:
 
@@ -1216,9 +1257,11 @@ which holds every event.
 
 - `max_corrections`:
 
-  How many times to ask the model to fix a rejected value. Defaults
-  to 0. If the value is still rejected, the run errors. Every attempt
-  counts toward the run's limits.
+  How many times to ask the model to fix a value that `validate`
+  rejected, or a reply that isn't valid JSON. Defaults to 0: most
+  providers hold the model to `type`, so corrections are for the rules
+  in your own `validate`. If the last attempt is rejected too, the run
+  errors. Every attempt counts toward the run's limits.
 
 #### Returns
 
@@ -1342,9 +1385,11 @@ agent's permissions, hooks and usage limits applied.
 
 - `max_corrections`:
 
-  How many times to ask the model to fix a rejected value. Defaults
-  to 0. If the value is still rejected, the run errors. Every attempt
-  counts toward the usage limits.
+  How many times to ask the model to fix a value that `validate`
+  rejected, or a reply that isn't valid JSON. Defaults to 0: most
+  providers hold the model to `type`, so corrections are for the rules
+  in your own `validate`. If the last attempt is rejected too, the run
+  errors. Every attempt counts toward the usage limits.
 
 #### Returns
 
@@ -1400,9 +1445,11 @@ Asynchronous version of `$chat_structured()`.
 
 - `max_corrections`:
 
-  How many times to ask the model to fix a rejected value. Defaults
-  to 0. If the value is still rejected, the run errors. Every attempt
-  counts toward the usage limits.
+  How many times to ask the model to fix a value that `validate`
+  rejected, or a reply that isn't valid JSON. Defaults to 0: most
+  providers hold the model to `type`, so corrections are for the rules
+  in your own `validate`. If the last attempt is rejected too, the run
+  errors. Every attempt counts toward the usage limits.
 
 #### Returns
 
@@ -1529,6 +1576,125 @@ An asynchronous generator suitable for
 [`stream_result()`](https://jameshwade.github.io/deputy/reference/stream_result.md)
 gives a promise of this run's
 [AgentResult](https://jameshwade.github.io/deputy/reference/AgentResult.md).
+
+------------------------------------------------------------------------
+
+### `Agent$file_upload()`
+
+Upload a file to the provider of the agent's Chat. Put the result in a
+message: `agent$chat(file, "Summarize this report")` or
+`agent$run_sync(list(file, "Summarize this report"))`.
+
+The file is stored at the provider, under the account your credentials
+belong to, until it expires or you delete it. Later requests send only
+its ID, but the provider reads the whole file each time and bills it as
+input. A request fails if the model's context holds a file that is gone,
+so let the file live as long as the conversation needs it. Uploading is
+something your code does: there is no tool for it, and permissions and
+hooks don't apply.
+
+Works with
+[`ellmer::chat_openai()`](https://ellmer.tidyverse.org/reference/chat_openai.html),
+[`ellmer::chat_anthropic()`](https://ellmer.tidyverse.org/reference/chat_anthropic.html)
+and
+[`ellmer::chat_google_gemini()`](https://ellmer.tidyverse.org/reference/chat_google_gemini.html).
+With other providers, send the file in the message, for example with
+[`ellmer::content_pdf_file()`](https://ellmer.tidyverse.org/reference/content_pdf_file.html).
+See
+[`vignette("conversations")`](https://jameshwade.github.io/deputy/articles/conversations.md)
+for what happens to files in a long conversation.
+
+#### Usage
+
+    Agent$file_upload(path, mime_type = NULL, expires_in_h = 48)
+
+#### Arguments
+
+- `path`:
+
+  Path of the file.
+
+- `mime_type`:
+
+  The file's MIME type. If `NULL`, it is guessed from the file
+  extension.
+
+- `expires_in_h`:
+
+  Hours until the provider deletes the file. Claude accepts 1 to 2160
+  (90 days) and OpenAI 1 to 720 (30 days); `Inf` keeps the file until
+  you delete it. Gemini always deletes files after 48 hours.
+
+#### Returns
+
+An
+[ellmer::ContentUploaded](https://ellmer.tidyverse.org/reference/Content.html)
+object.
+
+------------------------------------------------------------------------
+
+### `Agent$file_list()`
+
+List the files uploaded to the provider under your account, including
+those your other programs uploaded.
+
+#### Usage
+
+    Agent$file_list()
+
+#### Returns
+
+A data frame with one row per file, with its `id`, `filename`,
+`mime_type`, `size_bytes`, `created_at`, `expires_at` and any columns
+specific to the provider.
+
+------------------------------------------------------------------------
+
+### `Agent$file_get()`
+
+Get a file you uploaded earlier, to use it in a message again.
+
+#### Usage
+
+    Agent$file_get(id)
+
+#### Arguments
+
+- `id`:
+
+  A file ID, or an
+  [ellmer::ContentUploaded](https://ellmer.tidyverse.org/reference/Content.html)
+  object.
+
+#### Returns
+
+An
+[ellmer::ContentUploaded](https://ellmer.tidyverse.org/reference/Content.html)
+object. Its `extra` property has the file's name, size and expiry time.
+
+------------------------------------------------------------------------
+
+### `Agent$file_delete()`
+
+Delete an uploaded file from the provider. A conversation whose context
+still holds the file can't go on, so start a new one or call
+`$compact()` first.
+
+#### Usage
+
+    Agent$file_delete(id)
+
+#### Arguments
+
+- `id`:
+
+  A file ID, or an
+  [ellmer::ContentUploaded](https://ellmer.tidyverse.org/reference/Content.html)
+  object.
+
+#### Returns
+
+`NULL`, invisibly.
 
 ------------------------------------------------------------------------
 
@@ -1740,8 +1906,12 @@ A list of ellmer turns.
 ### `Agent$get_context_turns()`
 
 Get the turns the model currently sees. After compaction this is shorter
-than `$get_turns()`, and tool results cleared by `$microcompact()` show
-their marker.
+than `$get_turns()`: it starts with a user message that holds the
+summary, as a
+[ContentRunInstruction](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md)
+of kind `"compaction_summary"`, and the user's latest message from the
+removed turns. Tool results cleared by `$microcompact()` show their
+marker.
 
 #### Usage
 
@@ -1751,7 +1921,7 @@ their marker.
 
 - `include_system_prompt`:
 
-  Include the system prompt, with any compaction summary, as a turn.
+  Include the system prompt as a turn.
 
 #### Returns
 
@@ -1785,8 +1955,7 @@ The agent, invisibly.
 
 ### `Agent$get_system_prompt()`
 
-Get the system prompt, as ellmer's `$get_system_prompt()` does. After
-compaction it includes the conversation summary.
+Get the system prompt, as ellmer's `$get_system_prompt()` does.
 
 #### Usage
 
@@ -1800,7 +1969,8 @@ The system prompt or `NULL`.
 
 ### `Agent$compaction_summary()`
 
-Get the summary that compaction added to the system prompt.
+Get the summary the model has in place of the turns that compaction
+removed.
 
 #### Usage
 
@@ -1808,9 +1978,8 @@ Get the summary that compaction added to the system prompt.
 
 #### Returns
 
-The summary text, or `NULL` if the conversation has not been compacted,
-or its summary was dropped by `$set_system_prompt(keep_summary = FALSE)`
-or `$set_turns()`.
+The summary text, or `NULL` if the conversation has not been compacted
+since `$set_turns()` last replaced it.
 
 ------------------------------------------------------------------------
 
@@ -1820,26 +1989,19 @@ Replace the system prompt, as ellmer's `$set_system_prompt()` does.
 
 Skills loaded with `$load_skill()` stay loaded, so their prompts are
 added back after `value`, in the order they were loaded. A skill whose
-prompt `value` already contains is not added twice. After compaction,
-the summary of the turns it removed from the model's context stays at
-the end of the prompt, as compaction put it there, unless `keep_summary`
-is `FALSE`. With `value = NULL`, the system prompt holds only the loaded
-skills' prompts and the summary, or is `NULL` if there are none.
+prompt `value` already contains is not added twice. With `value = NULL`,
+the system prompt holds only the loaded skills' prompts, or is `NULL` if
+there are none.
 
 #### Usage
 
-    Agent$set_system_prompt(value, keep_summary = TRUE)
+    Agent$set_system_prompt(value)
 
 #### Arguments
 
 - `value`:
 
   The new system prompt or `NULL`.
-
-- `keep_summary`:
-
-  Keep the compaction summary. With `FALSE`, the model loses what the
-  removed turns said unless `value` contains the summary.
 
 #### Returns
 
@@ -1849,7 +2011,13 @@ The agent, invisibly.
 
 ### `Agent$get_tools()`
 
-Get the registered tools, as ellmer's `$get_tools()` does.
+Get the registered tools, as ellmer's `$get_tools()` does. The list ends
+with Deputy's `deputy_read_tool_result` when the model can need it to
+read a large tool result (see
+[ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)).
+Calling a tool from your own code runs it without the agent's
+permissions, hooks or limits. If you give the tools to another Chat, the
+calls its model makes are refused, because the agent can't check them.
 
 #### Usage
 
@@ -2022,7 +2190,10 @@ permissions, hooks, tool observers and usage limits keep applying.
 Reasoning content
 ([ellmer::ContentThinking](https://ellmer.tidyverse.org/reference/Content.html))
 is dropped from the history, because each provider accepts only its own.
-Subagents created after the change use the new Chat.
+A file uploaded with `$file_upload()` can only be opened with the same
+provider, address and credentials; with others, a note that names the
+file takes its place. Subagents created after the change use the new
+Chat.
 
 To change the model within one provider, use `$set_model()`. The
 replaced Chat is left with no tools or tool callbacks. Callbacks you
@@ -2083,7 +2254,10 @@ hooks.
 Provider-native web search and fetch tools run on the provider's
 servers, not in R, so they are checked once, when you register them. The
 permissions must have `web = TRUE`, list the tool in `tool_allowlist`
-and have no `can_use_tool` callback.
+and have no `can_use_tool` callback. Other provider-native tools, such
+as code execution, and Claude search tools that the provider's code can
+call are errors. See
+[`tools_web()`](https://jameshwade.github.io/deputy/reference/tools_web.md).
 
 #### Usage
 
@@ -2334,8 +2508,9 @@ A list with `input`, `output` and `cached` token counts, the estimated
 
 Get usage for the whole conversation, including turns that compaction
 removed from the model's context. `tool_calls` counts the tool calls the
-model asked for. Compaction summary requests aren't included; see
-`$last_compaction()`. For one run's usage, use `$usage` on its
+model asked for, including those the provider ran. Compaction summary
+requests aren't included; see `$last_compaction()`. For one run's usage,
+use `$usage` on its
 [AgentResult](https://jameshwade.github.io/deputy/reference/AgentResult.md)
 or the `"usage"` event from `$run()`.
 
@@ -2407,14 +2582,16 @@ refused at once and the hook's later answer is ignored; the hook can
 learn of this through `context$on_wrap_up` (see
 [HookEvent](https://jameshwade.github.io/deputy/reference/HookEvent.md)).
 Then, in place of its next request, the model gets one more request,
-without tools, telling it to answer now with what it has gathered and to
-say what it could not check or finish. That answer is the result's
-`response`. The run ends with `stop_reason` `"wrap_up_requested"` and a
+telling it to answer now with what it has gathered and to say what it
+could not check or finish. It still sees its tools, but a call it makes
+is refused and it is asked once more; if it asks for tools again, it
+gets a last request without any. Its answer is the result's `response`.
+The run ends with `stop_reason` `"wrap_up_requested"` and a
 [RunEndingLimit](https://jameshwade.github.io/deputy/reference/RunEnding.md)
 `ending` whose `wrapped_up` is `TRUE`. A run asked before the model's
 first response, or a stream made but not yet read, makes that one
-request in place of its first: the model gets the task with no tools and
-is told it was asked to answer before gathering anything.
+request in place of its first: the model gets the task and is told it
+was asked to answer before gathering anything.
 
 Subagents that are working for the run wrap up the same way, at the same
 time, and the lead gets their partial answers, marked as wrapped up,
@@ -2438,17 +2615,18 @@ same minute for them; the lead's answer request carries every task the
 model had not collected, with its answer. Tasks still running after
 that, and tasks still waiting for their turn, are stopped.
 
-The answer request has no tools, so the model cannot read the tool
-results a
+No tool runs for the answer, so the model cannot read the tool results a
 [ContextPolicy](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
-keeps outside the conversation. For that request, the run's results the
-model has not read in full are given in full in their place, the latest
-first, up to four times the policy's `max_tool_result_bytes` (at least
-64 KiB) and within its `max_tokens`; the model is told which ones were
-shortened. The conversation keeps the references afterwards. The
-instruction to answer is a
-[ContentRunInstruction](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md),
-so a host can leave it out of the person's own messages.
+keeps outside the conversation. The run's results the model has not read
+in full are given to it instead, the latest first, up to four times the
+policy's `max_tool_result_bytes` (at least 64 KiB) and within its
+`max_tokens`; the model is told which ones were shortened. Results of
+the last round are filled in where they are; those of earlier rounds
+follow as messages at the end, each naming its call. They stay in the
+conversation, so later requests are larger. These messages and the
+instruction to answer are
+[ContentRunInstruction](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md)
+values, so a host can leave them out of the person's own messages.
 
 The host's request wins over request, tool-call and time limits,
 whatever the run's `on_exceed`: the answer request is made even when it
@@ -2460,8 +2638,9 @@ left of one for the request, ends without an answer, and with
 `on_exceed = "error"` it signals the error as usual. The same goes for a
 delegation graph's shared budget, structured-output runs and runs
 waiting for an approval. If the model has already answered, the run ends
-as it would have. Call it from anywhere, such as a timer or a Shiny
-observer, while the run streams.
+as it would have, unless it is waiting for background tasks: then they
+wrap up and the model answers from what they have. Call it from
+anywhere, such as a timer or a Shiny observer, while the run streams.
 
 #### Usage
 
@@ -2473,8 +2652,8 @@ observer, while the run streams.
 
   Optional text for the model, saying why it should stop, for example
   `"The time limit for this answer was reached."`. It is given with the
-  instruction to answer and with each refused tool call, so the model
-  can explain why its answer is incomplete.
+  instruction to answer and with the calls refused before it, so the
+  model can explain why its answer is incomplete.
 
 #### Returns
 
@@ -2766,9 +2945,11 @@ by the
 
 - `keep_last`:
 
-  Number of recent turns to keep. `NULL` keeps as many recent turns as
-  fit in `max_tokens * compact_to` of the context policy, starting at a
-  user turn, or the last 4 turns if `max_tokens` is `NULL`.
+  Number of recent turns to keep. What is kept starts at a reply of the
+  model and never separates a tool call from its result, so it can be a
+  turn or more longer. The latest reply always stays. `NULL` keeps as
+  many recent turns as fit in `max_tokens * compact_to` of the context
+  policy, or the last 4 turns if `max_tokens` is `NULL`.
 
 - `summary`:
 
@@ -2798,12 +2979,24 @@ Compaction:
     summary.
 
 2.  Asks the model to summarise the older turns, unless a summary was
-    supplied.
+    supplied. The request goes on from the conversation, so the provider
+    can read the older turns from its prompt cache. Its tools are
+    replaced by ones that do nothing. If the model asks for a tool,
+    answers with nothing or is cut off, or the provider refuses the
+    request, the model is asked once more, with the older turns as text.
 
-3.  Appends the summary to the system prompt under "Previous
-    Conversation Summary".
+3.  Replaces the older turns in the model's context with one user
+    message: the summary, then the user's latest message from those
+    turns, with its images and files. Files attached to earlier messages
+    are named after the summary, so the model can ask for one again. The
+    system prompt and tools stay as they were.
 
-4.  Keeps only the last `keep_last` turns in the model context.
+With Claude, the thinking in the turns that stay is taken out of the
+model's context, because Claude accepts it only after the exact
+conversation it was written in. `$get_turns()` still returns it.
+
+There is nothing to compact, and the result's `method` is `"none"`, when
+the older turns hold no reply of the model.
 
 If the model can't write a summary, `$compact()` errors, unless
 `fallback = "text"`, which builds a plain summary from the first 200
@@ -2832,6 +3025,12 @@ Like compaction, this changes only what the model sees. `$get_turns()`,
 `$last_turn()` and saved sessions keep the original results, so your
 app's conversation history is unchanged. `$get_context_turns()` shows
 the markers.
+
+With current models, prefer `$compact()`. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again
+without its prompt cache. Claude also refuses the thinking that came
+after it, or ignores it, depending on the model, and nothing takes the
+place of what was cleared.
 
 #### Usage
 
@@ -2878,6 +3077,13 @@ Load a [Skill](https://jameshwade.github.io/deputy/reference/Skill.md):
 register its tools and append its prompt to the system prompt. Warns if
 packages the skill needs are missing or it expects a different provider.
 
+Use it for skills that apply to every task, and call it before the first
+run. Later in a conversation it changes the system prompt and the tools,
+so the provider can't reuse its prompt cache and the model can lose its
+earlier reasoning. To let the model load a skill when a task needs it,
+use
+[`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md).
+
 #### Usage
 
     Agent$load_skill(skill, allow_conflicts = FALSE)
@@ -2903,7 +3109,10 @@ The agent, invisibly, for chaining.
 
 ### `Agent$skills()`
 
-Get the loaded skills, in the order they were last loaded.
+Get the skills loaded with `$load_skill()`, in the order they were last
+loaded. Skills the model loaded itself, offered with
+[`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md),
+aren't included; their `load_skill` calls are in the conversation.
 
 #### Usage
 
@@ -3004,7 +3213,9 @@ tool that runs another agent while its own chat is streaming.
 
 - `task`:
 
-  The task for the agent.
+  The task for the agent: a string, an ellmer content object, or a list
+  of these for a message with several parts, such as a file and a
+  question.
 
 - `usage_limits`:
 
@@ -3023,7 +3234,7 @@ tool that runs another agent while its own chat is streaming.
   [`ellmer::type_object()`](https://ellmer.tidyverse.org/reference/type_boolean.html).
   After the task, the agent extracts data of this type from the
   conversation into `result$structured_output`. This counts toward the
-  run's limits.
+  run's limits. An answer the provider cut off gives no data.
 
 - `validate`:
 
@@ -3034,9 +3245,11 @@ tool that runs another agent while its own chat is streaming.
 
 - `max_corrections`:
 
-  How many times to ask the model to fix a rejected value. Defaults
-  to 0. If the value is still rejected, the run errors. Every attempt
-  counts toward the run's limits.
+  How many times to ask the model to fix a value that `validate`
+  rejected, or a reply that isn't valid JSON. Defaults to 0: most
+  providers hold the model to `type`, so corrections are for the rules
+  in your own `validate`. If the last attempt is rejected too, the run
+  errors. Every attempt counts toward the run's limits.
 
 #### Returns
 

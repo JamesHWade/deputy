@@ -50,3 +50,11 @@ fork_agent(parent, agent, fork, authorize, usage_limits, max_runs = 32L)
 
 A handle for `parent`'s `$continue_agent()`, `$cancel_agent()` and
 `$release_agent()`. It only works with `parent`.
+
+## Details
+
+A file uploaded with `$file_upload()` stays when it is also in
+`parent`'s own conversation and `agent` uses the same provider, address
+and credentials as `parent`. Any other upload is replaced by a note that
+names it, because `agent` might not be able to open it, and the
+omissions in the delegation's manifest include `"provider_upload"`.

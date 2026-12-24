@@ -65,6 +65,10 @@ Inherited methods
 - [`Agent$delegation_graph_usage()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-delegation_graph_usage)
 - [`Agent$export_subagents()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-export_subagents)
 - [`Agent$extend_agent()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-extend_agent)
+- [`Agent$file_delete()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-file_delete)
+- [`Agent$file_get()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-file_get)
+- [`Agent$file_list()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-file_list)
+- [`Agent$file_upload()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-file_upload)
 - [`Agent$get_context_turns()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-get_context_turns)
 - [`Agent$get_cost()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-get_cost)
 - [`Agent$get_model()`](https://jameshwade.github.io/deputy/reference/Agent.html#method-get_model)
@@ -161,7 +165,8 @@ Create a new LeadAgent.
       delegation_observation = DelegationObservation(),
       approval_dir = NULL,
       trusted_results = NULL,
-      notes = NULL
+      notes = NULL,
+      prices = list()
     )
 
 #### Arguments
@@ -182,7 +187,8 @@ Create a new LeadAgent.
 
 - `system_prompt`:
 
-  System prompt for the lead; a list of the subagents is appended.
+  Optional system prompt for the lead. Replaces the Chat's system prompt
+  when supplied. A list of the subagents is appended to either.
 
 - `permissions`:
 
@@ -316,6 +322,11 @@ Create a new LeadAgent.
   `$add_note()`; see
   [Agent](https://jameshwade.github.io/deputy/reference/Agent.md).
 
+- `prices`:
+
+  Optional model prices, used for the lead and its subagents; see
+  [Agent](https://jameshwade.github.io/deputy/reference/Agent.md).
+
 #### Returns
 
 A new `LeadAgent` object
@@ -325,24 +336,19 @@ A new `LeadAgent` object
 ### `LeadAgent$set_system_prompt()`
 
 Replace the lead's system prompt while keeping its generated subagent
-routing section. Loaded skills and the compaction summary follow
+routing section. Loaded skills follow
 [Agent](https://jameshwade.github.io/deputy/reference/Agent.md)
 `$set_system_prompt()` behavior.
 
 #### Usage
 
-    LeadAgent$set_system_prompt(value, keep_summary = TRUE)
+    LeadAgent$set_system_prompt(value)
 
 #### Arguments
 
 - `value`:
 
   The new system prompt, as one or more strings, or `NULL`.
-
-- `keep_summary`:
-
-  Keep the compaction summary. With `FALSE`, the summary is dropped
-  unless `value` contains it.
 
 #### Returns
 

@@ -51,6 +51,11 @@ An `AgentEvent` object.
 - `"tool_end"`: a tool call finished. `tool_call_id`, `tool_name`,
   `tool_result`, `tool_error`.
 
+- `"provider_tool_call"`: the provider ran one web search or page fetch
+  itself. The event is recorded once the response is in, after the call
+  ran. `tool_name` (`"web_search"` or `"web_fetch"`), `query` or `url`,
+  `provider`, `request_number`.
+
 - `"turn"`: a turn finished. `turn`, `turn_number`.
 
 - `"permission"`, `"hook"`: a permission decision or hook result.
@@ -62,17 +67,25 @@ An `AgentEvent` object.
   [TrustedResults](https://jameshwade.github.io/deputy/reference/TrustedResults.md)).
   `result_id`, `result_type`, `tool_name`, `value`.
 
-- `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
-  compaction started, finished or failed.
+- `"compaction_start"`, `"compaction"`: automatic compaction started or
+  finished. `"compaction_error"`: one of its attempts gave no summary.
 
-- `"limit_wrap_up"`: the model is given one more request, without tools,
-  to answer with what it has: a request, tool-call or time limit or a
-  tool loop was reached in the middle of a run with
-  `on_exceed = "wrap_up"`, or `$request_wrap_up()` was called. `reason`
-  is the run's stop reason, and `request_number`.
+- `"limit_wrap_up"`: the model is given one more request to answer with
+  what it has: a request, tool-call or time limit or a tool loop was
+  reached in the middle of a run (see
+  [UsageLimits](https://jameshwade.github.io/deputy/reference/UsageLimits.md)),
+  or `$request_wrap_up()` was called. `reason` is the run's stop reason,
+  and `request_number`.
+
+- `"background_wait"`: the model has answered, and the run waits for the
+  background tasks it started (see
+  [`background_tools()`](https://jameshwade.github.io/deputy/reference/background_tools.md)).
+  `task_ids`, `agents`.
 
 - `"fallback"`: a fallback Chat took over after a transient error.
-  `fallback_index`, `condition`, `usage`.
+  `fallback_index`, `provider`, `model`, `condition`, `usage`,
+  `tools_left_out`, the names of provider tools it can't use, and
+  `files_left_out`, the uploaded files it can't open, or `NULL`.
 
 - `"structured_attempt"`: one attempt at structured output, with the
   `value`, whether it was `valid` and any `feedback`. It may hold
@@ -108,7 +121,7 @@ parent and delegation IDs in subagent runs.
 # Create a start event
 AgentEvent("start", task = "Analyze data.csv")
 #> <AgentEvent: start >
-#>   timestamp: 2026-12-24 14:17:50
+#>   timestamp: 2026-12-24 14:22:22
 #>   task: Analyze data.csv
 
 # Create a text event

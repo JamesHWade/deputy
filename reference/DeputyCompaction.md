@@ -38,7 +38,8 @@ DeputyCompaction(
 
 - turns_compacted:
 
-  Number of turns removed from the model context.
+  Number of turns removed from the model context. The message that held
+  an earlier summary counts as one.
 
 - turns_kept:
 
@@ -59,8 +60,10 @@ DeputyCompaction(
 
 - attempts:
 
-  List of summary attempts, each with `fallback_index`, `provider`,
-  `model`, `usage` and the error `condition` (or `NULL`).
+  List of summary attempts, each with `form`, `fallback_index`,
+  `provider`, `model`, `usage` and the error `condition` (or `NULL`).
+  `form` is `"conversation"` when the model was asked at the end of the
+  conversation, or `"text"` when it was given the older turns as text.
 
 - run_id:
 

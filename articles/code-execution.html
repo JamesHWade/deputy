@@ -45,6 +45,7 @@
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -160,8 +161,8 @@ use a sandbox.</p>
 <h2 id="one-off-r-code">One-off R code<a class="anchor" aria-label="anchor" href="#one-off-r-code"></a>
 </h2>
 <p><code>tool_run_r_code</code> runs each snippet in a fresh R process
-started with callr, with a 30-second timeout, and returns the printed
-output and result. Enable it with <code>r_code = TRUE</code>:</p>
+and returns the printed output, messages, warnings and result. Enable it
+with <code>r_code = TRUE</code>:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/JamesHWade/deputy" class="external-link">deputy</a></span><span class="op">)</span></span>
 <span></span>
@@ -174,6 +175,11 @@ output and result. Enable it with <code>r_code = TRUE</code>:</p>
 <p><code>tool_run_bash</code> does the same for shell commands and needs
 <code>bash = TRUE</code>. Nothing carries over between calls, so the
 model has to reload data each time.</p>
+<p>A call is stopped after 30 seconds, and the model gets the output so
+far. It can ask for more time, up to 10 minutes. Your R session waits
+while the code runs, so set lower limits in an app other people use:</p>
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/tools_code.html">tools_code</a></span><span class="op">(</span>timeout <span class="op">=</span> <span class="fl">10</span>, max_timeout <span class="op">=</span> <span class="fl">60</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="a-persistent-r-session">A persistent R session<a class="anchor" aria-label="anchor" href="#a-persistent-r-session"></a>
@@ -182,7 +188,7 @@ model has to reload data each time.</p>
 Variables and loaded packages persist between calls, so the model can
 load data once and work with it over many steps. Plots come back to the
 model as images.</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  permissions <span class="op">=</span> <span class="fu"><a href="../reference/Permissions.html">Permissions</a></span><span class="op">(</span>r_code <span class="op">=</span> <span class="cn">TRUE</span>, file_write <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
@@ -223,7 +229,7 @@ Pandoc. The result includes a bounded text summary and a static PNG when
 the renderer can capture one. Browser previews use optional webshot2 and
 Chrome. Flextable exports its own static image. The HTML, text and image
 share the call’s output budget.</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">worker</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/RSession.html">RSession</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  <span class="va">agent</span>,</span>
 <span>  artifact_dir <span class="op">=</span> <span class="va">app_artifact_dir</span>,</span>
@@ -257,7 +263,7 @@ application. Configure an existing private directory where your
 application keeps checkpoint artifacts. The example uses a temporary
 directory. For reopening after a supervisor restart, use durable storage
 and retain the checkpoint receipt’s ID in your application.</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">directory</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">directory</span>, mode <span class="op">=</span> <span class="st">"0700"</span><span class="op">)</span></span>
 <span></span>
@@ -308,7 +314,7 @@ to make another request.</p>
 <p>An R session can let the model’s code call some of the agent’s other
 tools, so it can fetch data with a tool and then analyse the result in
 R:</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">worker</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/RSession.html">RSession</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span><span class="va">agent</span>, tools <span class="op">=</span> <span class="st">"fetch_measurements"</span><span class="op">)</span></span>
 <span><span class="va">agent</span><span class="op">$</span><span class="fu">register_tools</span><span class="op">(</span><span class="va">worker</span><span class="op">$</span><span class="fu">tools</span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Inside the session, the code calls
@@ -329,7 +335,7 @@ Python and DuckDB SQL cells in one worker, so a data frame made in R can
 be queried in SQL and read from Python in the same conversation, with
 optional named sessions (<code>session</code>) and journal notes
 (<code>note</code>).</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">agent</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/Agent.html">Agent</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  chat <span class="op">=</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"openai/gpt-6.2-sol"</span><span class="op">)</span>,</span>
 <span>  permissions <span class="op">=</span> <span class="fu"><a href="../reference/Permissions.html">Permissions</a></span><span class="op">(</span>bash <span class="op">=</span> <span class="cn">TRUE</span>, web <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
@@ -404,7 +410,7 @@ Deputy closes the connection and you need to start a new one.</p>
 <p>Sandboxed code can’t reach the network or your credentials. When it
 needs data from a database or an API, let it call a tool that runs in
 your R session:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fetch_orders</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/tool.html" class="external-link">tool</a></span><span class="op">(</span></span>
 <span>  <span class="kw">function</span><span class="op">(</span><span class="va">region</span><span class="op">)</span> <span class="op">{</span></span>
 <span>    <span class="va">region</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/match.arg.html" class="external-link">match.arg</a></span><span class="op">(</span><span class="va">region</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"north"</span>, <span class="st">"south"</span><span class="op">)</span><span class="op">)</span></span>

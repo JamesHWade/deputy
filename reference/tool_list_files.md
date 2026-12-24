@@ -1,6 +1,7 @@
 # List files in a directory
 
 A tool that lists the files and directories in a directory, with sizes.
+It shows up to 500 entries and says how many it left out.
 
 ## Usage
 
@@ -38,7 +39,7 @@ A tool definition created with
 
 ## Value
 
-A text listing of names and sizes.
+A text listing of names and sizes in bytes.
 
 ## Examples
 

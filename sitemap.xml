@@ -17,6 +17,7 @@
 <url><loc>https://jameshwade.github.io/deputy/articles/hooks.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/articles/index.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/articles/mcp.html</loc></url>
+<url><loc>https://jameshwade.github.io/deputy/articles/model-settings.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/articles/multi-agent.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/articles/permissions.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/articles/retained-agents.html</loc></url>
@@ -110,6 +111,7 @@
 <url><loc>https://jameshwade.github.io/deputy/reference/skill_create.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/skill_load.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/skills_list.html</loc></url>
+<url><loc>https://jameshwade.github.io/deputy/reference/skills_on_request.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/stream_result.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/subagent_activity_info.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/subagent_chat_activity.html</loc></url>
@@ -139,6 +141,7 @@
 <url><loc>https://jameshwade.github.io/deputy/reference/tools_file.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/tools_interactive.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/tools_mcp.html</loc></url>
+<url><loc>https://jameshwade.github.io/deputy/reference/tools_on_request.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/tools_preset.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/tools_web.html</loc></url>
 <url><loc>https://jameshwade.github.io/deputy/reference/validate_questions.html</loc></url>

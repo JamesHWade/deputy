@@ -22,7 +22,7 @@ read them, or in a sandbox.
 ## Usage
 
 ``` r
-tools_code(env = NULL)
+tools_code(env = NULL, timeout = min(30, max_timeout), max_timeout = 600)
 ```
 
 ## Arguments
@@ -33,6 +33,17 @@ tools_code(env = NULL)
   `c("HTTPS_PROXY", "NO_PROXY")` behind a proxy. Proxy settings match in
   either case, so `"HTTPS_PROXY"` passes `https_proxy` too. `"inherit"`
   passes your whole environment, including every key it holds.
+
+- timeout:
+
+  Seconds before a call is stopped when the model doesn't say.
+
+- max_timeout:
+
+  The most seconds the model can ask for. Your R session waits while a
+  call runs, so choose a low limit in a Shiny app, or use
+  [RSession](https://jameshwade.github.io/deputy/reference/RSession.md),
+  which doesn't block.
 
 ## Value
 

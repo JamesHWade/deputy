@@ -10,6 +10,16 @@
   providers, MCP servers and skill files, had the same problem. Update
   if you use any of these.
 
+- A run stopped after a round of tool calls keeps each result with its
+  call when calls share an ID, as all calls of one tool do with
+  `chat_google_vertex()`. Every call was given the last result.
+
+- `LeadAgent$new()` without `system_prompt` keeps the system prompt of
+  its Chat and adds the list of subagents to it, as `Agent$new()` keeps
+  it. The Chat’s prompt was dropped without a warning. A lead with no
+  prompt and no subagents no longer sends an empty system prompt
+  ([\#376](https://github.com/JamesHWade/deputy/issues/376)).
+
 - [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
   compresses the subagent records it saves, so they take much less of
   the chat’s history. `max_bytes` still counts them before compression.
@@ -38,6 +48,15 @@
   build of MCP Console, because no release has the feature yet. See
   [`vignette("code-execution")`](https://jameshwade.github.io/deputy/articles/code-execution.md)
   ([\#187](https://github.com/JamesHWade/deputy/issues/187)).
+
+- [`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)
+  keeps a long list of tools, such as an MCP server’s, out of every
+  model request. The model gets `search_tools` and `call_tool`, and
+  looks a tool up when it needs one. Deputy checks the arguments and
+  treats the call as the tool it names, so permissions, hooks, limits,
+  tool cards and events see the real tool. See
+  [`vignette("tools")`](https://jameshwade.github.io/deputy/articles/tools.md)
+  ([\#327](https://github.com/JamesHWade/deputy/issues/327)).
 
 - A stream that shows its subagents’ tool calls reads the subagents’
   turns about five times faster: a turn is rewritten only when it holds
@@ -71,16 +90,36 @@
   the subagent again to copy them out. The caller’s reader now also
   looks in the stores of the subagents that caller ran itself, routed by
   Deputy’s delegation records and never by the reference, so it reads no
-  other session’s results. A caller that saved no results of its own
-  gets the reader once a subagent hands back results. The reader also
-  takes a reference without its `?text_sha256=` query, which models
-  often drop when they copy one; it still checks the stored text against
-  its manifest, and answers with the full reference.
+  other session’s results. The reader also takes a reference without its
+  `?text_sha256=` query, which models often drop when they copy one; it
+  still checks the stored text against its manifest, and answers with
+  the full reference.
 
 - A retained delegation history keeps another package’s text content,
   such as commons 0.2.1’s projected text, as the ellmer text it extends.
   Its replay refused the class, so inspecting a subagent run that used
   commons failed with “Unsupported inspection content class”.
+
+- `Agent` can upload files to its provider and manage them, with the new
+  `$file_upload()`, `$file_list()`, `$file_get()` and `$file_delete()`.
+  `$run()`, `$run_sync()` and `$run_async()` accept a list as `task`, so
+  one message can hold a file and a question. “Files and images” in
+  [`vignette("conversations")`](https://jameshwade.github.io/deputy/articles/conversations.md)
+  says how long uploads last and what each provider reads
+  ([\#337](https://github.com/JamesHWade/deputy/issues/337)).
+
+- Files attached to a conversation are no longer lost without a word
+  ([\#337](https://github.com/JamesHWade/deputy/issues/337)). After
+  compaction the model gets a list of the files it can no longer open.
+  [`fork_agent()`](https://jameshwade.github.io/deputy/reference/fork_agent.md)
+  keeps an uploaded file of its owner’s conversation when the new agent
+  uses the same provider, address and credentials. A fallback Chat or
+  `$set_chat()` on another account gets a note that names the file,
+  where the request used to fail, and the `"fallback"` event has
+  `files_left_out`. An uploaded file now counts by its size when Deputy
+  estimates the context; it counted as 15 tokens, so a conversation
+  about a large file might never compact. Compaction also gets past an
+  uploaded file that has expired.
 
 - `Agent$snapshot_session()` returns the conversation as a value in
   memory, and `Agent$restore_session()` puts it back. They hold and
@@ -90,8 +129,24 @@
   each run. `$save_session()` and `$load_session()` now use them and
   work as before.
 
-- `Agent$compaction_summary()` returns the summary that compaction added
-  to the system prompt, or `NULL` if there is none.
+- ellmer’s `parallel_chat()` and `batch_chat()` functions, including the
+  `_text()`, `_structured()` and `_completed()` ones, now give an error
+  when you pass them an agent. They used to run outside it: a tool the
+  agent’s permissions deny ran anyway, no hook was called, and no usage
+  was counted. Use one agent per prompt with `$run_async()`, or
+  `$parallel_delegate()` on a `LeadAgent`. If you don’t need the agent’s
+  permissions, pass a separate ellmer Chat
+  ([\#335](https://github.com/JamesHWade/deputy/issues/335)).
+
+- An agent’s tools no longer run for a model the agent isn’t talking to,
+  for example when you give `agent$get_tools()` to another Chat, or pass
+  the Chat you made the agent from to `parallel_chat()`. That model is
+  told the call was refused. Calling a tool from your own code still
+  works ([\#335](https://github.com/JamesHWade/deputy/issues/335)).
+
+- `Agent$compaction_summary()` returns the summary of the turns that
+  compaction removed from the model’s context, or `NULL` if there is
+  none.
 
 - The usage summary Deputy caches on a Chat no longer crashes R. The
   cache kept the Chat’s turns in a list attribute of the Chat, and a
@@ -127,9 +182,9 @@
   answer with what it has. Tool calls already running finish, calls not
   yet started and calls held by a `PreToolUse` or `PermissionRequest`
   hook are refused with the reason, and the model gets one more request
-  without tools. Subagents and background tasks working for the run wrap
-  up first, and the run ends with `stop_reason = "wrap_up_requested"`.
-  It wins over request, tool-call and time limits whatever `on_exceed`
+  to answer. Subagents and background tasks working for the run wrap up
+  first, and the run ends with `stop_reason = "wrap_up_requested"`. It
+  wins over request, tool-call and time limits whatever `on_exceed`
   says; token and cost limits stay hard. `$interrupt()` still stops at
   once with no answer.
 
@@ -170,8 +225,8 @@
   its outcome. It used to see only their previews, with no tool to read
   the rest. The latest come first, up to four times
   `max_tool_result_bytes` (at least 64 KiB) and within the policy’s
-  `max_tokens`, and the model is told which were shortened. The
-  conversation keeps the references afterwards.
+  `max_tokens`, and the model is told which were shortened. The full
+  texts stay in the conversation afterwards.
 
 - A run that wraps up now waits at most a minute for the tool calls
   already running, as it does for background tasks;
@@ -197,9 +252,30 @@
 - [`UsageLimits()`](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
   gains `max_seconds`, a time limit for one run, checked before each
   model request and tool call and ending the run with `"time_limit"`.
-  With `on_exceed = "wrap_up"` running tools finish and the model
-  answers without tools. A subagent gets what is left of its lead’s
+  With `on_exceed = "wrap_up"` running tools finish and the model gets
+  one more request to answer. A subagent gets what is left of its lead’s
   time; time waiting on hooks and people counts.
+
+- [`UsageLimits()`](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
+  now defaults to `on_exceed = "wrap_up"`. A run that reaches its
+  request, tool-call or time limit makes one more request, so the model
+  answers from the work it has done; it used to end with no answer.
+  `stop_reason` is still the limit’s, `ending$wrapped_up` is `TRUE`, and
+  the run records a `"limit_wrap_up"` event. A run limited to 5 requests
+  can therefore make 6. Set `on_exceed = "stop"` for a hard stop; token
+  and cost limits still stop hard. A lead keeps a request back for its
+  own answer when it delegates, and a background task sets aside one
+  more request. A graph’s `on_exceed = "stop"` applies to its routes
+  ([\#332](https://github.com/JamesHWade/deputy/issues/332)).
+
+- A model that repeats a tool call and keeps getting the same result is
+  now told so in the third and fourth results, and the run ends with
+  `"tool_loop"` at the fifth; it used to end at the third without a word
+  to the model. Identical calls in one response count once. A tool that
+  polls can opt out with
+  `ellmer::tool_annotations(polling_hint = TRUE)`, as Deputy’s
+  `task_status` does
+  ([\#332](https://github.com/JamesHWade/deputy/issues/332)).
 
 - With `UsageLimits(on_exceed = "wrap_up")` a run stopped for repeating
   the same tool call (`"tool_loop"`) now gets the answer request as
@@ -267,6 +343,27 @@
   to refresh prices for models newer than ellmer’s bundled table
   ([\#228](https://github.com/JamesHWade/deputy/issues/228)).
 
+- Web searches and page fetches that the provider runs now count toward
+  `max_tool_calls` and `usage$tool_calls`, and each is recorded as a
+  `"provider_tool_call"` event with its query or URL. A run that stayed
+  under its limit before can now end with `"tool_call_limit"`; raise the
+  limit, or cap the searches with
+  `ellmer::claude_tool_web_search(max_uses = )`. The agent sees these
+  calls only after they ran, so hooks can’t stop them
+  ([\#326](https://github.com/JamesHWade/deputy/issues/326)).
+
+- `Agent` now checks what a provider’s tool is, not just its name, and
+  accepts only web search and web fetch. Code execution named
+  `"web_search"` is an error, and so are newer Claude search and fetch
+  tools that the provider’s code can call, unless `allowed_callers` is
+  `list("direct")`. A Chat that carries its own provider tools in
+  `api_args` or
+  [`ellmer::params()`](https://ellmer.tidyverse.org/reference/params.html)
+  (`tools`, `mcp_servers`, `container` and similar fields) is also an
+  error, wherever an agent takes a Chat; use `tools = tools_web(chat)`
+  for the provider’s web search instead
+  ([\#326](https://github.com/JamesHWade/deputy/issues/326)).
+
 - Deputy temporarily uses development httr2 and its curl dependency so
   `Agent$stream_async()` and `Agent$chat_async()` can keep the R event
   loop responsive while waiting for a delayed response body. Waiting for
@@ -277,29 +374,17 @@
   carries its result unless the estimated context has passed the new
   `ContextPolicy(max_tokens_in_run =)`, which defaults to 1.25 times
   `max_tokens`. Below it, compaction waits for the start of the next
-  run, so a run keeps the system prompt and turns the model was working
-  from and the provider’s prompt cache. Compaction at the start of a run
-  is unchanged.
-
-- `UsageLimits(on_exceed = "wrap_up")` is a new opt-in: when a
-  `max_requests` or `max_tool_calls` limit ends a run in the middle of
-  its work, the model gets one more request, without tools, to answer
-  with what it has and say what it could not check. With it a run may
-  make one request more than `max_requests`; the default, `"stop"`,
-  still treats the limit as a hard ceiling. The answer is the result’s
-  `response`, `stop_reason` is still the limit’s and
-  `RunEndingLimit$wrapped_up` is `TRUE`. Delegates inherit the choice.
-  Token and cost limits, structured runs and `on_exceed = "error"` never
-  get the request. The run records a `"limit_wrap_up"` event.
+  run, so a run keeps the turns the model was working from and the
+  provider’s prompt cache. Compaction at the start of a run is
+  unchanged.
 
 - `AgentResult` has new `finish_reason` and `cut_off` properties, and
   `DelegationOutcome` runtime fields `finish_reason` and `cut_off`, so a
   caller or a lead agent can tell an answer the provider cut short (the
   output token limit, the context window or a content filter) from a
-  finished one. `stop_reason` stays `"complete"` for these runs, and
-  [`result_is_success()`](https://jameshwade.github.io/deputy/reference/result_is_success.md)
-  stays `TRUE`. The run’s trace span now has `deputy.finish_reason` and
-  `deputy.cut_off` attributes; its status is unchanged.
+  finished one. `stop_reason` stays `"complete"` for these runs. The
+  run’s trace span now has `deputy.finish_reason` and `deputy.cut_off`
+  attributes; its status is unchanged.
 
 - The `deputy_read_tool_result` tool now says what to do when a
   reference matches no saved tool result, and signals a
@@ -340,16 +425,26 @@
   `task_status` reports progress. Each task’s `usage_limits` are set
   aside from the run while it is pending, so the lead and its tasks
   together stay within the run’s request and tool-call limits. Tasks end
-  with the run that started them: when the model stops, tasks still
-  waiting or running are cancelled and the run waits for them.
-  `Agent$background_tasks()` lists a run’s tasks, and
-  `$inspect_subagents()` and `$observe_subagents()` show their
-  conversations and activity. Not available to an agent with a
-  delegation graph or a
+  with the run that started them. `Agent$background_tasks()` lists a
+  run’s tasks, and `$inspect_subagents()` and `$observe_subagents()`
+  show their conversations and activity. Not available to an agent with
+  a delegation graph or a
   [`TrustedResults()`](https://jameshwade.github.io/deputy/reference/TrustedResults.md)
   policy. See
   [`vignette("background-tasks")`](https://jameshwade.github.io/deputy/articles/background-tasks.md)
   and the `background-tasks` example.
+
+- A lead whose model answers while its background tasks are running no
+  longer loses their results. The run waits for the tasks, gives the
+  model every result it has not read in one message, and lets it go on;
+  the result’s `response` is its last answer. Tasks the model cancelled
+  with `task_cancel` are not waited for. Such a run takes longer and
+  makes at least one more request, within its limits. At a request or
+  time limit the tasks are asked to wrap up, and the run’s last request
+  has their results. `$interrupt()`, errors, and token and cost limits
+  still cancel the tasks. A new `"background_wait"` event, and a
+  `Notification` hook with that code, say which tasks a run is waiting
+  for ([\#331](https://github.com/JamesHWade/deputy/issues/331)).
 
 - `Agent$add_note()` adds a note to a turn of the conversation: content
   such as a label saying whether an answer’s citations were found in its
@@ -377,6 +472,23 @@
   saved there regardless; it now reaches the lead cut at 8 KiB, without
   a reference to the rest.
 
+- The model now sees images and PDFs that a tool returns directly, as an
+  ellmer content object or a list of them. Above 64 KiB it used to get
+  only a text reference.
+  [`ContextPolicy()`](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)’s
+  image limits, 2 MiB and 4 images for each result, now apply however a
+  tool returns its images, and PDFs and other files count toward the 2
+  MiB. Over a limit, a note tells the model what was left out. A PDF
+  inside an
+  [`ellmer::ContentToolResult()`](https://ellmer.tidyverse.org/reference/Content.html)
+  had no limit before: raise `max_tool_result_image_bytes` if your tools
+  return larger ones
+  ([\#329](https://github.com/JamesHWade/deputy/issues/329)).
+
+- `Agent$resolve_tool_result()` returns content objects as the tool
+  returned them, not inside a list with `kind` and `content`
+  ([\#329](https://github.com/JamesHWade/deputy/issues/329)).
+
 - `Agent$continue_agent()` and `$continue_agent_async()` gain `queue`: a
   task sent to a retained agent that is busy waits for the tasks already
   sent instead of failing with “The conversation is busy”. Waiting tasks
@@ -395,11 +507,81 @@
   tools and conversation
   ([\#256](https://github.com/JamesHWade/deputy/issues/256)).
 
-- `Agent$set_system_prompt()` keeps the compaction summary at the end of
-  the new prompt, as compaction put it there, so changing the prompt
-  after a compaction no longer makes the model forget what the removed
-  turns said. It used to drop the summary unless the new prompt
-  contained it. Pass `keep_summary = FALSE` to drop it.
+- [`skills_on_request()`](https://jameshwade.github.io/deputy/reference/skills_on_request.md)
+  lets the model load a skill when a task needs it. Register the tools
+  it returns: each request then carries only the skills’ names and
+  descriptions, and the model calls `load_skill` to get one skill’s
+  text. The system prompt and the tools stay the same when it does, so
+  the prompt cache and the model’s earlier reasoning keep working. It
+  also works for subagents and in read-only mode. `agent$load_skill()`
+  still puts a skill’s text in the system prompt, for skills that apply
+  to every task
+  ([\#328](https://github.com/JamesHWade/deputy/issues/328)).
+
+- An agent without a system prompt no longer sends an empty one after
+  `$set_turns()`, which shinychat calls when it reopens a conversation
+  ([\#355](https://github.com/JamesHWade/deputy/issues/355)).
+
+- The `additional_context` of a `PreToolUse` or `PostToolUse` hook now
+  goes to the model as a message after the tool results. It used to be
+  added to the system prompt. Current Claude and GPT models tie their
+  reasoning to the system prompt, so changing it during a task could
+  fail the request or lose the reasoning, and it always lost the prompt
+  cache. The message is a
+  [`ContentRunInstruction()`](https://jameshwade.github.io/deputy/reference/ContentRunInstruction.md)
+  of kind `"hook_context"`. The same text is sent once, and again if
+  compaction removed it. Text from a hook that stopped the run goes with
+  the next message, also after `$save_session()` and `$load_session()`.
+  Sessions saved by this version don’t load in earlier ones
+  ([\#319](https://github.com/JamesHWade/deputy/issues/319)).
+
+- An agent with tools now has the `deputy_read_tool_result` tool from
+  the start, and `$get_tools()` lists it last. It used to appear after
+  the first large tool result, which changed the tools in the middle of
+  a task and could fail the request or lose the model’s reasoning. It
+  costs about 200 tokens per request. Agents without tools don’t have
+  it, nor do agents whose
+  [`ContextPolicy()`](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
+  sets `max_tool_result_bytes`, `max_tool_result_image_bytes` and
+  `max_tool_result_images` to `NULL`. You can pass one agent’s
+  `$get_tools()` to another, which gets a reader for its own results
+  ([\#319](https://github.com/JamesHWade/deputy/issues/319)).
+
+- A run that wraps up, with `on_exceed = "wrap_up"` or
+  `$request_wrap_up()`, asks for its answer without taking the model’s
+  tools away. Taking them away could fail the request, and lost the
+  model’s reasoning and the prompt cache. A tool call the model still
+  makes is refused and it is asked once more; if it asks again, it gets
+  a last request without tools. So a run can now make up to three
+  requests more than `max_requests`, though one is usual. A provider’s
+  own tools, such as web search, may run in those requests. Large tool
+  results given in full for the answer now stay in the conversation;
+  those of earlier rounds come at its end, as `ContentRunInstruction`
+  messages of the new kind `"full_results"`
+  ([\#319](https://github.com/JamesHWade/deputy/issues/319)).
+
+- Compaction no longer changes the system prompt. The summary now comes
+  in a user message, together with the user’s latest message from the
+  removed turns, word for word and with its images and files. The most
+  recent turns follow. A long run can now compact between any two rounds
+  of tool calls and as often as it needs to; before, everything after
+  the user’s message stayed until the provider rejected the prompt.
+  `$compact(keep_last = )` can keep more turns than you ask for, so a
+  tool call stays with its result. For Claude, compaction takes the
+  thinking out of the turns the model still sees; `$get_turns()` keeps
+  it. `$set_system_prompt()` doesn’t affect the summary and has no
+  `keep_summary` argument. Saved sessions still load
+  ([\#320](https://github.com/JamesHWade/deputy/issues/320)).
+
+- [`ContextPolicy()`](https://jameshwade.github.io/deputy/reference/ContextPolicy.md)
+  compacts later and keeps less. `max_tokens` is now 75,000, up from
+  32,000, and `compact_to` is 0.2, down from 0.5. With a small local
+  model, set `max_tokens` lower. The summary request now goes on with
+  the conversation, so the provider can read most of it from its prompt
+  cache. Deputy asks once more, with the turns as text, when the reply
+  is a tool call, empty or cut off, and no longer accepts such a reply
+  as the summary. It also no longer spends a run’s last request on a
+  summary ([\#320](https://github.com/JamesHWade/deputy/issues/320)).
 
 - [`subagent_activity_info()`](https://jameshwade.github.io/deputy/reference/subagent_activity_info.md)
   says which subagent call a tool card shown by
@@ -448,9 +630,37 @@
   the order they were last loaded.
 
 - `LeadAgent$set_system_prompt()` keeps the generated subagent routing
-  section when replacing the base prompt. Loaded skill prompts and the
-  compaction summary follow `Agent$set_system_prompt()` behavior
+  section when replacing the base prompt. Loaded skill prompts follow
+  `Agent$set_system_prompt()` behavior
   ([\#256](https://github.com/JamesHWade/deputy/issues/256)).
+
+- The tool descriptions, instructions and refusals Deputy sends to a
+  model are plainer and say more of what it needs. A lead is told when
+  delegating is worth it, that a subagent sees only its own instructions
+  and its task, and that several tasks can run at the same time. A
+  refused call says that it did not run, why, and what to do instead
+  when there is something. `PermissionResultDeny` reasons changed too,
+  so update code that matches their text
+  ([\#333](https://github.com/JamesHWade/deputy/issues/333)).
+
+- Several tasks that a lead’s model sends in one turn now share what is
+  left of the lead’s limits. Before, the first task got all of it unless
+  its definition set `max_requests`, and the others came back empty with
+  `"request_limit"`. The same goes for
+  [`delegation_tool()`](https://jameshwade.github.io/deputy/reference/delegation_tool.md)
+  and graph routes. Background tasks started in the same turn keep room
+  for their own limits, and the rest goes to the tasks the lead waits
+  for ([\#364](https://github.com/JamesHWade/deputy/issues/364)).
+
+- Finish pending approvals and queued jobs before you upgrade. A saved
+  approval or job only resumes with the tools it was saved with, and the
+  definitions of most of Deputy’s tools changed: `delegate_to_agent`,
+  [`delegation_tool()`](https://jameshwade.github.io/deputy/reference/delegation_tool.md),
+  `ask_user`, `deputy_read_tool_result` and the built-in file and code
+  tools ([\#330](https://github.com/JamesHWade/deputy/issues/330),
+  [\#333](https://github.com/JamesHWade/deputy/issues/333)). A queued
+  job also fails unless its agents are built with `on_exceed = "stop"`
+  ([\#332](https://github.com/JamesHWade/deputy/issues/332)).
 
 - [`subagent_chat_activity()`](https://jameshwade.github.io/deputy/reference/subagent_chat_activity.md)
   works in apps that run the lead’s replies themselves instead of
@@ -471,6 +681,26 @@
   for example a lower reasoning effort than the lead’s on its own
   gateway client. It builds `$parallel_delegate()` responders’ chats too
   ([\#237](https://github.com/JamesHWade/deputy/issues/237)).
+
+- A subagent whose `model` is a `"provider/model"` on the lead’s
+  provider now keeps the lead’s endpoint, credentials and headers. It
+  also keeps account settings such as data residency, user identifiers
+  and service tier. Before, it went to the provider’s public address
+  with none of them. A `"provider/model"` on another provider is now an
+  error when the lead’s chat uses a gateway, a cloud account, a regional
+  or local endpoint, or a data residency setting. Build that chat with
+  `DelegationPolicy(chat = )` instead. Other settings a subagent runs
+  without are named in a warning, once, and in
+  `$get_subagent_contexts()`
+  ([\#336](https://github.com/JamesHWade/deputy/issues/336)).
+
+- `fallback_chats` on another provider no longer get the first
+  provider’s web tools and reasoning, which could make the provider
+  refuse the request. A plain web search or fetch tool is replaced by
+  the new provider’s own. A tool with settings such as
+  `allowed_domains`, or with no match, is left out. A warning and the
+  `"fallback"` event’s `tools_left_out` name it
+  ([\#323](https://github.com/JamesHWade/deputy/issues/323)).
 
 - [`agent_definition()`](https://jameshwade.github.io/deputy/reference/agent_definition.md)
   gains `params`, request parameters made with
@@ -515,6 +745,40 @@
   make the tool read a local file or fetch a URL. The `RSession` tool
   bridge now reads its messages as JSON text only.
 
+- The built-in file and code tools say what they left out and how to get
+  it. `read_file` numbers lines, reads a range with `start_line` and
+  `max_lines`, returns at most 2,000 lines or 32 KB, and refuses binary
+  files. `list_files`, `glob_files` and `grep_files` say when they were
+  cut and how to narrow the call. `run_bash` and `run_r_code` let the
+  model set `timeout_seconds`, up to a `max_timeout` you choose in
+  [`tools_code()`](https://jameshwade.github.io/deputy/reference/tools_code.md),
+  [`tools_all()`](https://jameshwade.github.io/deputy/reference/tools_all.md)
+  or
+  [`tools_preset()`](https://jameshwade.github.io/deputy/reference/tools_preset.md);
+  a stopped or failed call returns the output so far, and `run_r_code`
+  also returns messages and warnings. The preview of a saved result
+  shows its end as well as its beginning
+  ([\#330](https://github.com/JamesHWade/deputy/issues/330)).
+
+- `glob_files` finds files at every level when a pattern has `**/`:
+  `"**/*.R"` used to miss `a.R` in the directory itself. `glob_files`
+  and `grep_files` leave out `.git`, which can hold credentials, unless
+  the call names it. `write_file` no longer adds a second newline to
+  text that already ends with one
+  ([\#330](https://github.com/JamesHWade/deputy/issues/330)).
+
+- Code that calls these tools directly needs changes.
+  [`tool_read_file()`](https://jameshwade.github.io/deputy/reference/tool_read_file.md)
+  returns numbered lines, and one string for a PDF instead of a list.
+  [`tool_run_bash()`](https://jameshwade.github.io/deputy/reference/tool_run_bash.md)
+  and
+  [`tool_run_r_code()`](https://jameshwade.github.io/deputy/reference/tool_run_r_code.md)
+  return an
+  [`ellmer::ContentToolResult`](https://ellmer.tidyverse.org/reference/Content.html)
+  with an `error` when the code fails or is stopped, instead of
+  signaling an error
+  ([\#330](https://github.com/JamesHWade/deputy/issues/330)).
+
 - `AgentResult` has an `ending`: a `RunEnding` value that says how the
   run ended and holds only what that ending has.
   [`RunEndingAnswered()`](https://jameshwade.github.io/deputy/reference/RunEnding.md),
@@ -529,6 +793,37 @@
   one of them, so a host no longer parses `stop_reason`. An answer the
   provider cut short keeps `stop_reason` `"complete"`; its ending is
   where that shows. The `"stop"` event carries the ending too.
+
+- [`RunEndingCutOff()`](https://jameshwade.github.io/deputy/reference/RunEnding.md)
+  takes any finish reason, and a run now has that ending whenever the
+  provider ended the response early. Before, only `"max_tokens"`,
+  `"context_window"` and `"content_filter"` counted, so a turn Claude
+  paused (`"pause_turn"`), output that failed its schema
+  (`"schema_enforcement_failed"`), a response Gemini left unfinished and
+  any reason Deputy didn’t know looked like finished answers.
+  [`?RunEnding`](https://jameshwade.github.io/deputy/reference/RunEnding.md)
+  lists the reasons and what to do about each. A missing finish reason
+  still counts as an answer. A refusal has the finish reason
+  `"content_filter"` from every provider, and its words, if there are
+  any, are in `result$ending$refusal`; an OpenAI refusal used to look
+  like an empty answer
+  ([\#324](https://github.com/JamesHWade/deputy/issues/324)).
+
+- [`result_is_success()`](https://jameshwade.github.io/deputy/reference/result_is_success.md)
+  is now `FALSE` when the provider refused the answer or cut it off. It
+  was `TRUE` for any run that Deputy itself didn’t stop, so an empty or
+  half-written answer passed the check
+  ([\#324](https://github.com/JamesHWade/deputy/issues/324)).
+
+- Deputy no longer runs the tool calls in a response that was refused or
+  that failed its schema. With `type`, it no longer extracts data from
+  an answer that was cut off, including one that reached the token
+  limit, so check that `structured_output` isn’t `NULL`. If the response
+  had no text, the result’s `gathered` holds what the run had found. A
+  lead’s model is told when its subagent’s answer isn’t complete, a
+  job’s `result` has `finish_reason`, `cut_off` and `refusal`, and the
+  command line shows the refusal instead of “Completed”
+  ([\#324](https://github.com/JamesHWade/deputy/issues/324)).
 
 - Hook callbacks may return a promise of their result. Deputy waits for
   it, up to the hook’s new `promise_timeout` (60 seconds by default). A
@@ -553,7 +848,8 @@
   stop of a run, with `context$stop_hook_active` set once a hook has
   sent the run on, and `SessionEnd` fires once, when the run has ended.
   Both contexts carry the run’s `ending`. The result’s `response` is the
-  last pass’s text.
+  last pass’s text, or the answer before it if a limit left no request
+  for that pass.
   [`approval_review_server()`](https://jameshwade.github.io/deputy/reference/approval_review_ui.md)
   now refreshes on `SessionEnd`.
 
@@ -575,10 +871,33 @@
   was stopped or failed now reports the cost of the requests that
   finished there, where `cost_usd` alone is `NA`.
 
+- A run with `max_cost_usd` and a model ellmer can’t price now ends
+  before its first request instead of paying for one. The warning gives
+  the ways forward, and `deputy --max-cost` stops with the same advice.
+  `Agent$new()` and `LeadAgent$new()` gain `prices`, for the prices of
+  models ellmer doesn’t know or that cost you something else
+  ([\#325](https://github.com/JamesHWade/deputy/issues/325)).
+
+- A run with `max_cost_usd` now warns when ellmer’s price leaves out a
+  charge, such as web search fees, a fast service tier or the higher
+  price of a long prompt: the run cost at least the reported amount, and
+  can go over its limit.
+  [`?UsageLimits`](https://jameshwade.github.io/deputy/reference/UsageLimits.md)
+  lists the charges
+  ([\#325](https://github.com/JamesHWade/deputy/issues/325)).
+
 - [`stream_result()`](https://jameshwade.github.io/deputy/reference/stream_result.md)
   takes the stream that `$stream_async()` returned and gives a promise
   of that run’s `AgentResult`. It resolves when the run has finished,
   however it ended, and is rejected when the run could not start.
+
+- A run with a `type` that allows properties it doesn’t list now stops
+  with an error before it sends anything, on the Claude models that
+  can’t return them: Opus and Sonnet from 5.5, and Fable and Mythos from
+  5.1. The run used to do all its work and then fail at its last
+  request. List every property, or use an array of name and value pairs.
+  Older Claude models, Bedrock and gateways work as before
+  ([\#334](https://github.com/JamesHWade/deputy/issues/334)).
 
 - `$interrupt()` called after `$stream_async()` but before the stream is
   first read now stops the run when it starts. It was ignored, and the
@@ -853,13 +1172,6 @@
 
 - The command-line app now reports how many model requests a run made,
   instead of “NA turn(s)”.
-
-- `edit_file` and `multi_edit` now change only the text they replace,
-  instead of rewriting the file, which converted CRLF to LF and added a
-  final newline. Non-UTF-8 bytes are kept too. Search text written with
-  `"\n"` still matches CRLF and mixed files, and new lines take the
-  ending of the line they replace
-  ([\#217](https://github.com/JamesHWade/deputy/issues/217)).
 
 - `run_bash` now treats a non-zero exit status, including “command not
   found”, as an error and tells the model the status. Standard error is
@@ -1374,8 +1686,8 @@
   `offload_dir` is resolved when the policy is created. Saved sessions
   keep the summary and offloaded results, and loading a session replaces
   the agent’s offloaded results so they can’t leak into later saves.
-  `$set_turns()` clears the summary but keeps the rest of the system
-  prompt, and `LeadAgent` passes the policy to its subagents.
+  `$set_turns()` clears the summary, and `LeadAgent` passes the policy
+  to its subagents.
 
 - File and code tools now run in the agent’s `working_dir` without
   changing R’s working directory.
@@ -1450,8 +1762,8 @@
   ([\#30](https://github.com/JamesHWade/deputy/issues/30)).
 
 - `Agent$compact()` now summarizes with a copy of the agent’s own chat,
-  with tools and callbacks removed. Previously, providers other than
-  OpenAI, Anthropic and Google fell back to
+  without its callbacks and with tools that do nothing. Previously,
+  providers other than OpenAI, Anthropic and Google fell back to
   `ellmer::chat_openai("gpt-4o-mini")`, which sent the conversation to
   OpenAI whenever `OPENAI_API_KEY` was set.
 
@@ -1467,10 +1779,10 @@
   enforcing an understated total
   ([\#29](https://github.com/JamesHWade/deputy/issues/29)).
 
-- A run now stops with reason `"tool_loop"` after three consecutive
-  identical tool calls that return the same result. Small differences in
-  the model’s surrounding text don’t reset the count, but a changed
-  result does, so polling still works
+- A run stops with reason `"tool_loop"` when the model keeps making the
+  same tool call and gets the same result. Small differences in the
+  model’s surrounding text don’t reset the count, but a changed result
+  does, so polling still works
   ([\#34](https://github.com/JamesHWade/deputy/issues/34)).
 
 - [`permissions_standard()`](https://jameshwade.github.io/deputy/reference/permissions_standard.md),

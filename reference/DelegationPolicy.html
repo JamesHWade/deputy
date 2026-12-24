@@ -30,6 +30,7 @@ LeadAgent$new(delegation_policy = ). See vignette(&quot;delegation&quot;)."><met
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -146,9 +147,10 @@ use. <code>context</code> holds the delegation's IDs, the subagent's name and ru
 context, the lead's <code>delegation_scope</code> as <code>scope</code>, and the working
 directory. Return a chat no agent is using, not the lead's. The
 subagent runs on a copy of it, without its turns, tools and tool
-callbacks, and with its own system prompt and tools. Without it,
-Deputy copies the lead's chat or calls <code><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">ellmer::chat()</a></code>, as the
-definition's <code>model</code> says.</p></dd>
+callbacks, and with its own system prompt and tools. Deputy doesn't
+compare its endpoint or settings with the lead's. Without this function,
+Deputy copies the lead's chat or creates a new one, as the <code>model</code> of
+the <a href="agent_definition.html">definition</a> says.</p></dd>
 
 </dl></div>
     <div class="section level2">

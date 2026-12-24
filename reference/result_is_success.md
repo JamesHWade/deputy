@@ -17,6 +17,7 @@ result_is_success(result)
 
 ## Value
 
-`TRUE` if the stop reason is `"complete"`, meaning the model finished on
-its own. It doesn't check the answer, and it is `TRUE` for an answer the
-provider cut short: the result's `ending` tells those apart.
+`TRUE` if the model finished its answer: the stop reason is `"complete"`
+and the provider didn't refuse the answer or cut it short. It doesn't
+check what the answer says. The result's `ending` says why a run wasn't
+completed.

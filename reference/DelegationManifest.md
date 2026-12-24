@@ -72,6 +72,9 @@ DelegationManifest(
   A summary of the permission, context and
   [DelegationPolicy](https://jameshwade.github.io/deputy/reference/DelegationPolicy.md)
   settings, with hashes that identify them. Callbacks are not recorded.
+  `binding$chat_settings` names the settings of the lead's chat that the
+  subagent has (`carried`) and runs without (`left_out`), never their
+  values.
 
 - size:
 

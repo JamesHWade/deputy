@@ -32,6 +32,7 @@ definition."><meta property="og:image" content="https://jameshwade.github.io/dep
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -141,8 +142,8 @@ tools.</p></dd>
 <dd><p>Model to use. <code>"inherit"</code> (the default) uses a copy of the
 lead's chat. A bare model id such as <code>"gpt-6.2-sol"</code> keeps the lead's
 provider and credentials but switches the model. A <code>"provider/model"</code>
-string such as <code>"anthropic/claude-sonnet-5-5"</code> creates a new chat with
-<code><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">ellmer::chat()</a></code>.</p></dd>
+string such as <code>"anthropic/claude-sonnet-5-5"</code> creates a new chat; see
+"Settings from the lead's chat".</p></dd>
 
 
 <dt id="arg-skills">skills<a class="anchor" aria-label="anchor" href="#arg-skills"></a></dt>
@@ -172,8 +173,9 @@ subagent.</p></dd>
 
 
 <dt id="arg-max-requests">max_requests<a class="anchor" aria-label="anchor" href="#arg-max-requests"></a></dt>
-<dd><p>Maximum model requests per delegation. The remaining
-budget of the lead's run also applies.</p></dd>
+<dd><p>Maximum model requests per delegation. What is left of
+the lead's limits also applies, shared equally between the tasks its model
+sends in one turn.</p></dd>
 
 
 <dt id="arg-permission-mode">permission_mode<a class="anchor" aria-label="anchor" href="#arg-permission-mode"></a></dt>
@@ -205,6 +207,28 @@ field, build a new definition from <code><a href="https://rconsortium.github.io/
 state in its closure shares that state wherever the definition is used. To
 save a definition as YAML, use <code><a href="agent_definition_read.html">agent_definition_write()</a></code> and
 <code><a href="agent_definition_read.html">agent_definition_read()</a></code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="settings-from-the-lead-s-chat">Settings from the lead's chat<a class="anchor" aria-label="anchor" href="#settings-from-the-lead-s-chat"></a></h2>
+
+
+<p>With <code>"inherit"</code> or a bare model id, the subagent has all the settings of
+the lead's chat. With a <code>"provider/model"</code>:</p><ul><li><p>On the lead's provider, the subagent keeps the lead's endpoint,
+credentials, headers and service tier. It also keeps request fields about
+the account or its user, such as <code>inference_geo</code>, <code>store</code>, <code>metadata</code>,
+<code>user</code> and <code>safety_settings</code>. Fields that belong to a model, such as
+Claude's <code>thinking</code>, are left out. ellmer makes a new connection for each
+Azure, Bedrock and Portkey model, so credentials for those come from the
+environment.</p></li>
+<li><p>On another provider, the subagent starts from that provider's defaults.
+This is an error when the lead's chat limits where its requests go. That
+means it has an <code>inference_geo</code> or OpenRouter <code>provider</code> field, or its
+endpoint isn't the public API of a company that serves its own models:
+for example a gateway, a cloud account, a regional endpoint or a local
+server.</p></li>
+</ul><p>A warning names the settings a subagent runs without, once per session. To
+choose the settings yourself, or to allow a subagent that is refused, use
+the <code>chat</code> function of <code><a href="DelegationPolicy.html">DelegationPolicy()</a></code>.</p>
     </div>
 
     <div class="section level2">

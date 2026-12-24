@@ -173,7 +173,11 @@ stop_on_error <- HookMatcher(
 
 [`HookResultPreToolUse()`](https://jameshwade.github.io/deputy/reference/HookResultPreToolUse.md)
 also takes `continue` and `stop_reason`. Both take `additional_context`,
-text that Deputy appends to the system prompt.
+text for the model. It reads the text right after the tool results,
+marked as coming from your application and not from the user. The same
+text is sent once, and again only if the model can no longer read it.
+Return it when there is something new to say: a model that finds text
+after every tool result may stop early.
 
 ## Check an answer and send the run on
 

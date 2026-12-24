@@ -30,6 +30,7 @@ skill with tools runs its R files, so only load skills you trust."><meta propert
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -112,8 +113,8 @@ that can't be loaded are skipped with a warning.</p>
 <span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> my_tool</span></span>
 <span id="cb1-9"><a href="#cb1-9" tabindex="-1"></a><span class="at">    </span><span class="fu">file</span><span class="kw">:</span><span class="at"> tools.R</span></span>
 <span id="cb1-10"><a href="#cb1-10" tabindex="-1"></a><span class="at">    </span><span class="fu">function</span><span class="kw">:</span><span class="at"> tool_my_tool</span></span></code></pre><p></p></div>
-<p>The body of <code>SKILL.md</code> is added to the agent's system prompt. Its optional
-YAML front matter overrides fields from <code>SKILL.yaml</code>:</p>
+<p>The body of <code>SKILL.md</code> is the skill's prompt. Its optional YAML front matter
+overrides fields from <code>SKILL.yaml</code>:</p>
 <p></p><div class="sourceCode yaml"><pre><code><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="pp">---</span></span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a><span class="fu">name</span><span class="kw">:</span><span class="at"> my_skill</span></span>
 <span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a><span class="fu">description</span><span class="kw">:</span><span class="at"> Optional description</span></span>

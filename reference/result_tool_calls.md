@@ -1,6 +1,7 @@
 # Get the tool calls from a result
 
-Get the tool calls from a result
+Web searches and page fetches that the provider ran itself aren't
+included. They are the `"provider_tool_call"` events in `result$events`.
 
 ## Usage
 

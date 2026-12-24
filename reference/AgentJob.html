@@ -30,6 +30,7 @@ only, never an agent, chat, tools, callbacks or credentials."><meta property="og
     <li><a class="dropdown-item" href="../articles/approvals.html">Human input and approvals</a></li>
     <li><a class="dropdown-item" href="../articles/structured-output.html">Structured output</a></li>
     <li><a class="dropdown-item" href="../articles/conversations.html">Conversations and context</a></li>
+    <li><a class="dropdown-item" href="../articles/model-settings.html">Model settings</a></li>
     <li><a class="dropdown-item" href="../articles/code-execution.html">Running R code</a></li>
     <li><a class="dropdown-item" href="../articles/mcp.html">MCP servers</a></li>
     <li><hr class="dropdown-divider"></li>
@@ -193,7 +194,9 @@ needed to stay within the storage limit.</p></dd>
 
 <dt id="arg-result">result<a class="anchor" aria-label="anchor" href="#arg-result"></a></dt>
 <dd><p>Summary of the final <a href="AgentResult.html">AgentResult</a> (<code>response</code>,
-<code>stop_reason</code>, <code>usage</code> and so on), or <code>NULL</code>.</p></dd>
+<code>stop_reason</code>, <code>finish_reason</code>, <code>cut_off</code>, <code>usage</code> and so on), or <code>NULL</code>.
+A <code>"completed"</code> job can have an answer the provider cut off, so check
+<code>result$cut_off</code>.</p></dd>
 
 
 <dt id="arg-error">error<a class="anchor" aria-label="anchor" href="#arg-error"></a></dt>

@@ -85,10 +85,12 @@ DelegationPolicy(
   context, the lead's `delegation_scope` as `scope`, and the working
   directory. Return a chat no agent is using, not the lead's. The
   subagent runs on a copy of it, without its turns, tools and tool
-  callbacks, and with its own system prompt and tools. Without it,
-  Deputy copies the lead's chat or calls
-  [`ellmer::chat()`](https://ellmer.tidyverse.org/reference/chat-any.html),
-  as the definition's `model` says.
+  callbacks, and with its own system prompt and tools. Deputy doesn't
+  compare its endpoint or settings with the lead's. Without this
+  function, Deputy copies the lead's chat or creates a new one, as the
+  `model` of the
+  [definition](https://jameshwade.github.io/deputy/reference/agent_definition.md)
+  says.
 
 ## Value
 
