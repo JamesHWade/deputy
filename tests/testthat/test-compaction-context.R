@@ -311,6 +311,31 @@ test_that("a Claude conversation keeps no signed thinking after compaction", {
   )
 })
 
+test_that("a reply of signed thinking alone stays a message Claude accepts", {
+  # Such as one that reached its output limit while it was thinking. Claude
+  # refuses an empty message; ellmer sends a placeholder for a reply without
+  # contents, and the conversation keeps its order.
+  turns <- c(
+    cut_turns(c("u", "a", "u")),
+    list(ellmer::AssistantTurn(list(signed_thinking(2)))),
+    cut_turns(c("u", "a"))
+  )
+  claude <- local_wire_model("claude", list("Done."))
+  agent <- Agent$new(claude$chat())
+  agent$set_turns(turns)
+  agent$compact(keep_last = 4, summary = "Summary")
+  expect_equal(agent$get_turns(), turns)
+
+  agent$run_sync("Next")
+  sent <- claude$bodies()[[1L]]$messages
+  expect_identical(
+    vapply(sent, function(message) message$role, character(1)),
+    c("user", "assistant", "user", "assistant", "user")
+  )
+  expect_true(all(lengths(lapply(sent, `[[`, "content")) > 0L))
+  expect_true(nzchar(sent[[2L]]$content[[1L]]$text))
+})
+
 test_that("a conversation cleared and compacted still reads complete", {
   turns <- c(
     cut_turns("u", "c:1", "r:1", "a"),
