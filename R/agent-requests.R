@@ -234,6 +234,8 @@ begin_model_request <- function(agent) {
   state$request_number <- state$request_number + 1L
   state$task_requests <- state$task_requests + 1L
   state$request_turns_before <- length(private$.chat$get_turns())
+  state$request_open <- TRUE
+  state$request_provider_calls <- list()
   state$model_failure <- NULL
   private$record_run_event(private$agent_event(
     "request_start",
@@ -260,6 +262,7 @@ end_model_request <- function(agent, turn) {
   ) {
     state$wrap_up_answered <- TRUE
   }
+  record_provider_tool_calls(agent, list(turn))
   private$record_run_event(private$agent_event(
     "request_end",
     request_number = state$request_number,

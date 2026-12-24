@@ -149,6 +149,7 @@ Collate:
     'permission-evaluation.R'
     'permission-policy.R'
     'permissions.R'
+    'provider-tools.R'
     'provider-usage.R'
     'r-session-artifacts.R'
     'r-session-checkpoint.R'

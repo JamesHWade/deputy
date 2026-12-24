@@ -59,7 +59,12 @@ Agent <- R6::R6Class(
     #' @description
     #' Create a new agent.
     #'
-    #' @param chat An ellmer Chat, for example from `ellmer::chat()`.
+    #' @param chat An ellmer Chat, for example from `ellmer::chat()`. A Chat
+    #'   whose `api_args` or [ellmer::params()] give the provider tools of its
+    #'   own, such as `tools`, `mcp_servers` or `container`, is an error,
+    #'   because the agent's permissions wouldn't apply to them. The same goes
+    #'   for every other Chat the agent or its subagents use. For the
+    #'   provider's web search, pass its tool in `tools`; see [tools_web()].
     #' @param tools A list of tools created with `ellmer::tool()`. See
     #'   [tools_preset()], [tools_file()] and [tools_code()] for built-in tools.
     #' @param system_prompt Optional system prompt. Replaces the Chat's system
@@ -1594,7 +1599,9 @@ Agent <- R6::R6Class(
     #' Provider-native web search and fetch tools run on the provider's
     #' servers, not in R, so they are checked once, when you register them. The
     #' permissions must have `web = TRUE`, list the tool in `tool_allowlist` and
-    #' have no `can_use_tool` callback.
+    #' have no `can_use_tool` callback. Other provider-native tools, such as
+    #' code execution, and Claude search tools that the provider's code can
+    #' call are errors. See [tools_web()].
     #' @param tool A tool created with `ellmer::tool()` or a supported
     #'   provider-native web tool.
     #' @param replace If `TRUE`, replace a registered tool with the same name.
@@ -1765,9 +1772,9 @@ Agent <- R6::R6Class(
     #' @description
     #' Get usage for the whole conversation, including turns that compaction
     #' removed from the model's context. `tool_calls` counts the tool calls the
-    #' model asked for. Compaction summary requests aren't included; see
-    #' `$last_compaction()`. For one run's usage, use `$usage` on its
-    #' [AgentResult] or the `"usage"` event from `$run()`.
+    #' model asked for, including those the provider ran. Compaction summary
+    #' requests aren't included; see `$last_compaction()`. For one run's usage,
+    #' use `$usage` on its [AgentResult] or the `"usage"` event from `$run()`.
     #'
     #' @return An [AgentUsage] object.
     usage = function() {
@@ -2563,6 +2570,9 @@ Agent <- R6::R6Class(
       current_usage_baseline = NULL,
       current_tool_calls = 0L,
       current_tool_results = 0L,
+      # Calls the provider ran; they never reach the tool callbacks, so a run
+      # must not wait for their results (R/provider-tools.R).
+      current_provider_tool_calls = 0L,
       current_outer_requests = 0L,
       current_external_usage = NULL,
       current_stream_controller = NULL,

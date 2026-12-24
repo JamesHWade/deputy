@@ -281,5 +281,6 @@ validate_chat <- function(x, arg_name = "chat") {
       "i" = "Create one with {.fn ellmer::chat} or provider-specific functions like {.fn ellmer::chat_openai}"
     ))
   }
+  check_chat_request_fields(x)
   invisible(x)
 }

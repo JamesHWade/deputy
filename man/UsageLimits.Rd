@@ -22,7 +22,7 @@ compaction summaries, structured-output extraction and corrections.
 ellmer's own HTTP retries don't count separately.}
 
 \item{max_tool_calls}{Maximum tool calls the model may request. Denied
-calls count too.}
+calls and calls the provider runs count too.}
 
 \item{max_input_tokens}{Maximum input tokens.}
 
@@ -78,6 +78,12 @@ call. Token and cost limits can only be checked after a response arrives, so
 a run can go over them by one response. A time limit doesn't stop a request
 or tool call that is already under way, so a run can go over it by as long
 as that takes.
+
+Web searches and page fetches that the provider runs itself (see
+\code{\link[=tools_web]{tools_web()}}) count as tool calls. The agent sees them only once the
+response arrives, so a run can go over \code{max_tool_calls} by the calls in one
+response. To cap them beforehand, set a limit on the tool, such as
+\code{ellmer::claude_tool_web_search(max_uses = 3)}.
 }
 \section{When a limit ends a run}{
 

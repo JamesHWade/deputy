@@ -178,6 +178,28 @@ and list them in `tool_allowlist`. A policy with a `can_use_tool` callback
 can't use them at all, because the callback would never see their arguments.
 Use `tools_web(chat, use_native = FALSE)` when you need per-call checks.
 
+Deputy learns of each search or fetch from the response, after it ran. It
+counts the call toward `max_tool_calls` and records a `"provider_tool_call"`
+event with the query or URL, but a `PreToolUse` hook never sees it and can't
+stop it:
+
+```{r}
+result <- agent$run_sync("What changed in the latest R release?")
+searches <- Filter(
+  function(event) event$type == "provider_tool_call",
+  result$events
+)
+```
+
+To cap searches before they run, set the limit on the tool, for example
+`ellmer::claude_tool_web_search(max_uses = 3)`.
+
+Search and fetch are the only provider tools an agent accepts. It refuses
+code execution, file search, remote MCP servers and other tools that act on the
+provider's side, whatever they're named. It also refuses a chat that asks for
+such tools itself, through `api_args` or `ellmer::params()`: those would be
+sent with every request, whatever the agent's policy says.
+
 ## Skills
 
 A skill packages instructions, tools and the packages they need, so you can

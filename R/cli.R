@@ -441,6 +441,17 @@ cli_render_event <- function(
         cli::cli_alert_success("Done: {.fn {tool_name}}")
       }
     },
+    provider_tool_call = {
+      target <- truncate_string(event$query %||% event$url %||% "", 80)
+      if (!is.null(debug_log)) {
+        debug_log("provider_tool_call: ", tool_name, " ", target)
+      }
+      if (verbose) {
+        cli::cli_alert_info(
+          "{event$provider} ran {.fn {tool_name}}: {.val {target}}"
+        )
+      }
+    },
     warning = cli::cli_alert_warning(event$message %||% "Agent warning"),
     stop = {
       # The stop event carries the run's usage; count its model requests.

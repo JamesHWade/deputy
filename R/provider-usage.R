@@ -237,7 +237,8 @@ conversation_usage_summary <- function(chat, compacted_turns = list()) {
   )
 }
 
-# Tool calls the model asked for in `turns`, including any that were denied.
+# Tool calls the model asked for in `turns`, including any that were denied
+# and those the provider ran.
 count_tool_requests <- function(turns) {
   counts <- vapply(
     turns,
@@ -247,9 +248,11 @@ count_tool_requests <- function(turns) {
       }
       sum(vapply(
         turn@contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolRequest"
+        function(content) {
+          inherits(content, "ellmer::ContentToolRequest") ||
+            is_provider_tool_call(content)
+        },
+        logical(1)
       ))
     },
     integer(1)

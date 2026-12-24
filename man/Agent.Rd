@@ -229,7 +229,12 @@ hooks with \verb{$add_hook()}.}
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{chat}}{An ellmer Chat, for example from \code{ellmer::chat()}.}
+      \item{\code{chat}}{An ellmer Chat, for example from \code{ellmer::chat()}. A Chat
+whose \code{api_args} or \code{\link[ellmer:params]{ellmer::params()}} give the provider tools of its
+own, such as \code{tools}, \code{mcp_servers} or \code{container}, is an error,
+because the agent's permissions wouldn't apply to them. The same goes
+for every other Chat the agent or its subagents use. For the
+provider's web search, pass its tool in \code{tools}; see \code{\link[=tools_web]{tools_web()}}.}
       \item{\code{tools}}{A list of tools created with \code{ellmer::tool()}. See
 \code{\link[=tools_preset]{tools_preset()}}, \code{\link[=tools_file]{tools_file()}} and \code{\link[=tools_code]{tools_code()}} for built-in tools.}
       \item{\code{system_prompt}}{Optional system prompt. Replaces the Chat's system
@@ -1785,7 +1790,9 @@ hooks.
 Provider-native web search and fetch tools run on the provider's
 servers, not in R, so they are checked once, when you register them. The
 permissions must have \code{web = TRUE}, list the tool in \code{tool_allowlist} and
-have no \code{can_use_tool} callback.
+have no \code{can_use_tool} callback. Other provider-native tools, such as
+code execution, and Claude search tools that the provider's code can
+call are errors. See \code{\link[=tools_web]{tools_web()}}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$register_tool(tool, replace = FALSE)}
@@ -2046,9 +2053,9 @@ and \code{missing} (how many didn't). \code{total} is \code{NA} when \code{compl
 \subsection{\code{Agent$usage()}}{
   Get usage for the whole conversation, including turns that compaction
 removed from the model's context. \code{tool_calls} counts the tool calls the
-model asked for. Compaction summary requests aren't included; see
-\verb{$last_compaction()}. For one run's usage, use \verb{$usage} on its
-\link{AgentResult} or the \code{"usage"} event from \verb{$run()}.
+model asked for, including those the provider ran. Compaction summary
+requests aren't included; see \verb{$last_compaction()}. For one run's usage,
+use \verb{$usage} on its \link{AgentResult} or the \code{"usage"} event from \verb{$run()}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$usage()}

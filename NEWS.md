@@ -220,6 +220,22 @@
   ellmer's local price table; run `ellmer::models_update_prices()` to refresh
   prices for models newer than ellmer's bundled table (#228).
 
+* Web searches and page fetches that the provider runs now count toward
+  `max_tool_calls` and `usage$tool_calls`, and each is recorded as a
+  `"provider_tool_call"` event with its query or URL. A run that stayed under
+  its limit before can now end with `"tool_call_limit"`; raise the limit, or cap
+  the searches with `ellmer::claude_tool_web_search(max_uses = )`. The agent
+  sees these calls only after they ran, so hooks can't stop them (#326).
+
+* `Agent` now checks what a provider's tool is, not just its name, and accepts
+  only web search and web fetch. Code execution named `"web_search"` is an
+  error, and so are newer Claude search and fetch tools that the provider's
+  code can call, unless `allowed_callers` is `list("direct")`. A Chat that
+  carries its own provider tools in `api_args` or `ellmer::params()` (`tools`,
+  `mcp_servers`, `container` and similar fields) is also an error, wherever an
+  agent takes a Chat; use `tools = tools_web(chat)` for the provider's web
+  search instead (#326).
+
 * Deputy temporarily uses development httr2 and its curl dependency so
   `Agent$stream_async()` and `Agent$chat_async()` can keep the R event loop
   responsive while waiting for a delayed response body. Waiting for

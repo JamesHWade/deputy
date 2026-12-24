@@ -46,6 +46,13 @@ external subtotal without changing a caller's record. Automatic compaction
 counts requests at dispatch and constructs a settlement record with zero
 requests before adding reported resources, so request counts are not doubled.
 
+Amended 2026-12-23 (#326): a run's tool calls are those that reached Deputy
+plus those the provider ran. The two have separate counters, because a run
+waits for a result only for the first kind. Provider-run calls are counted
+from the request contents in each response, never from results, which Claude
+can return a response later. A response that was stopped or failed part way is
+counted when the run settles.
+
 ## Budget invariants
 
 Limit fields retain their scalar validation and NULL-versus-zero distinction.
@@ -60,7 +67,9 @@ release reservations on settlement. Source limits remain unchanged. Child
 limits use stop behavior; the aggregate retains its configured stop/error
 behavior. An Agent's default limits remain read-only after construction.
 
-Request and tool boundaries still enforce discrete counts. Token and cost
+Request and tool boundaries still enforce discrete counts, except that calls
+the provider runs are known only from its response, so one response can exceed
+`max_tool_calls`; the next request is then refused. Token and cost
 limits remain observed thresholds: a response, or a response from each active
 child in a wave, can exceed a threshold before it is reported. The S7 migration
 does not introduce preflight token estimates or change this scheduling rule.

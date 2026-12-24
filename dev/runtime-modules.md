@@ -36,6 +36,7 @@ remain stable as these internal modules evolve.
 | Shared run initialization, settlement, end hooks and teardown | `R/agent-run-state.R` |
 | Run accounting, usage enforcement and fail-closed limits | `R/run-usage.R` |
 | Provider/ellmer token-table accounting and fallbacks | `R/provider-usage.R` |
+| Accepted provider-run tools, Chat request fields, and their call records | `R/provider-tools.R` |
 | Durable approval suspension and governed resume | `R/agent-approval.R` |
 | Portable approval control records and S7 inspection | `R/approval-record.R` |
 | Locked immutable approval storage revisions | `R/approval-store.R` |

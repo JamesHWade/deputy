@@ -19,6 +19,7 @@ reset_run_private_state <- function(private) {
   private$stop_requested_by <- NULL
   private$current_tool_calls <- 0L
   private$current_tool_results <- 0L
+  private$current_provider_tool_calls <- 0L
   private$current_outer_requests <- 0L
   private$tool_started_at <- list()
   private$tool_event_overrides <- list()
@@ -504,6 +505,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       incomplete_tool_call <-
         private$current_tool_calls > private$current_tool_results
       private$finalize_pending_checkpoints()
+      record_unfinished_provider_tool_calls(self, state)
       usage <- private$current_run_usage()
       state$usage <- usage
       state$cost <- tryCatch(self$cost(), error = function(e) NULL)

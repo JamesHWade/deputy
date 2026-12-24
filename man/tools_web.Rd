@@ -27,12 +27,26 @@ These cost extra and may need to be enabled by your organization's admin.
 \item OpenAI: \code{openai_tool_web_search()}, plus \link{tool_web_fetch}.
 \item Other providers: the default tools.
 }
+}
+\section{The provider's own tools}{
 
 Provider tools run on the provider's servers, so the agent checks them once,
 at registration, not on each call. It accepts them only if its permissions
 set \code{web = TRUE}, list the tool names in \code{tool_allowlist}, and have no
 \code{can_use_tool} callback.
+
+The agent learns of each search or fetch from the response, after it ran.
+It counts the call toward \code{max_tool_calls} and records it as a
+\code{"provider_tool_call"} event, but a \code{PreToolUse} or \code{PostToolUse} hook never
+sees it and can't stop it. Use \code{use_native = FALSE} when you need that.
+
+Search and fetch are the only provider tools an agent accepts. Code
+execution, file search, remote MCP servers and the like are errors, whatever
+the tool is called. So are newer Claude search and fetch versions that the
+provider's own code can call, unless you set the tool's \code{allowed_callers} to
+\code{list("direct")}.
 }
+
 \examples{
 \dontrun{
 # Default tools, for any provider
