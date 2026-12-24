@@ -402,6 +402,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$transcript_turns_before <- 0L
       state$ending <- NULL
       state$finish_reason <- NULL
+      state$response_withdrawn <- FALSE
       state$wrap_up_active <- FALSE
       state$wrap_up_started_at <- NULL
       state$wrap_up_done <- FALSE
@@ -576,23 +577,27 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       invisible(NULL)
     },
 
-    # The provider's finish reason for the run's final response, or NULL.
-    run_finish_reason = function(state) {
+    # The run's final response, or NULL.
+    run_final_response = function(state) {
       turns <- private$.chat$get_turns()
       added <- max(0L, length(turns) - state$turns_before)
       for (turn in rev(utils::tail(turns, added))) {
         if (inherits(turn, "ellmer::AssistantTurn")) {
-          reason <- turn@finish_reason
-          return(if (rlang::is_string(reason)) reason else NULL)
+          return(turn)
         }
       }
       NULL
     },
 
+    # The provider's finish reason for the run's final response, or NULL.
+    run_finish_reason = function(state) {
+      turn_finish_reason(private$run_final_response(state))
+    },
+
     # The run's RunEnding as it stands. Built from the same facts for the
     # hooks that read it and for the run's result.
     run_ending_now = function(state) {
-      finish_reason <- private$run_finish_reason(state)
+      response <- private$run_final_response(state)
       run_ending_for(
         state$reason,
         # Who asked matters only when the run's reason is the one they gave.
@@ -603,7 +608,8 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
           private$stop_requested_by
         },
         limit_status = private$last_limit_status,
-        finish_reason = finish_reason,
+        finish_reason = turn_finish_reason(response),
+        refusal = turn_refusal(response),
         error = state$run_error$condition,
         phase = state$run_error$phase,
         wrapped_up = isTRUE(state$wrap_up_answered)

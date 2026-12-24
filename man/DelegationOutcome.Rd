@@ -12,9 +12,10 @@ DelegationOutcome(runtime, answer = "", references = list(), claims = list())
 recorded by the runtime.}
 
 \item{answer}{The subagent's final reply, cut to 8 KiB. A longer reply is
-saved in full in \code{references}. A subagent stopped before it answered
+saved in full in \code{references}. A subagent that ended before it answered
 hands back what it had gathered instead (its result's \code{gathered}; see
-\link{AgentResult}), and \code{runtime$handed_back} is \code{TRUE}.}
+\link{AgentResult}), and \code{runtime$handed_back} is \code{TRUE}. With nothing
+gathered, a refusal's own words are the reply.}
 
 \item{references}{Saved artifacts, such as the full answer or large tool
 results, with their origin and whether they are still available.}
@@ -31,9 +32,10 @@ How one delegation ended. The runtime's record (IDs, \code{status},
 \code{stop_reason}) is kept apart from what the subagent's model said (\code{answer}
 and \code{claims}). A \code{"completed"} status means the run ended normally, not
 that the task succeeded. \code{finish_reason} is the provider's finish reason for
-the subagent's final response, and \code{cut_off} is \code{TRUE} when the provider cut
-that response short, so a \code{"completed"} delegation can still carry a
-truncated \code{answer}. \link{LeadAgent} returns outcomes from
+the subagent's final response, and \code{cut_off} is \code{TRUE} when the provider
+ended that response before it was finished, so a \code{"completed"} delegation can
+still carry part of an \code{answer}, or a refusal (see \link{RunEnding}). The lead's
+model is told so in words too. \link{LeadAgent} returns outcomes from
 \verb{$parallel_delegate()} and, as JSON, from the \code{delegate_to_agent} tool.
 Fields are read with \code{$}.
 }

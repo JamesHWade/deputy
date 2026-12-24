@@ -77,7 +77,7 @@ deputy/
 │   ├── agent-definition.R # S7 AgentDefinition values and routing normalization
 │   ├── agent-definition-files.R # Portable YAML AgentDefinitions
 │   ├── agent-result.R      # AgentResult and AgentEvent objects
-│   ├── run-ending.R        # RunEnding values and the stop-reason mapping
+│   ├── run-ending.R        # RunEnding values, stop-reason mapping, finish reasons and refusals
 │   ├── run-usage.R         # Run accounting, usage enforcement and fail-closed limits
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
 │   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling

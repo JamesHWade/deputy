@@ -73,18 +73,20 @@ DelegationDisclosure <- S7::new_class(
 #' `stop_reason`) is kept apart from what the subagent's model said (`answer`
 #' and `claims`). A `"completed"` status means the run ended normally, not
 #' that the task succeeded. `finish_reason` is the provider's finish reason for
-#' the subagent's final response, and `cut_off` is `TRUE` when the provider cut
-#' that response short, so a `"completed"` delegation can still carry a
-#' truncated `answer`. [LeadAgent] returns outcomes from
+#' the subagent's final response, and `cut_off` is `TRUE` when the provider
+#' ended that response before it was finished, so a `"completed"` delegation can
+#' still carry part of an `answer`, or a refusal (see [RunEnding]). The lead's
+#' model is told so in words too. [LeadAgent] returns outcomes from
 #' `$parallel_delegate()` and, as JSON, from the `delegate_to_agent` tool.
 #' Fields are read with `$`.
 #' @param runtime List of IDs, `status`, `stop_reason`, `finish_reason`,
 #'   `cut_off` and other facts
 #'   recorded by the runtime.
 #' @param answer The subagent's final reply, cut to 8 KiB. A longer reply is
-#'   saved in full in `references`. A subagent stopped before it answered
+#'   saved in full in `references`. A subagent that ended before it answered
 #'   hands back what it had gathered instead (its result's `gathered`; see
-#'   [AgentResult]), and `runtime$handed_back` is `TRUE`.
+#'   [AgentResult]), and `runtime$handed_back` is `TRUE`. With nothing
+#'   gathered, a refusal's own words are the reply.
 #' @param references Saved artifacts, such as the full answer or large tool
 #'   results, with their origin and whether they are still available.
 #' @param claims The subagent's report of `missing_evidence` and
@@ -263,8 +265,14 @@ lead_delegation_caller <- function(lead, record) {
 lead_prepare_outcome <- function(lead, id) {
   private <- agent_private(lead)
   record <- private$subagent_runs[[id]]
-  # A child stopped before it answered hands back what it gathered instead.
-  text <- enc2utf8(record$gathered %||% record$result %||% "")
+  # A child that ended before it answered hands back what it gathered instead,
+  # and one that was refused with nothing gathered, the words of the refusal.
+  text <- if (is_nonempty_string(record$result)) {
+    record$result
+  } else {
+    record$refusal %||% record$result
+  }
+  text <- enc2utf8(record$gathered %||% text %||% "")
   record$answer <- inspection_text(text)
   record$answer_truncated <- nchar(text, type = "bytes") > 8192L
   record$references <- lapply(record$artifacts, function(ref) {
@@ -323,6 +331,13 @@ lead_prepare_outcome <- function(lead, id) {
   private$subagent_runs[[id]] <- record
   invisible(NULL)
 }
+
+# What a caller's model is told beside a "completed" status when the provider
+# ended the subagent's last response early.
+cut_off_note <- paste(
+  "The provider ended the subagent's last response before it was finished",
+  "(see finish_reason). Do not treat the answer as complete."
+)
 
 delegation_outcome <- function(record, compact = FALSE) {
   structured <- record$agent_result$structured_output
@@ -411,6 +426,9 @@ delegation_outcome <- function(record, compact = FALSE) {
     # The host's conversation identity is not model context.
     runtime$host_conversation_id <- NULL
     runtime <- compact_fields(runtime)
+    if (runtime$cut_off) {
+      runtime$note <- cut_off_note
+    }
   }
   DelegationOutcome(
     runtime = c(

@@ -83,17 +83,19 @@ not parse \code{stop_reason}; see \link{RunEnding}.
 
 \code{finish_reason} is the provider's finish reason for the run's final
 response, such as \code{"success"} or \code{"max_tokens"}, or \code{NULL} if there was none.
-\code{cut_off} is \code{TRUE} when the provider cut that response short (the output
-token limit, the context window or a content filter). Without another stop
-reason, the result has a \link{RunEndingCutOff} ending, its \code{stop_reason} is
-\code{"complete"}, and \code{result_is_success()} is \code{TRUE}. A truncated wrap-up answer
+\code{cut_off} is \code{TRUE} when the provider ended that response before the answer
+was finished: it reached a length limit, was refused, paused or broke off.
+\link{RunEnding} lists the reasons and what to do about each. Without another
+stop reason, the result has a \link{RunEndingCutOff} ending, its \code{stop_reason} is
+\code{"complete"}, and \code{result_is_success()} is \code{TRUE}. A cut-off wrap-up answer
 keeps its \link{RunEndingLimit} ending and also has \code{cut_off = TRUE}. Check
 \code{cut_off} whenever you need a whole answer.
 
 \code{gathered} is set when the run ended without an answer: it was stopped,
-hit a limit with no wrap-up, or its wrap-up answer was cut off. It is what
+hit a limit with no wrap-up, its wrap-up answer was cut off, or the provider
+ended its last response before any text of an answer. It is what
 the run had gathered, unsummarised, as one text for whoever asked for the
-work: a line saying it was stopped before it wrote its answer, what it
+work: a line saying why there is no answer, what it
 wrote as it worked (and any wrap-up answer cut off part way), then the
 results of its tool calls that finished, the latest first, each labelled
 with its tool and arguments, and the calls that returned nothing. Results a
