@@ -44,9 +44,11 @@ test_that("an agent without a system prompt never sends an empty one", {
   expect_null(agent$get_system_prompt())
   agent$run_sync("Again")
 
-  # A summary was the whole prompt, and a new conversation drops it.
+  # A summary adds no system prompt, and neither does the new conversation
+  # that drops it.
   agent$compact(keep_last = 0L, summary = "They said hello.")
-  expect_match(agent$get_system_prompt(), "They said hello.", fixed = TRUE)
+  expect_match(agent$compaction_summary(), "They said hello.", fixed = TRUE)
+  expect_null(agent$get_system_prompt())
   agent$set_turns(list())
   expect_null(agent$get_system_prompt())
   agent$run_sync("New")

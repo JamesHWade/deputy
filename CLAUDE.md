@@ -86,7 +86,6 @@ deputy/
 │   ├── model-prices.R      # Host prices, the price check before a request, charges ellmer leaves out
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
 │   ├── provider-tools.R    # Provider-run tools: accepted types, Chat field check, call records
-│   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling
 │   ├── limit-wrap-up.R     # Answer request at a limit (the default) and cut-off answer handling
 │   ├── wrap-up-results.R   # Offloaded results given in full to the wrap-up answer request
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up

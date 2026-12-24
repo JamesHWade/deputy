@@ -830,9 +830,12 @@ test_that("compaction and microcompact work on results with images left out", {
   )
   run$agent$run_sync("Look.")
   summary <- run$agent$compact(keep_last = 0L)
+  # The summary request goes on with the conversation, so it has the four images
+  # the model has seen and not the one that was left out.
   prompt <- request_text(run$server)
   expect_match(prompt, "[Inline image: image/png", fixed = TRUE)
-  expect_identical(times_sent(prompt, value[[1L]]@data), 0L)
+  sent <- vapply(value, function(x) times_sent(prompt, x@data), integer(1))
+  expect_identical(sent, c(1L, 1L, 1L, 1L, 0L))
   expect_match(summary$summary, reference, fixed = TRUE)
   expect_identical(run$agent$resolve_tool_result(reference), value)
 })

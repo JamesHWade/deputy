@@ -106,8 +106,6 @@
   you made the agent from to `parallel_chat()`. That model is told the call was
   refused. Calling a tool from your own code still works (#335).
 
-* `Agent$compaction_summary()` returns the summary that compaction added to
-  the system prompt, or `NULL` if there is none.
 * `Agent$compaction_summary()` returns the summary of the turns that
   compaction removed from the model's context, or `NULL` if there is none.
 
@@ -423,12 +421,6 @@
   (#328).
 * An agent without a system prompt no longer sends an empty one after
   `$set_turns()`, which shinychat calls when it reopens a conversation (#355).
-
-* `Agent$set_system_prompt()` keeps the compaction summary at the end of the
-  new prompt, as compaction put it there, so changing the prompt after a
-  compaction no longer makes the model forget what the removed turns said.
-  It used to drop the summary unless the new prompt contained it. Pass
-  `keep_summary = FALSE` to drop it.
 
 * The `additional_context` of a `PreToolUse` or `PostToolUse` hook now goes to
   the model as a message after the tool results. It used to be added to the
