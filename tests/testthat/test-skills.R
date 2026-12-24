@@ -819,3 +819,59 @@ test_that("set_system_prompt() puts a reloaded skill where it was last loaded", 
     "Base.\n\n# Skill: second\nTwo.\n\n# Skill: first\nNew one."
   )
 })
+
+test_that("skill_load handles frontmatter-only SKILL.md and numeric YAML versions (#356)", {
+  skip_if_not_installed("yaml")
+  temp_dir <- withr::local_tempdir(pattern = "deputy-skill-356")
+
+  frontmatter_only <- file.path(temp_dir, "only.md")
+  writeLines(
+    c(
+      "---",
+      "name: only",
+      "description: d",
+      "---"
+    ),
+    frontmatter_only
+  )
+  skill_only <- skill_load(frontmatter_only, check_requirements = FALSE)
+  expect_identical(skill_only$name, "only")
+  expect_identical(skill_only$description, "d")
+  expect_identical(skill_only$prompt, "")
+
+  empty_frontmatter <- file.path(temp_dir, "empty-fm.md")
+  writeLines(c("---", "---", "Body text."), empty_frontmatter)
+  skill_empty_fm <- skill_load(empty_frontmatter, check_requirements = FALSE)
+  expect_identical(skill_empty_fm$prompt, "Body text.")
+
+  numeric_md <- file.path(temp_dir, "numeric.md")
+  writeLines(
+    c(
+      "---",
+      "name: numeric_md",
+      "version: 1.0",
+      "description: Numeric version",
+      "---",
+      "Prompt."
+    ),
+    numeric_md
+  )
+  skill_num <- skill_load(numeric_md, check_requirements = FALSE)
+  expect_identical(skill_num$version, "1.0")
+  expect_identical(skill_num$prompt, "Prompt.")
+
+  dir_skill <- file.path(temp_dir, "dir_skill")
+  dir.create(dir_skill)
+  writeLines(
+    c("name: dir_num", "version: 2.5"),
+    file.path(dir_skill, "SKILL.yaml")
+  )
+  skill_dir <- skill_load(dir_skill, check_requirements = FALSE)
+  expect_identical(skill_dir$version, "2.5")
+
+  int_md <- file.path(temp_dir, "int.md")
+  writeLines(c("---", "name: int_md", "version: 2", "---"), int_md)
+  skill_int <- skill_load(int_md, check_requirements = FALSE)
+  expect_identical(skill_int$version, "2")
+  expect_identical(skill_int$prompt, "")
+})

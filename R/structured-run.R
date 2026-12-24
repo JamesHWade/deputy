@@ -43,20 +43,57 @@ structured_run_spec <- function(
   )
 }
 
-# Current Claude models can't return properties a type doesn't list. ellmer asks
-# for a type with additional properties through a forced tool call, which these
-# models refuse, and their own structured output takes no schema that allows
-# them. Left alone, the run fails at its last request, after the work is paid
-# for, so the type is refused before anything is sent.
+# Some providers and models can't return properties a type doesn't list:
+# ellmer always refuses `.additional_properties = TRUE` for strict OpenAI
+# providers, Google (Gemini/Vertex), Ollama and Cloudflare, and current Claude
+# models refuse the forced tool call ellmer falls back to. Left alone, the run
+# fails at its last request, after the work is paid for, so the type is refused
+# before anything is sent.
 check_structured_type <- function(type, chat) {
-  if (!type_allows_unlisted(type) || !claude_refuses_forced_tools(chat)) {
+  if (
+    !type_allows_unlisted(type) || !provider_refuses_unlisted_properties(chat)
+  ) {
     return(invisible(NULL))
   }
+  model <- tryCatch(chat$get_model(), error = function(e) NULL)
+  if (!is_nonempty_string(model)) {
+    provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+    model <- if (inherits(provider, "ellmer::Provider")) {
+      provider@name
+    } else {
+      "this model"
+    }
+  }
   abort_deputy(c(
-    "{.arg type} allows properties it doesn't list, and {.val {chat$get_model()}} can't return those",
+    "{.arg type} allows properties it doesn't list, and {.val {model}} can't return those",
     "i" = "List every property by name, in nested objects too.",
     "i" = "If you can't know the names, use an array of name and value pairs: {.code type_array(type_object(name = type_string(), value = type_string()))}."
   ))
+}
+
+provider_refuses_unlisted_properties <- function(chat) {
+  if (claude_refuses_forced_tools(chat)) {
+    return(TRUE)
+  }
+  provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+  if (!inherits(provider, "ellmer::Provider")) {
+    return(FALSE)
+  }
+  if (
+    inherits(
+      provider,
+      c(
+        "ellmer::ProviderGoogle",
+        "ellmer::ProviderOllama",
+        "ellmer::ProviderCloudflare"
+      )
+    )
+  ) {
+    return(TRUE)
+  }
+  inherits(provider, "ellmer::ProviderOpenAICompatible") &&
+    "strict" %in% S7::prop_names(provider) &&
+    isTRUE(provider@strict)
 }
 
 type_allows_unlisted <- function(type) {
@@ -99,7 +136,10 @@ schema_allows_unlisted <- function(schema) {
 # by mistake costs nothing and has a fix; one let through costs the whole run.
 # Bedrock or a gateway may answer differently, so only Anthropic's own API counts.
 claude_refuses_forced_tools <- function(chat) {
-  provider <- chat$get_provider()
+  provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+  if (!inherits(provider, "ellmer::Provider")) {
+    return(FALSE)
+  }
   identical(provider@name, "Anthropic") &&
     grepl("^https://api\\.anthropic\\.com(/|$)", provider@base_url) &&
     grepl(

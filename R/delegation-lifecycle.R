@@ -420,7 +420,107 @@ lead_run_delegation_async <- function(
       finish()
     }
   )
-  promises::finally(step, cleanup)
+  done <- promises::finally(step, cleanup)
+  track_subagent_promise(private, id, done)
+  done
+}
+
+track_subagent_promise <- function(private, id, promise) {
+  tracked <- NULL
+  tracked <- promises::finally(
+    promises::catch(promise, function(ignored) NULL),
+    function() {
+      if (identical(private$active_subagent_promises[[id]], tracked)) {
+        private$active_subagent_promises[[id]] <- NULL
+      }
+    }
+  )
+  private$active_subagent_promises[[id]] <- tracked
+  invisible(tracked)
+}
+
+# Foreground subagents started by `owner`'s current run (or all foreground
+# subagents when no run ID is active), excluding background tasks which
+# background_join() manages separately.
+run_foreground_subagents <- function(owner) {
+  private <- owner$.__enclos_env__$private
+  ids <- unique(c(
+    names(private$active_subagents),
+    names(private$active_subagent_promises)
+  ))
+  background <- private$.background$tasks
+  if (length(background)) {
+    ids <- setdiff(
+      ids,
+      unlist(lapply(background, function(task) task$delegation_id))
+    )
+  }
+  run_id <- private$current_run_id
+  if (!is.null(run_id)) {
+    ids <- ids[vapply(
+      ids,
+      function(id) {
+        record <- private$subagent_runs[[id]]
+        is.null(record) ||
+          is.null(record$parent_run_id) ||
+          identical(record$parent_run_id, run_id)
+      },
+      logical(1)
+    )]
+  }
+  ids
+}
+
+# Interrupt graph descendants and foreground subagents of `owner` (#380).
+cancel_foreground_subagents <- function(owner, reason, by = "caller") {
+  interrupted <- isTRUE(graph_cancel_descendants(owner, reason, by = by))
+  for (id in run_foreground_subagents(owner)) {
+    interrupted <- isTRUE(interrupt_delegation(owner, id, reason, by = by)) ||
+      interrupted
+  }
+  invisible(interrupted)
+}
+
+# Stop foreground subagents started by `owner`'s run and return a promise that
+# resolves once every one of them has settled (or NULL when none are open).
+subagents_join <- function(owner, reason = "parent_completed") {
+  private <- owner$.__enclos_env__$private
+  collect_pending <- function() {
+    ids <- run_foreground_subagents(owner)
+    if (!length(ids)) {
+      return(list())
+    }
+    graph_cancel_descendants(owner, reason, by = "parent")
+    for (id in ids) {
+      interrupt_delegation(owner, id, reason, by = "parent")
+      child <- private$active_subagents[[id]]
+      if (!is.null(child)) {
+        try(abandon_admitted_calls(child), silent = TRUE)
+      }
+    }
+    Filter(
+      promises::is.promising,
+      unname(private$active_subagent_promises[ids])
+    )
+  }
+  pending <- collect_pending()
+  if (!length(pending)) {
+    return(NULL)
+  }
+  wait_all <- function(promises_list) {
+    promises::then(
+      promises::promise_all(.list = promises_list),
+      function(ignored) {
+        more <- collect_pending()
+        if (length(more)) {
+          wait_all(more)
+        } else {
+          TRUE
+        }
+      }
+    )
+  }
+  wait_all(pending)
 }
 
 lead_run_delegation <- function(

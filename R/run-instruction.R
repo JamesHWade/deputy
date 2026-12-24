@@ -84,3 +84,52 @@ is_run_instruction <- function(x, kind = NULL) {
   S7::S7_inherits(x, ContentRunInstruction) &&
     (is.null(kind) || identical(x@kind, kind))
 }
+
+# Remove Deputy's own instructions from turns before shinychat displays them,
+# dropping any turn that held nothing else.
+strip_run_instructions <- function(turns) {
+  out <- list()
+  for (turn in turns) {
+    if (!inherits(turn, "ellmer::Turn")) {
+      out[[length(out) + 1L]] <- turn
+      next
+    }
+    keep <- Filter(Negate(is_run_instruction), turn@contents)
+    if (length(keep) == 0L) {
+      next
+    }
+    if (length(keep) != length(turn@contents)) {
+      turn@contents <- keep
+    }
+    out[[length(out) + 1L]] <- turn
+  }
+  out
+}
+
+shinychat_contents_generic <- S7::new_external_generic(
+  "shinychat",
+  "contents_shinychat",
+  "content"
+)
+
+S7::method(shinychat_contents_generic, ContentRunInstruction) <- function(
+  content
+) {
+  NULL
+}
+
+S7::method(
+  shinychat_contents_generic,
+  S7::new_S3_class("Agent")
+) <- function(content) {
+  turns <- strip_run_instructions(content$get_turns())
+  tools <- content$get_tools()
+  proxy <- structure(
+    list(
+      get_turns = function() turns,
+      get_tools = function() tools
+    ),
+    class = c("Chat", "R6")
+  )
+  shinychat::contents_shinychat(proxy)
+}

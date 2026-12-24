@@ -425,7 +425,26 @@ validate_approval_record <- function(record) {
     tail(turns, 1L)[[1L]]$props$contents
   )
   ids <- vapply(requests, function(item) item$props$id, character(1))
-  if (
+  batch_index <- pending$batch_index
+  if (!is.null(batch_index)) {
+    valid_index <- is.numeric(batch_index) &&
+      length(batch_index) == 1L &&
+      !is.na(batch_index) &&
+      batch_index == floor(batch_index) &&
+      batch_index >= 1L &&
+      batch_index <= length(requests)
+    if (
+      anyNA(ids) ||
+        !all(nzchar(ids)) ||
+        !valid_index ||
+        !on_request_same_record(
+          requests[[as.integer(batch_index)]],
+          pending$request
+        )
+    ) {
+      approval_abort("Approval pending request does not match its saved turn.")
+    }
+  } else if (
     anyNA(ids) ||
       !all(nzchar(ids)) ||
       anyDuplicated(ids) ||
@@ -436,6 +455,37 @@ validate_approval_record <- function(record) {
       )
   ) {
     approval_abort("Approval pending request does not match its saved turn.")
+  }
+  batch_tool_call_ids <- pending$batch_tool_call_ids
+  if (!is.null(batch_tool_call_ids)) {
+    if (
+      !is.character(batch_tool_call_ids) ||
+        length(batch_tool_call_ids) != length(requests) ||
+        anyNA(batch_tool_call_ids)
+    ) {
+      approval_abort("Approval pending batch correlation is invalid.")
+    }
+    for (idx in seq_along(batch_tool_call_ids)) {
+      if (
+        !is.null(batch_index) &&
+          identical(as.integer(idx), as.integer(batch_index))
+      ) {
+        next
+      }
+      sibling_call_id <- batch_tool_call_ids[[idx]]
+      if (!nzchar(sibling_call_id)) {
+        next
+      }
+      entry <- record$effects[[sibling_call_id]]
+      if (
+        is.null(entry) ||
+          !on_request_same_record(requests[[idx]], entry$request)
+      ) {
+        approval_abort(
+          "Approval pending batch effect does not match its saved turn."
+        )
+      }
+    }
   }
   normalize_run_context(record$context)
   approval_static_policy(record$permissions)
@@ -479,7 +529,8 @@ approval_snapshot <- function(record) {
     record$id,
     record$status,
     request = list(
-      tool_call_id = record$pending$request$props$id,
+      tool_call_id = record$pending$tool_call_id %||%
+        record$pending$request$props$id,
       name = record$pending$request$props$name,
       tool_input = record$pending$request$props$arguments,
       reason = record$pending$reason,

@@ -527,3 +527,314 @@ test_that("a rejected SubagentStart promise is kept with its own delegation, not
   )
   expect_identical(is.na(runs$hook_error[[2L]]), TRUE)
 })
+
+test_that("a hard stop at a limit settles LeadAgent subagents before Stop/SessionEnd and allows a second run (#380)", {
+  multi_call_reply <- function(calls) {
+    tool_calls <- lapply(seq_along(calls), function(i) {
+      call <- calls[[i]]
+      list(
+        index = i - 1L,
+        id = paste0("call_", i),
+        type = "function",
+        `function` = list(
+          name = call$name,
+          arguments = as.character(jsonlite::toJSON(
+            call$arguments %||% list(),
+            auto_unbox = TRUE
+          ))
+        )
+      )
+    })
+    chunks <- list(
+      list(
+        id = "fixture",
+        model = "gpt-4o-mini",
+        choices = list(list(
+          index = 0L,
+          delta = list(role = "assistant", tool_calls = tool_calls)
+        ))
+      ),
+      list(
+        id = "fixture",
+        model = "gpt-4o-mini",
+        choices = list(list(
+          index = 0L,
+          delta = list(),
+          finish_reason = "tool_calls"
+        )),
+        usage = list(
+          prompt_tokens = 10,
+          completion_tokens = 5,
+          total_tokens = 15
+        )
+      )
+    )
+    list(
+      status = 200L,
+      headers = list("Content-Type" = "text/event-stream"),
+      body = paste0(
+        paste0(
+          vapply(
+            chunks,
+            function(x) {
+              paste0(
+                "data: ",
+                jsonlite::toJSON(x, auto_unbox = TRUE, null = "null"),
+                "\n\n"
+              )
+            },
+            character(1)
+          ),
+          collapse = ""
+        ),
+        "data: [DONE]\n\n"
+      )
+    )
+  }
+
+  lead_server <- local_runtime_server(list(
+    multi_call_reply(list(
+      list(
+        name = "delegate_to_agent",
+        arguments = list(agent_name = "helper", task = "do work")
+      ),
+      list(name = "look", arguments = list())
+    )),
+    runtime_reply("second run worked")
+  ))
+  helper_server <- local_runtime_server(list(
+    runtime_reply("helper reply")
+  ))
+  look <- ellmer::tool(
+    function() "looked",
+    name = "look",
+    description = "Look around"
+  )
+  helper <- agent_definition(
+    name = "helper",
+    description = "Helper agent",
+    prompt = "Help."
+  )
+  lead <- LeadAgent$new(
+    runtime_chat(lead_server),
+    tools = list(look),
+    sub_agents = list(helper),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_tool_calls = 1, on_exceed = "stop"),
+    delegation_policy = DelegationPolicy(
+      chat = function(...) runtime_chat(helper_server)
+    )
+  )
+
+  hook_order <- character()
+  lead$add_hook(HookMatcher("SubagentStop", function(...) {
+    hook_order <<- c(hook_order, "SubagentStop")
+    NULL
+  }))
+  lead$add_hook(HookMatcher("Stop", function(...) {
+    hook_order <<- c(hook_order, "Stop")
+    expect_false(any(lead$list_subagents()$status == "running"))
+    NULL
+  }))
+  lead$add_hook(HookMatcher("SessionEnd", function(...) {
+    hook_order <<- c(hook_order, "SessionEnd")
+    NULL
+  }))
+
+  first <- lead$run_sync("Go")
+  expect_identical(first$stop_reason, "tool_call_limit")
+  # Let any orphaned ellmer tool-invocation ticks drain to verify no late
+  # subagent is spawned after the lead run ended.
+  later::run_now(0.05)
+  runs <- lead$list_subagents()
+  expect_false(any(runs$status == "running"))
+  expect_length(lead$.__enclos_env__$private$active_subagents, 0L)
+  expect_length(helper_server$requests(), 0L)
+
+  # A second run works immediately without "Wait for active child conversations".
+  second <- lead$run_sync("Again")
+  expect_identical(second$stop_reason, "complete")
+  expect_identical(trimws(second$response), "second run worked")
+
+  # When the subagent has already started before a sibling tool triggers a hard
+  # stop, the lead waits for it to settle before Stop/SessionEnd and includes
+  # its usage.
+  lead_server2 <- local_runtime_server(list(
+    multi_call_reply(list(
+      list(
+        name = "delegate_to_agent",
+        arguments = list(agent_name = "helper", task = "do work")
+      ),
+      list(name = "look", arguments = list())
+    )),
+    runtime_reply("second run worked too")
+  ))
+  helper_server2 <- local_runtime_server(list(
+    runtime_reply(tool = "child_step"),
+    runtime_reply("helper never finishes")
+  ))
+  child_step <- ellmer::tool(
+    function() later_value("stepped", 0.05),
+    name = "child_step",
+    description = "Child step"
+  )
+  helper2 <- agent_definition(
+    name = "helper",
+    description = "Helper agent",
+    prompt = "Help.",
+    tools = list(child_step)
+  )
+  lead2 <- LeadAgent$new(
+    runtime_chat(lead_server2),
+    tools = list(look),
+    sub_agents = list(helper2),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_tool_calls = 2, on_exceed = "stop"),
+    delegation_policy = DelegationPolicy(
+      chat = function(...) runtime_chat(helper_server2)
+    )
+  )
+  # Delay `look`'s PreToolUse hook so `delegate_to_agent` starts its child,
+  # then stop the lead hard from the hook while the child is running.
+  lead2$add_hook(HookMatcher(
+    "PreToolUse",
+    pattern = "look",
+    callback = function(...) {
+      promises::promise(function(resolve, reject) {
+        later::later(
+          function() {
+            resolve(HookResultPreToolUse(
+              permission = "deny",
+              reason = "hard stop",
+              continue = FALSE,
+              stop_reason = "hook_hard_stop"
+            ))
+          },
+          0.03
+        )
+      })
+    }
+  ))
+  hook_order2 <- character()
+  lead2$add_hook(HookMatcher("SubagentStop", function(...) {
+    hook_order2 <<- c(hook_order2, "SubagentStop")
+    NULL
+  }))
+  lead2$add_hook(HookMatcher("Stop", function(...) {
+    hook_order2 <<- c(hook_order2, "Stop")
+    expect_false(any(lead2$list_subagents()$status == "running"))
+    NULL
+  }))
+  lead2$add_hook(HookMatcher("SessionEnd", function(...) {
+    hook_order2 <<- c(hook_order2, "SessionEnd")
+    NULL
+  }))
+
+  stopped2 <- suppressWarnings(lead2$run_sync("Go"))
+  expect_identical(stopped2$stop_reason, "hook_hard_stop")
+  runs2 <- lead2$list_subagents()
+  expect_identical(nrow(runs2), 1L)
+  expect_false(identical(runs2$status[[1L]], "running"))
+  expect_false(is.na(runs2$completed_at[[1L]]))
+  expect_length(lead2$.__enclos_env__$private$active_subagents, 0L)
+  expect_identical(hook_order2, c("SubagentStop", "Stop", "SessionEnd"))
+  expect_gte(stopped2$usage$requests, 2L)
+
+  resumed2 <- lead2$run_sync("Again")
+  expect_identical(resumed2$stop_reason, "complete")
+  expect_identical(trimws(resumed2$response), "second run worked too")
+})
+
+test_that("an interrupt while a LeadAgent subagent is starting settles it and keeps its usage (#380)", {
+  lead_server <- local_runtime_server(list(
+    runtime_reply(
+      tool = "delegate_to_agent",
+      arguments = list(agent_name = "helper", task = "slow work")
+    ),
+    runtime_reply("after interrupt")
+  ))
+  helper_server <- local_runtime_server(list(
+    runtime_reply(tool = "slow_step"),
+    runtime_reply("helper never gets here")
+  ))
+  lead <- NULL
+  slow_step <- ellmer::tool(
+    function() {
+      # Interrupt the lead after the child has completed 1 model request and
+      # started a tool call, so the child has real usage to settle back.
+      lead$interrupt("user_stop")
+      later_value("step done", 0.05)
+    },
+    name = "slow_step",
+    description = "Slow child step"
+  )
+  helper <- agent_definition(
+    name = "helper",
+    description = "Helper",
+    prompt = "Help.",
+    tools = list(slow_step)
+  )
+  lead <- LeadAgent$new(
+    runtime_chat(lead_server),
+    sub_agents = list(helper),
+    permissions = permissions_full(),
+    usage_limits = UsageLimits(max_requests = 10, on_exceed = "wrap_up"),
+    delegation_policy = DelegationPolicy(
+      chat = function(...) runtime_chat(helper_server)
+    )
+  )
+
+  # Also test interrupting during SubagentStart with a second lead.
+  lead_start <- LeadAgent$new(
+    runtime_chat(local_runtime_server(list(
+      runtime_reply(
+        tool = "delegate_to_agent",
+        arguments = list(agent_name = "helper", task = "start work")
+      ),
+      runtime_reply("second ok")
+    ))),
+    sub_agents = list(agent_definition(
+      name = "helper",
+      description = "Helper",
+      prompt = "Help."
+    )),
+    permissions = permissions_full(),
+    delegation_policy = DelegationPolicy(
+      chat = function(...) {
+        runtime_chat(local_runtime_server(list(runtime_reply("unused"))))
+      }
+    )
+  )
+  lead_start$add_hook(HookMatcher("SubagentStart", function(...) {
+    promises::promise(function(resolve, reject) {
+      later::later(
+        function() {
+          lead_start$interrupt("stop_during_start")
+          resolve(NULL)
+        },
+        0.02
+      )
+    })
+  }))
+
+  first <- lead$run_sync("Go")
+  expect_identical(first$stop_reason, "user_stop")
+  runs <- lead$list_subagents()
+  expect_identical(nrow(runs), 1L)
+  expect_false(identical(runs$status[[1L]], "running"))
+  expect_length(lead$.__enclos_env__$private$active_subagents, 0L)
+  # Lead made 1 request and helper made 1 request before interrupt.
+  expect_gte(first$usage$requests, 2L)
+
+  second <- lead$run_sync("Again")
+  expect_identical(second$stop_reason, "complete")
+  expect_identical(trimws(second$response), "after interrupt")
+
+  interrupted_start <- lead_start$run_sync("Start")
+  expect_identical(interrupted_start$stop_reason, "stop_during_start")
+  expect_false(identical(lead_start$list_subagents()$status[[1L]], "running"))
+  expect_length(lead_start$.__enclos_env__$private$active_subagents, 0L)
+  resumed_start <- lead_start$run_sync("Next")
+  expect_identical(resumed_start$stop_reason, "complete")
+  expect_identical(trimws(resumed_start$response), "second ok")
+})

@@ -1,7 +1,12 @@
 # Durable approval lifecycle composed into the existing Agent run kernel.
 deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
   list(
-    pause_for_approval = function(request, reason, kind = "tool") {
+    pause_for_approval = function(
+      request,
+      reason,
+      kind = "tool",
+      record = NULL
+    ) {
       if (!is.null(private$.delegation_binding)) {
         delegation_binding_abort(
           "Delegated approvals are unsupported; no tool effect was approved."
@@ -33,16 +38,52 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         tail(turns, 1L)[[1L]]@contents
       )
       ids <- vapply(batch, function(content) content@id, character(1))
-      if (
-        anyNA(ids) ||
-          !all(nzchar(ids)) ||
-          anyDuplicated(ids) ||
-          !request@id %in% ids
-      ) {
+      if (anyNA(ids) || !all(nzchar(ids)) || !request@id %in% ids) {
         approval_abort(
-          "Approval tool requests require unique non-empty IDs within the batch."
+          "Approval tool requests require non-empty IDs within the batch."
         )
       }
+      batch_index <- if (
+        !is.null(record) &&
+          is.integer(record$reply_position) &&
+          !is.na(record$reply_position) &&
+          record$reply_position >= 1L &&
+          record$reply_position <= length(batch)
+      ) {
+        record$reply_position
+      } else {
+        match(request@id, ids)
+      }
+      call_id <- (if (!is.null(record)) record$tool_call_id) %||% request@id
+      current_round <- (if (!is.null(record)) record$request_number) %||%
+        (private$current_run_state$request_number %||% 0L)
+      batch_tool_call_ids <- vapply(
+        seq_along(batch),
+        function(idx) {
+          if (identical(as.integer(idx), as.integer(batch_index))) {
+            return(call_id)
+          }
+          matched <- Find(
+            function(entry) {
+              identical(entry$request_number, current_round) &&
+                identical(
+                  as.integer(entry$reply_position %||% NA_integer_),
+                  as.integer(idx)
+                )
+            },
+            rev(private$tool_call_records)
+          )
+          if (
+            !is.null(matched) &&
+              !is.null(private$.approval_journal[[matched$tool_call_id]])
+          ) {
+            matched$tool_call_id
+          } else {
+            ""
+          }
+        },
+        character(1)
+      )
       session <- private$build_session_payload()
       session <- map_conversation_snapshot(
         session,
@@ -58,6 +99,9 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         status = "pending",
         pending = list(
           request = approval_record_content(request),
+          tool_call_id = call_id,
+          batch_index = as.integer(batch_index),
+          batch_tool_call_ids = batch_tool_call_ids,
           reason = reason,
           kind = kind,
           fingerprint = approval_tool_fingerprint(request@tool)
@@ -102,7 +146,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         approval_id = record$id,
         path = path,
         status = "pending",
-        tool_call_id = request@id,
+        tool_call_id = call_id,
         tool_name = request@name,
         tool_input = request@arguments,
         reason = reason
@@ -209,10 +253,20 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
           "Cannot journal an uncorrelated approval-enabled tool execution."
         )
       }
+      call_record <- Find(
+        function(entry) identical(entry$tool_call_id, tool_call_id),
+        rev(private$tool_call_records)
+      )
       private$.approval_journal[[tool_call_id]] <- list(
         request = approval_record_content(request),
         result = NULL,
         signature = tool_request_signature(request@name, request@arguments),
+        batch_index = if (
+          !is.null(call_record) &&
+            !is.na(call_record$reply_position %||% NA_integer_)
+        ) {
+          as.integer(call_record$reply_position)
+        },
         executed = TRUE,
         status = "executing"
       )
@@ -234,6 +288,9 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         list(
           request = approval_record_content(request),
           signature = tool_request_signature(request@name, request@arguments),
+          batch_index = if (!is.na(record$reply_position %||% NA_integer_)) {
+            as.integer(record$reply_position)
+          },
           executed = FALSE
         )
       entry$result <- approval_record_content(result)
@@ -306,9 +363,12 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         request@name,
         request@arguments
       )
+      private$.approval_resuming_tool_call_id <- record$pending$tool_call_id %||%
+        request@id
       on.exit(
         {
           private$.approval_grant <- NULL
+          private$.approval_resuming_tool_call_id <- NULL
         },
         add = TRUE
       )
@@ -327,7 +387,7 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         private$.approval_requests[[call_record$tool_call_id]] <- request
         private$record_run_event(private$agent_event(
           "permission",
-          tool_call_id = request@id,
+          tool_call_id = call_record$tool_call_id,
           decision = "deny"
         ))
       } else {
@@ -360,16 +420,49 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
       # siblings retain their results; later siblings are explicitly unexecuted.
       turns <- private$.chat$get_turns()
       last <- tail(turns, 1L)[[1L]]
+      siblings <- Filter(
+        function(content) inherits(content, "ellmer::ContentToolRequest"),
+        last@contents
+      )
+      sibling_ids <- vapply(
+        siblings,
+        function(content) content@id,
+        character(1)
+      )
+      pending_index <- record$pending$batch_index %||%
+        match(request@id, sibling_ids)
+      batch_tool_call_ids <- record$pending$batch_tool_call_ids
       results <- lapply(
-        Filter(
-          function(content) inherits(content, "ellmer::ContentToolRequest"),
-          last@contents
-        ),
-        function(sibling) {
-          if (identical(sibling@id, request@id)) {
+        seq_along(siblings),
+        function(idx) {
+          sibling <- siblings[[idx]]
+          if (identical(as.integer(idx), as.integer(pending_index))) {
             return(value)
           }
-          entry <- private$.approval_journal[[sibling@id]]
+          entry <- if (
+            !is.null(batch_tool_call_ids) &&
+              idx <= length(batch_tool_call_ids)
+          ) {
+            sibling_call_id <- batch_tool_call_ids[[idx]]
+            if (nzchar(sibling_call_id)) {
+              private$.approval_journal[[sibling_call_id]]
+            } else {
+              NULL
+            }
+          } else {
+            sibling_record <- approval_record_content(sibling)
+            candidate <- private$.approval_journal[[sibling@id]]
+            if (
+              !is.null(candidate) &&
+                on_request_same_record(sibling_record, candidate$request) &&
+                (is.null(candidate$batch_index) ||
+                  identical(as.integer(candidate$batch_index), as.integer(idx)))
+            ) {
+              candidate
+            } else {
+              NULL
+            }
+          }
           if (!is.null(entry$result)) {
             return(ellmer::contents_replay(entry$result))
           }
@@ -386,16 +479,23 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
       ))
       # Record edited arguments in the assistant request so the result and its
       # originating request remain consistent after host edits.
-      last@contents <- lapply(last@contents, function(content) {
+      req_idx <- 0L
+      updated_contents <- last@contents
+      for (content_idx in seq_along(updated_contents)) {
         if (
-          inherits(content, "ellmer::ContentToolRequest") &&
-            identical(content@id, request@id)
+          inherits(
+            updated_contents[[content_idx]],
+            "ellmer::ContentToolRequest"
+          )
         ) {
-          request
-        } else {
-          content
+          req_idx <- req_idx + 1L
+          if (identical(as.integer(req_idx), as.integer(pending_index))) {
+            updated_contents[[content_idx]] <- request
+            break
+          }
         }
-      })
+      }
+      last@contents <- updated_contents
       turns[[length(turns)]] <- last
       private$.chat$set_turns(on_request_restore_turns(
         c(turns, list(result_turn)),

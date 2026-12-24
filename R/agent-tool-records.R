@@ -1,53 +1,196 @@
+# Normalize an optional provider tool call ID to a length-1 non-empty string or NULL.
+normalize_provider_tool_call_id <- function(id) {
+  if (
+    is.null(id) ||
+      length(id) != 1L ||
+      is.na(id) ||
+      !nzchar(as.character(id))
+  ) {
+    NULL
+  } else {
+    as.character(id)
+  }
+}
+
+# Whether a tool call record matches a call by provider ID, tool name, and
+# optionally its full request key (id, name, arguments).
+tool_record_matches_call <- function(
+  record,
+  provider_id,
+  tool_name,
+  request_key = NULL,
+  exact_key = TRUE
+) {
+  if (
+    !identical(record$provider_tool_call_id, provider_id) ||
+      !identical(record$tool_name, tool_name)
+  ) {
+    return(FALSE)
+  }
+  if (
+    isTRUE(exact_key) &&
+      !is.null(request_key) &&
+      !is.null(record$request_key)
+  ) {
+    return(identical(record$request_key, request_key))
+  }
+  TRUE
+}
+
+# 1-based position of `extracted` among the ContentToolRequests in the latest
+# assistant reply, skipping positions already claimed in `round`.
+tool_request_reply_position <- function(private, extracted, round) {
+  if (!is.null(extracted$parent_tool_call_id)) {
+    return(NA_integer_)
+  }
+  turns <- tryCatch(private$.chat$get_turns(), error = function(e) list())
+  if (!length(turns)) {
+    return(NA_integer_)
+  }
+  last <- turns[[length(turns)]]
+  if (!inherits(last, "ellmer::AssistantTurn")) {
+    return(NA_integer_)
+  }
+  tools <- tryCatch(private$.chat$get_tools(), error = function(e) list())
+  requests <- Filter(
+    function(content) inherits(content, "ellmer::ContentToolRequest"),
+    last@contents
+  )
+  if (!length(requests)) {
+    return(NA_integer_)
+  }
+  claimed <- unlist(lapply(private$tool_call_records, function(record) {
+    if (
+      identical(record$request_number, round) &&
+        !is.na(record$reply_position %||% NA_integer_)
+    ) {
+      record$reply_position
+    }
+  }))
+  provider_id <- normalize_provider_tool_call_id(
+    extracted$provider_tool_call_id
+  )
+  tool_name <- as.character((extracted$tool_name %||% "unknown")[[1L]])
+  request_key <- extracted$request_key
+  viewed <- lapply(requests, on_request_view, tools = tools)
+
+  find_pos <- function(exact_key) {
+    for (pos in seq_along(viewed)) {
+      if (pos %in% claimed) {
+        next
+      }
+      req <- viewed[[pos]]
+      req_id <- normalize_provider_tool_call_id(
+        tryCatch(req@id, error = function(e) NULL)
+      )
+      req_name <- tryCatch(req@name, error = function(e) "unknown")
+      if (!identical(req_id, provider_id) || !identical(req_name, tool_name)) {
+        next
+      }
+      if (isTRUE(exact_key) && !is.null(request_key)) {
+        if (!identical(tool_request_key(req), request_key)) {
+          next
+        }
+      }
+      return(as.integer(pos))
+    }
+    NA_integer_
+  }
+
+  pos <- find_pos(exact_key = TRUE)
+  if (is.na(pos)) {
+    pos <- find_pos(exact_key = FALSE)
+  }
+  pos
+}
+
 # Internal R6 methods for agent tool records.
 # R6 binds these methods to the same self/private environments as the facade.
 deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
   list(
-    tool_call_record = function(extracted, phase) {
+    tool_call_record = function(extracted, phase, from_stream = FALSE) {
       phase <- match.arg(phase, c("start", "request", "result", "end"))
       tool_name <- extracted$tool_name %||% "unknown"
       tool_name <- as.character(tool_name[[1L]])
-      provider_tool_call_id <- extracted$provider_tool_call_id
-      if (
-        is.null(provider_tool_call_id) ||
-          length(provider_tool_call_id) != 1L ||
-          is.na(provider_tool_call_id) ||
-          !nzchar(as.character(provider_tool_call_id))
-      ) {
-        provider_tool_call_id <- NULL
-      } else {
-        provider_tool_call_id <- as.character(provider_tool_call_id)
-      }
+      provider_tool_call_id <- normalize_provider_tool_call_id(
+        extracted$provider_tool_call_id
+      )
+      request_key <- extracted$request_key
+      round <- private$current_run_state$request_number %||% 0L
 
       records <- private$tool_call_records
-      index <- NULL
-      if (!is.null(provider_tool_call_id)) {
-        # Some providers number calls per response, so a later turn can reuse
-        # an ID. A finished call never takes a new call's phases.
+      find_match <- function(predicate, exact_key = TRUE) {
+        if (!length(records)) {
+          return(NULL)
+        }
         matches <- which(vapply(
           records,
           function(record) {
-            identical(record$provider_tool_call_id, provider_tool_call_id) &&
-              !isTRUE(record$end_seen)
+            predicate(record) &&
+              tool_record_matches_call(
+                record,
+                provider_tool_call_id,
+                tool_name,
+                request_key = request_key,
+                exact_key = exact_key
+              )
           },
           logical(1)
         ))
-        if (length(matches) > 0L) {
-          index <- matches[[1L]]
+        if (length(matches) > 0L) matches[[1L]] else NULL
+      }
+
+      index <- if (identical(phase, "start") && isTRUE(from_stream)) {
+        # A stream chunk can arrive after handle_tool_request() already ran
+        # and even after a synchronous denial closed the record (#357).
+        # Match by current round and !stream_start_seen rather than !end_seen.
+        pred <- function(record) {
+          identical(record$request_number, round) &&
+            !isTRUE(record$stream_start_seen)
         }
-      } else if (length(records) > 0L) {
-        phase_field <- paste0(phase, "_seen")
-        matches <- which(vapply(
-          records,
-          function(record) {
-            is.null(record$provider_tool_call_id) &&
-              identical(record$tool_name, tool_name) &&
-              !isTRUE(record[[phase_field]])
-          },
-          logical(1)
-        ))
-        if (length(matches) > 0L) {
-          index <- matches[[1L]]
+        find_match(pred, exact_key = TRUE) %||%
+          find_match(pred, exact_key = FALSE)
+      } else if (identical(phase, "start")) {
+        pred <- function(record) {
+          !isTRUE(record$start_seen) && !isTRUE(record$end_seen)
         }
+        find_match(pred, exact_key = TRUE) %||%
+          find_match(pred, exact_key = FALSE)
+      } else if (identical(phase, "request")) {
+        # Match only a record opened earlier in this round by a stream start
+        # chunk (sequential order). Parallel calls sharing a provider ID each
+        # open their own record (#382).
+        pred <- function(record) {
+          identical(record$request_number, round) &&
+            !isTRUE(record$request_seen) &&
+            !isTRUE(record$end_seen)
+        }
+        find_match(pred, exact_key = TRUE) %||%
+          if (is.null(request_key)) {
+            find_match(pred, exact_key = FALSE)
+          } else {
+            find_match(
+              function(record) pred(record) && is.null(record$request_key),
+              exact_key = FALSE
+            )
+          }
+      } else if (identical(phase, "result")) {
+        pred_round_req <- function(record) {
+          identical(record$request_number, round) &&
+            isTRUE(record$request_seen) &&
+            !isTRUE(record$result_seen) &&
+            !isTRUE(record$end_seen)
+        }
+        pred_open <- function(record) {
+          !isTRUE(record$result_seen) && !isTRUE(record$end_seen)
+        }
+        find_match(pred_round_req, exact_key = TRUE) %||%
+          find_match(pred_open, exact_key = TRUE) %||%
+          find_match(pred_open, exact_key = FALSE)
+      } else {
+        pred_end <- function(record) !isTRUE(record$end_seen)
+        find_match(pred_end, exact_key = TRUE) %||%
+          find_match(pred_end, exact_key = FALSE)
       }
 
       if (is.null(index)) {
@@ -77,14 +220,48 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
             )
           }
         }
+        # In approval continuations, cross-turn provider ID reuse must reach
+        # approval_request_check(); within the same reply batch, repeated
+        # provider IDs (as with chat_google_vertex()) still get distinct IDs.
+        scope_records <- if (is.null(private$.approval_dir)) {
+          records
+        } else {
+          Filter(
+            function(r) identical(r$request_number, round),
+            records
+          )
+        }
+        used_ids <- vapply(
+          scope_records,
+          function(r) r$tool_call_id,
+          character(1)
+        )
+        resuming_id <- private$.approval_resuming_tool_call_id
+        tool_call_id <- if (
+          is_nonempty_string(resuming_id) && !resuming_id %in% used_ids
+        ) {
+          resuming_id
+        } else if (
+          !is.null(provider_tool_call_id) &&
+            !provider_tool_call_id %in% used_ids
+        ) {
+          provider_tool_call_id
+        } else {
+          new_deputy_id("tool_")
+        }
         index <- length(records) + 1L
         records[[index]] <- list(
-          tool_call_id = provider_tool_call_id %||%
-            new_deputy_id("tool_"),
+          tool_call_id = tool_call_id,
           provider_tool_call_id = provider_tool_call_id,
           tool_name = tool_name,
-          # The model request whose reply asked for it.
-          request_number = private$current_run_state$request_number,
+          request_key = request_key,
+          # The model request whose reply asked for it, and its position there.
+          request_number = round,
+          reply_position = tool_request_reply_position(
+            private,
+            extracted,
+            round
+          ),
           parent_tool_call_id = extracted$parent_tool_call_id %||% NULL,
           r_session_execution_id = extracted$r_session_execution_id %||% NULL,
           r_session_generation = extracted$r_session_generation %||% NULL,
@@ -101,6 +278,7 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
           delegation_queued = FALSE,
           execution_started = FALSE,
           start_seen = FALSE,
+          stream_start_seen = FALSE,
           request_seen = FALSE,
           result_seen = FALSE,
           end_seen = FALSE
@@ -108,6 +286,9 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
       }
 
       record <- records[[index]]
+      if (is.null(record$request_key) && !is.null(request_key)) {
+        record$request_key <- request_key
+      }
       for (field in c(
         "called_through",
         "parent_tool_call_id",
@@ -120,11 +301,94 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
       }
       phase_seen_before <- isTRUE(record[[paste0(phase, "_seen")]])
       record[[paste0(phase, "_seen")]] <- TRUE
+      if (identical(phase, "start") && isTRUE(from_stream)) {
+        record$stream_start_seen <- TRUE
+      }
       records[[index]] <- record
       private$tool_call_records <- records
       record$record_index <- index
       record$phase_seen_before <- phase_seen_before
       record
+    },
+
+    # Find the unique Deputy tool_call_id of the next unstarted record matching
+    # the active ellmer tool request, so parallel calls sharing a provider ID
+    # do not collide on execution state.
+    record_id_for_execution = function(
+      tool_name,
+      request = NULL,
+      fallback_id = NULL
+    ) {
+      records <- private$tool_call_records
+      if (!length(records)) {
+        return(fallback_id)
+      }
+      provider_id <- if (inherits(request, "ellmer::ContentToolRequest")) {
+        normalize_provider_tool_call_id(
+          tryCatch(request@id, error = function(e) NULL)
+        )
+      } else {
+        normalize_provider_tool_call_id(fallback_id)
+      }
+      request_key <- if (inherits(request, "ellmer::ContentToolRequest")) {
+        tool_request_key(request)
+      }
+      find_waiting <- function(exact_key) {
+        for (record in records) {
+          if (
+            isTRUE(record$request_seen) &&
+              !isTRUE(record$result_seen) &&
+              !isTRUE(record$execution_started) &&
+              tool_record_matches_call(
+                record,
+                provider_id,
+                tool_name,
+                request_key = request_key,
+                exact_key = exact_key
+              )
+          ) {
+            return(record$tool_call_id)
+          }
+        }
+        NULL
+      }
+      find_waiting(exact_key = TRUE) %||%
+        find_waiting(exact_key = FALSE) %||%
+        fallback_id
+    },
+
+    # Unique Deputy tool_call_id of the currently executing call matching an
+    # active request (for delegate_to_agent claiming its own queued delegation).
+    running_tool_call_id = function(tool_name, request = NULL) {
+      records <- private$tool_call_records
+      if (
+        !length(records) || !inherits(request, "ellmer::ContentToolRequest")
+      ) {
+        return(NULL)
+      }
+      provider_id <- normalize_provider_tool_call_id(
+        tryCatch(request@id, error = function(e) NULL)
+      )
+      request_key <- tool_request_key(request)
+      find_running <- function(exact_key) {
+        for (record in rev(records)) {
+          if (
+            isTRUE(record$execution_started) &&
+              !isTRUE(record$result_seen) &&
+              tool_record_matches_call(
+                record,
+                provider_id,
+                tool_name,
+                request_key = request_key,
+                exact_key = exact_key
+              )
+          ) {
+            return(record$tool_call_id)
+          }
+        }
+        NULL
+      }
+      find_running(exact_key = TRUE) %||% find_running(exact_key = FALSE)
     },
 
     begin_tool_execution = function(tool_name, tool_call_id = NULL) {
@@ -292,10 +556,27 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
       )
     },
 
-    tool_start_event = function(extracted) {
-      record <- private$tool_call_record(extracted, "start")
-      if (isTRUE(record$phase_seen_before)) {
-        return(NULL)
+    tool_start_event = function(
+      extracted,
+      record = NULL,
+      from_stream = FALSE
+    ) {
+      if (is.null(record)) {
+        record <- private$tool_call_record(
+          extracted,
+          "start",
+          from_stream = from_stream
+        )
+        if (isTRUE(record$phase_seen_before)) {
+          return(NULL)
+        }
+      } else {
+        if (
+          isTRUE(private$tool_call_records[[record$record_index]]$start_seen)
+        ) {
+          return(NULL)
+        }
+        private$tool_call_records[[record$record_index]]$start_seen <- TRUE
       }
       private$tool_started_at[[record$tool_call_id]] <- Sys.time()
       r_session_tool_agent_event(
@@ -309,8 +590,12 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
       )
     },
 
-    tool_end_event = function(extracted) {
-      record <- private$tool_call_record(extracted, "end")
+    tool_end_event = function(extracted, record = NULL) {
+      if (is.null(record)) {
+        record <- private$tool_call_record(extracted, "end")
+      } else {
+        private$tool_call_records[[record$record_index]]$end_seen <- TRUE
+      }
       key <- record$tool_call_id
       started_at <- private$tool_started_at[[key]]
       duration <- if (is.null(started_at)) {

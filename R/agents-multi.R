@@ -157,6 +157,11 @@ LeadAgent <- R6::R6Class(
         )
       }
       private$.sub_agent_defs <- normalize_agent_definitions(sub_agents)
+      origin_provider <- chat_provider_identity(chat)
+      private$.sub_agent_providers <- stats::setNames(
+        rep(list(origin_provider), length(private$.sub_agent_defs)),
+        names(private$.sub_agent_defs)
+      )
       for (definition in private$.sub_agent_defs) {
         private$check_definition_chat(definition, chat, left = list())
       }
@@ -349,6 +354,7 @@ LeadAgent <- R6::R6Class(
       private$check_definition_chat(definition)
       name <- definition$name
       previous <- private$.sub_agent_defs[[name]]
+      previous_provider <- private$.sub_agent_providers[[name]]
       if (!is.null(previous) && !replace) {
         cli_abort(c(
           "AgentDefinition {.val {name}} is already registered",
@@ -357,6 +363,9 @@ LeadAgent <- R6::R6Class(
       }
       current_prompt <- private$.chat$get_system_prompt()
       private$.sub_agent_defs[[name]] <- definition
+      private$.sub_agent_providers[[name]] <- chat_provider_identity(
+        private$.chat
+      )
       # The registry and the lead's routing prompt change together or not at
       # all. Only the generated routing section is replaced, so
       # skills remain intact.
@@ -374,8 +383,10 @@ LeadAgent <- R6::R6Class(
         error = function(error) {
           if (is.null(previous)) {
             private$.sub_agent_defs[[name]] <- NULL
+            private$.sub_agent_providers[[name]] <- NULL
           } else {
             private$.sub_agent_defs[[name]] <- previous
+            private$.sub_agent_providers[[name]] <- previous_provider
           }
           try(
             private$.conversation_state$set_prompt(
@@ -587,6 +598,7 @@ LeadAgent <- R6::R6Class(
     },
 
     .sub_agent_defs = list(),
+    .sub_agent_providers = list(),
     .delegation_policy = NULL,
     delegation_sources = list()
   )

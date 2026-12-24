@@ -464,3 +464,57 @@ test_that("the stop message counts the run's model requests", {
     fixed = TRUE
   )))
 })
+
+test_that("deputy_cli_main saves the session when a task stops at a limit (#361)", {
+  withr::local_options(cli.num_colors = 1)
+  working_dir <- withr::local_tempdir()
+  session_path <- file.path(working_dir, "saved-on-limit.rds")
+  server <- local_runtime_server(list(
+    runtime_reply(tool = "list_files"),
+    runtime_reply("Partial answer with what was gathered.")
+  ))
+
+  local_mocked_bindings(
+    cli_create_chat = function(provider, model) runtime_chat(server),
+    .package = "deputy"
+  )
+
+  config <- list(
+    provider = "openai",
+    model = "gpt-test",
+    tools = "minimal",
+    permissions = "readonly",
+    max_requests = 1L,
+    max_cost = NA_real_,
+    session = NA_character_,
+    save_session = session_path,
+    system_prompt = NA_character_,
+    system_prompt_file = NA_character_,
+    no_ask = TRUE,
+    mcp = FALSE,
+    mcp_config = NA_character_,
+    mcp_server = character(),
+    dir = working_dir,
+    verbose = FALSE,
+    no_color = TRUE,
+    debug = FALSE,
+    debug_file = NA_character_,
+    task = "List the files"
+  )
+
+  err <- NULL
+  capture.output(
+    err <- tryCatch(
+      suppressMessages(deputy_cli_main(config)),
+      deputy_cli_task_failed = identity
+    )
+  )
+
+  expect_s3_class(err, "deputy_cli_task_failed")
+  expect_match(conditionMessage(err), "request_limit", fixed = TRUE)
+  expect_true(file.exists(session_path))
+
+  restored <- Agent$new(runtime_chat(server))
+  suppressMessages(restored$load_session(session_path))
+  expect_gt(length(restored$get_turns()), 0L)
+})

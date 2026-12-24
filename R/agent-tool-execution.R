@@ -169,6 +169,7 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
       )
       # Only a call that passed the checks has a record waiting to run.
       record <- if (!is.null(called_on_request(request))) {
+        key <- tool_request_key(request)
         Find(
           function(record) {
             !is.null(record$called_through) &&
@@ -177,6 +178,8 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
                 record$provider_tool_call_id %||% request@id,
                 request@id
               ) &&
+              (is.null(record$request_key) ||
+                identical(record$request_key, key)) &&
               isTRUE(record$request_seen) &&
               !isTRUE(record$result_seen) &&
               !isTRUE(record$execution_started)
@@ -212,13 +215,36 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
     # run at the same time are not taken for each other.
     tool_invocation_id = function(tool, arguments) {
       if (!is.null(trusted_result_type(private$.trusted_results, tool@name))) {
-        return(trusted_invocation_id(tool))
+        fallback <- trusted_invocation_id(tool)
+        request <- tryCatch(
+          ellmer::tool_context()$request,
+          error = function(error) NULL
+        )
+        return(private$record_id_for_execution(
+          tool@name,
+          request,
+          fallback_id = fallback
+        ))
       }
       if (!is.null(composition_tool_owner(tool))) {
-        return(composition_invocation_id(tool, arguments))
+        fallback <- composition_invocation_id(tool, arguments)
+        request <- tryCatch(
+          ellmer::tool_context()$request,
+          error = function(error) NULL
+        )
+        return(private$record_id_for_execution(
+          tool@name,
+          request,
+          fallback_id = fallback
+        ))
       }
       private$claim_allowed_request(tool)
-      active_tool_request_id(tool)
+      request <- active_tool_request(tool)
+      private$record_id_for_execution(
+        tool@name,
+        request,
+        fallback_id = active_tool_request_id(tool)
+      )
     },
 
     # A call a model asks for runs only after this Agent allowed it. ellmer's

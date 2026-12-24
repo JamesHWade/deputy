@@ -452,7 +452,10 @@ governed_stream_record_chunk <- function(
   }
   if (inherits(chunk, "ellmer::ContentToolRequest")) {
     extracted <- private$extract_tool_request_data(chunk)
-    private$record_run_event(private$tool_start_event(extracted))
+    private$record_run_event(private$tool_start_event(
+      extracted,
+      from_stream = TRUE
+    ))
   } else if (inherits(chunk, "ellmer::ContentToolResult")) {
     stream_state$response_parts <- character()
   } else if (inherits(chunk, "ellmer::ContentText")) {
@@ -752,10 +755,15 @@ governed_run_stream <- coro::async_generator(function(
             if (is.null(structured)) "stream" else "structured_output",
           stream_error
         )
-        # Background tasks end with the run that started them.
+        # Background tasks and foreground subagents end with the run that
+        # started them.
         joined <- background_join(agent, "parent_failed")
         if (promises::is.promising(joined)) {
           coro::await(joined)
+        }
+        joined_subagents <- subagents_join(agent, "parent_failed")
+        if (promises::is.promising(joined_subagents)) {
+          coro::await(joined_subagents)
         }
         rlang::cnd_signal(stream_error)
       }
@@ -852,9 +860,9 @@ governed_run_stream <- coro::async_generator(function(
         coro::await(joined)
       }
     }
-    # The run goes no further, so nothing can collect a background task now:
-    # they are stopped and settle before the run does, and its usage has
-    # theirs.
+    # The run goes no further, so nothing can collect a background task or
+    # foreground subagent now: they are stopped and settle before Stop and
+    # SessionEnd, and the run's usage includes theirs (#380).
     joined <- background_join(
       agent,
       if (private$should_stop) {
@@ -865,6 +873,17 @@ governed_run_stream <- coro::async_generator(function(
     )
     if (promises::is.promising(joined)) {
       coro::await(joined)
+    }
+    joined_subagents <- subagents_join(
+      agent,
+      if (private$should_stop) {
+        private$stop_reason %||% "interrupted"
+      } else {
+        "parent_completed"
+      }
+    )
+    if (promises::is.promising(joined_subagents)) {
+      coro::await(joined_subagents)
     }
     if (
       !is.null(extraction) &&

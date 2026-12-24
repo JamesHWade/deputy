@@ -620,30 +620,56 @@ delegations_to_fund <- function(private, tool_call_id) {
     return(alone)
   }
   tools <- private$.chat$get_tools()
-  delegations <- Filter(
-    function(content) {
-      inherits(content, "ellmer::ContentToolRequest") &&
-        (identical(content@name, "delegate_to_agent") ||
-          composition_tool_delegates(tools[[content@name]]))
-    },
+  requests <- Filter(
+    function(content) inherits(content, "ellmer::ContentToolRequest"),
     reply[[1L]]@contents
   )
-  ids <- vapply(delegations, function(request) request@id, character(1))
-  position <- match(tool_call_id, ids)
-  if (is.na(position)) {
+  is_delegation <- vapply(
+    requests,
+    function(content) {
+      identical(content@name, "delegate_to_agent") ||
+        composition_tool_delegates(tools[[content@name]])
+    },
+    logical(1)
+  )
+  delegation_positions <- which(is_delegation)
+  if (!length(delegation_positions)) {
     return(alone)
   }
-  # A later reply may use the same call IDs again.
+  delegations <- requests[delegation_positions]
+
   round <- private$current_run_state$request_number
-  served <- lapply(private$tool_call_records, function(record) {
-    if (
-      identical(record$request_number, round) &&
-        (isTRUE(record$delegation_funded) || isTRUE(record$end_seen))
-    ) {
-      record$tool_call_id
+  current_record <- Find(
+    function(record) identical(record$tool_call_id, tool_call_id),
+    rev(private$tool_call_records)
+  )
+  current_pos <- current_record$reply_position %||% NA_integer_
+  if (is.na(current_pos)) {
+    ids <- vapply(delegations, function(request) request@id, character(1))
+    idx <- match(tool_call_id, ids)
+    if (is.na(idx)) {
+      return(alone)
     }
-  })
-  waiting <- delegations[-position][!ids[-position] %in% unlist(served)]
+    current_pos <- delegation_positions[[idx]]
+  }
+  if (!current_pos %in% delegation_positions) {
+    return(alone)
+  }
+  served_positions <- unlist(lapply(
+    private$tool_call_records,
+    function(record) {
+      if (
+        identical(record$request_number, round) &&
+          (isTRUE(record$delegation_funded) || isTRUE(record$end_seen)) &&
+          !is.na(record$reply_position %||% NA_integer_)
+      ) {
+        record$reply_position
+      }
+    }
+  ))
+  waiting_mask <- delegation_positions != current_pos &
+    !delegation_positions %in% served_positions
+  waiting <- delegations[waiting_mask]
   background <- sum(vapply(
     waiting,
     function(request) composition_tool_starts_background(tools[[request@name]]),

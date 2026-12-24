@@ -101,7 +101,10 @@ refuse_not_run_call <- function(state, request, reason) {
       is_nonempty_string(request@id)
   ) {
     refused <- state$not_run_calls %||% list()
-    refused[[request@id]] <- reason
+    refused[[length(refused) + 1L]] <- list(
+      key = tool_request_key(request),
+      reason = reason
+    )
     state$not_run_calls <- refused
   }
   ellmer::tool_reject(reason)
@@ -119,11 +122,15 @@ mark_not_run_result <- function(state, content) {
   ) {
     return(content)
   }
-  id <- content@request@id
-  reason <- if (is_nonempty_string(id) && id %in% names(refused)) {
-    refused[[id]]
-  }
-  if (is.null(reason) || !endsWith(content@error, reason)) {
+  key <- tool_request_key(content@request)
+  matched <- any(vapply(
+    refused,
+    function(entry) {
+      identical(entry$key, key) && endsWith(content@error, entry$reason)
+    },
+    logical(1)
+  ))
+  if (!matched) {
     return(content)
   }
   extra <- content@extra

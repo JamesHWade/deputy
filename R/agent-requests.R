@@ -468,15 +468,83 @@ record_model_failure <- function(agent, condition, structured = FALSE) {
 
 # Only transport failures known to be transient qualify. Authentication,
 # validation, callbacks, and arbitrary application errors are terminal.
+unbilled_fallback_http_error <- function(condition) {
+  any(vapply(
+    c(408L, 429L, 500L, 502L, 503L, 504L),
+    function(status) {
+      inherits(condition, paste0("httr2_http_", status))
+    },
+    logical(1)
+  ))
+}
+
 fallback_transport_error <- function(condition) {
   inherits(condition, "httr2_failure") ||
-    any(vapply(
-      c(408L, 429L, 500L, 502L, 503L, 504L),
-      function(status) {
-        inherits(condition, paste0("httr2_http_", status))
-      },
-      logical(1)
-    ))
+    unbilled_fallback_http_error(condition)
+}
+
+# Usage for a failed attempt before fallback. A request the provider refused
+# outright (408/429/5xx before any output) was not billed, so its missing cost
+# counts as zero while still counting the request and keeping any earlier
+# external usage intact. A dropped connection may have been billed, so its cost
+# stays unknown.
+fallback_attempt_usage <- function(private, condition) {
+  usage <- private$current_run_usage()
+  if (!unbilled_fallback_http_error(condition)) {
+    return(usage)
+  }
+  baseline <- private$current_usage_baseline %||% AgentUsage()
+  apply_model_price(private$.chat, private$.prices, baseline$requests)
+  current <- agent_usage_snapshot(private$.chat)
+  requests <- as.integer(max(
+    current$requests - baseline$requests,
+    private$current_outer_requests
+  ))
+  attempt <- agent_usage_difference(
+    current,
+    baseline,
+    tool_calls = run_tool_calls(private),
+    requests = requests
+  )
+  current_costs <- attr(current, "provider_cost_records", exact = TRUE)
+  baseline_costs <- attr(baseline, "provider_cost_records", exact = TRUE)
+  unbilled_only <- FALSE
+  if (
+    is.na(attempt$cost_usd) &&
+      requests >= 1L &&
+      !is.null(current_costs) &&
+      !is.null(baseline_costs) &&
+      length(current_costs) >= length(baseline_costs)
+  ) {
+    added_costs <- if (length(current_costs) > length(baseline_costs)) {
+      current_costs[(length(baseline_costs) + 1L):length(current_costs)]
+    } else {
+      numeric()
+    }
+    cost_summary <- provider_cost_summary(
+      data.frame(cost = added_costs),
+      expected_records = requests
+    )
+    last_missing <- length(added_costs) < requests ||
+      (length(added_costs) == requests &&
+        (is.na(added_costs[[requests]]) || !is.finite(added_costs[[requests]])))
+    unbilled_only <- identical(cost_summary$missing, 1L) && isTRUE(last_missing)
+  }
+  if (isTRUE(unbilled_only)) {
+    attempt <- AgentUsage(
+      requests = attempt$requests,
+      tool_calls = attempt$tool_calls,
+      input_tokens = attempt$input_tokens,
+      output_tokens = attempt$output_tokens,
+      cached_tokens = attempt$cached_tokens,
+      cost_usd = attempt$known_cost_usd,
+      known_cost_usd = attempt$known_cost_usd
+    )
+  }
+  agent_usage_add(
+    attempt,
+    private$current_external_usage %||% AgentUsage()
+  )
 }
 
 # Chats that send the same kind of request. ellmer gives a provider with more
@@ -592,7 +660,7 @@ try_chat_fallback <- function(agent, condition, messages) {
     return(NULL)
   }
 
-  usage <- private$current_run_usage()
+  usage <- fallback_attempt_usage(private, condition)
   status <- usage_limit_status(usage, state$limits, require_followup = TRUE)
   if (!is.null(status)) {
     private$mark_usage_limit(status)

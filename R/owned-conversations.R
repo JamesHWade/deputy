@@ -707,7 +707,9 @@ continue_conversation_async <- function(
         run_context = record$run_context
       )
   })
-  promises::finally(settled, cleanup)
+  final <- promises::finally(settled, cleanup)
+  track_subagent_promise(op, id, final)
+  final
 }
 
 # Raises the count limits of the conversation's running task by `increment`,

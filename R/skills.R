@@ -117,7 +117,7 @@ skill_load <- function(path, check_requirements = TRUE) {
   # Create skill object
   skill <- Skill(
     name = meta$name %||% basename(path),
-    version = meta$version %||% "0.0.0",
+    version = normalize_yaml_skill_version(meta$version) %||% "0.0.0",
     description = meta$description,
     prompt = prompt,
     tools = tools,
@@ -157,6 +157,23 @@ warn_unmet_skill_requirements <- function(skill) {
   invisible(req_check)
 }
 
+# YAML reads an unquoted `version: 1.0` as a number. Keep whole doubles with
+# one decimal place (1.0 -> "1.0") and integers as plain digits (1 -> "1").
+normalize_yaml_skill_version <- function(version) {
+  if (
+    is.numeric(version) &&
+      length(version) == 1L &&
+      !is.na(version) &&
+      is.finite(version)
+  ) {
+    if (is.double(version) && version == floor(version)) {
+      return(format(version, nsmall = 1L, trim = TRUE, scientific = FALSE))
+    }
+    return(format(version, trim = TRUE, scientific = FALSE))
+  }
+  version
+}
+
 load_skill_from_markdown <- function(path) {
   parsed <- parse_markdown_frontmatter(path)
   meta <- parsed$meta %||% list()
@@ -164,7 +181,7 @@ load_skill_from_markdown <- function(path) {
 
   skill <- Skill(
     name = meta$name %||% tools::file_path_sans_ext(basename(path)),
-    version = meta$version %||% "0.0.0",
+    version = normalize_yaml_skill_version(meta$version) %||% "0.0.0",
     description = meta$description,
     prompt = prompt,
     tools = list(),
@@ -437,21 +454,29 @@ parse_markdown_frontmatter <- function(path) {
   }
 
   # Adjust for offset (lines[-1])
-  end_idx <- end_idx[1] + 1
-  meta_lines <- lines[2:(end_idx - 1)]
-  body_lines <- lines[(end_idx + 1):length(lines)]
+  end_idx <- end_idx[1] + 1L
+  meta_lines <- if (end_idx > 2L) lines[2:(end_idx - 1L)] else character()
+  body_lines <- if (end_idx < length(lines)) {
+    lines[(end_idx + 1L):length(lines)]
+  } else {
+    character()
+  }
 
-  rlang::check_installed("yaml", reason = "to parse skill YAML frontmatter")
-  meta <- tryCatch(
-    yaml::read_yaml(text = paste(meta_lines, collapse = "\n")),
-    error = function(e) {
-      cli::cli_warn(c(
-        "Failed to parse YAML frontmatter in {.path {path}}",
-        "x" = "{conditionMessage(e)}"
-      ))
-      list()
-    }
-  )
+  meta <- if (length(meta_lines) == 0L) {
+    list()
+  } else {
+    rlang::check_installed("yaml", reason = "to parse skill YAML frontmatter")
+    tryCatch(
+      yaml::read_yaml(text = paste(meta_lines, collapse = "\n")),
+      error = function(e) {
+        cli::cli_warn(c(
+          "Failed to parse YAML frontmatter in {.path {path}}",
+          "x" = "{conditionMessage(e)}"
+        ))
+        list()
+      }
+    )
+  }
 
   list(
     meta = meta %||% list(),

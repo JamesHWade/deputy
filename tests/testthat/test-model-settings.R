@@ -487,7 +487,7 @@ test_that("a text stream mixes summaries with the answer", {
 
   text <- paste(coro::collect(agent$stream("Which files?")), collapse = "")
   expect_match(text, "Reading the list.*Two files")
-  expect_match(answer_text(agent), "Reading the list.*Two files")
+  expect_equal(answer_text(agent), "Two files.")
 
   agent$chat("Which files?")
   expect_equal(answer_text(agent), "Two files.")

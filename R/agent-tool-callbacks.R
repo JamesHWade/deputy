@@ -44,7 +44,10 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       private$tool_call_records[[record$record_index]]$polling <-
         isTRUE(tool_annotations$polling_hint)
       if (!isTRUE(record$start_seen)) {
-        private$record_run_event(private$tool_start_event(extracted))
+        private$record_run_event(private$tool_start_event(
+          extracted,
+          record = record
+        ))
       }
 
       # A denied call gets the same note as a failed one when the model keeps
@@ -105,7 +108,8 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           private$pause_for_approval(
             request,
             usage_limit_message(time_status),
-            kind = "budget"
+            kind = "budget",
+            record = record
           )
         }
         private$mark_usage_limit(time_status)
@@ -140,7 +144,8 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           private$pause_for_approval(
             request,
             usage_limit_message(limit_status),
-            kind = "budget"
+            kind = "budget",
+            record = record
           )
         }
         private$mark_usage_limit(limit_status)
@@ -247,7 +252,11 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         ) {
           perm_result <- PermissionResultAllow()
         } else {
-          private$pause_for_approval(request, perm_result$reason)
+          private$pause_for_approval(
+            request,
+            perm_result$reason,
+            record = record
+          )
         }
       }
 
@@ -292,7 +301,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             private$.file_checkpoints$before_tool(
               tool_name,
               tool_input,
-              provider_tool_call_id %||% record$tool_call_id
+              record$tool_call_id
             ),
             deputy_file_checkpoint_error = function(e) {
               private$notify(
@@ -469,7 +478,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       ) {
         tryCatch(
           private$.file_checkpoints$after_tool(
-            extracted$provider_tool_call_id %||% record$tool_call_id,
+            record$tool_call_id,
             is.null(extracted$tool_error)
           ),
           deputy_file_checkpoint_error = function(e) {
@@ -544,7 +553,10 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
           if (run_over() || isTRUE(abandoned)) {
             return(invisible(NULL))
           }
-          private$record_run_event(private$tool_end_event(extracted))
+          private$record_run_event(private$tool_end_event(
+            extracted,
+            record = record
+          ))
 
           calls <- private$count_tool_result(
             record$record_index,
@@ -729,6 +741,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         native_tool = !is.null(registered_tool) &&
           is_native_tool(registered_tool),
         provider_tool_call_id = provider_tool_call_id,
+        request_key = tool_request_key(request),
         tool_identity_error = tool_identity_error,
         called_through = called_on_request(request),
         call_problem = on_request_problem(request, registered)
@@ -815,11 +828,22 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         object = result
       )
 
+      request_key <- tryCatch(
+        if (
+          !is.null(result@request) &&
+            inherits(result@request, "ellmer::ContentToolRequest")
+        ) {
+          tool_request_key(result@request)
+        },
+        error = function(e) NULL
+      )
+
       list(
         tool_name = tool_name,
         tool_result = tool_result,
         tool_error = tool_error,
-        provider_tool_call_id = provider_tool_call_id
+        provider_tool_call_id = provider_tool_call_id,
+        request_key = request_key
       )
     }
   )
