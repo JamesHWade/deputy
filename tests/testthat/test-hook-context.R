@@ -200,12 +200,13 @@ test_that("a request limit counts and stops the same with hook context", {
   model <- local_wire_model("claude", replies)
   agent <- Agent$new(model$chat(), tools = list(wire_tool()))
   agent$add_hook(context_hook("PostToolUse", "Mind the gap."))
-  result <- agent$run_sync("Go", usage_limits = UsageLimits(max_requests = 1))
+  limits <- UsageLimits(max_requests = 1, on_exceed = "stop")
+  result <- agent$run_sync("Go", usage_limits = limits)
   expect_identical(result$stop_reason, "request_limit")
   expect_identical(result$usage$requests, 1L)
   expect_length(model$bodies(), 1L)
   # Not lost: the results are kept and the context waits for the next message.
-  agent$run_sync("Go on", usage_limits = UsageLimits(max_requests = 1))
+  agent$run_sync("Go on", usage_limits = limits)
   expect_identical(
     wire_user_text(model$bodies()[[2]]),
     c("Go", labelled("Mind the gap."), "Go on")

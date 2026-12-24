@@ -193,10 +193,10 @@ test_that("every permission check and hook refuses a call by the real name", {
     )
   )
   reasons <- c(
-    denylist = "Tool not allowed by denylist: weather_forecast",
-    allowlist = "Tool not in allowlist: weather_forecast",
-    readonly = "readonly mode requires a known read tool",
-    lookup = "Tool not allowed by denylist: call_tool",
+    denylist = "`weather_forecast` is not allowed: it is on the tool_denylist",
+    allowlist = "`weather_forecast` is not allowed: it is not on the tool_allow",
+    readonly = "`weather_forecast` is not allowed: this agent is in readonly",
+    lookup = "`call_tool` is not allowed: it is on the tool_denylist",
     can_use_tool = "Not today",
     hook = "Not today"
   )
@@ -260,7 +260,10 @@ test_that("search works in every mode, and allowing a tool by name lets it run",
     permissions = Permissions(tool_denylist = "search_tools")
   )
   suppressWarnings(agent$run_sync("Go"))
-  expect_match(tool_message(server, 2L), "denylist: search_tools")
+  expect_match(
+    tool_message(server, 2L),
+    "`search_tools` is not allowed: it is on the tool_denylist"
+  )
 })
 
 test_that("a file tool on request keeps its path rules", {

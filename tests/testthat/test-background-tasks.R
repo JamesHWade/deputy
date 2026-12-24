@@ -1665,7 +1665,7 @@ test_that("a lead with no request left does not wait", {
       ),
       analyst_tools = list(gated_tool("load_measurements", gate, "data")),
       lead_limits = UsageLimits(max_requests = 3, on_exceed = on_exceed),
-      task_limits = UsageLimits(max_requests = 1),
+      task_limits = UsageLimits(max_requests = 1, on_exceed = "stop"),
       .local_envir = parent.frame()
     )
     release_when(gate, function() {
@@ -1723,7 +1723,7 @@ test_that("what running tasks have set aside does not end the wait", {
     ),
     reviewer_tools = list(gated_tool("read_draft", gates$reviewer, "draft")),
     lead_limits = UsageLimits(max_requests = 8),
-    task_limits = UsageLimits(max_requests = 3)
+    task_limits = UsageLimits(max_requests = 3, on_exceed = "stop")
   )
   lead <- setup$lead
   on_background_wait(lead, function(...) gates$analyst$release())
@@ -1773,7 +1773,7 @@ test_that("a cancelled task gives its budget back before the lead goes on", {
     analyst_tools = list(gated_tool("load_measurements", gates$analyst, "4.1")),
     reviewer_tools = list(gated_tool("read_draft", gates$reviewer, "draft")),
     lead_limits = UsageLimits(max_requests = 9, on_exceed = "stop"),
-    task_limits = UsageLimits(max_requests = 3)
+    task_limits = UsageLimits(max_requests = 3, on_exceed = "stop")
   )
   lead <- setup$lead
   on_background_wait(lead, function(...) gates$reviewer$release())
@@ -1818,6 +1818,7 @@ test_that("a structured result is made after the tasks are back", {
       ),
       analyst_tools = list(gated_tool("load_measurements", gate, "data")),
       lead_limits = lead_limits,
+      task_limits = UsageLimits(max_requests = 3, on_exceed = "stop"),
       .local_envir = parent.frame()
     )
     on_background_wait(setup$lead, function(...) gate$release())

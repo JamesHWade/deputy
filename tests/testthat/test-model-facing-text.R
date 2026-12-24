@@ -231,12 +231,14 @@ test_that("a call over a limit is said not to have run, without the counts", {
 })
 
 test_that("a subagent is not told its lead's own limit as its reason", {
-  # The lead's `look` keeps returning the same result while its scout works,
-  # so the lead wraps up as a tool loop, and the scout with it.
+  # The lead's `look` keeps returning the same result. It does so for the fifth
+  # time while the scout works, so the lead wraps up as a tool loop, and the
+  # scout with it.
+  look <- runtime_reply(tool = "look", arguments = list(task = "Search."))
   reply <- runtime_reply(
     tool = "look",
     arguments = list(task = "Search."),
-    calls = 12L
+    calls = 2L
   )
   reply$body <- sub(
     "\"name\":\"look\"",
@@ -244,12 +246,16 @@ test_that("a subagent is not told its lead's own limit as its reason", {
     reply$body,
     fixed = TRUE
   )
-  lead_server <- local_runtime_server(list(reply, runtime_reply("Lead done.")))
+  lead_server <- local_runtime_server(c(
+    rep(list(look), 4L),
+    list(reply, runtime_reply("Lead done."))
+  ))
   scout_server <- local_runtime_server(list(
     runtime_reply(tool = "search"),
     runtime_reply("Partial.")
   ))
   started <- FALSE
+  looks <- 0L
   when <- function(ready, value) {
     promises::promise(function(resolve, reject) {
       check <- function() {
@@ -261,13 +267,16 @@ test_that("a subagent is not told its lead's own limit as its reason", {
   lead <- Agent$new(
     runtime_chat(lead_server),
     tools = list(ellmer::tool(
-      function(task) when(function() started, "same"),
+      function(task) {
+        looks <<- looks + 1L
+        when(function() started || looks < 5L, "same")
+      },
       name = "look",
       description = "Look",
       arguments = list(task = ellmer::type_string())
     )),
     permissions = permissions_full(),
-    usage_limits = UsageLimits(max_requests = 9, on_exceed = "wrap_up")
+    usage_limits = UsageLimits(max_requests = 20, on_exceed = "wrap_up")
   )
   wrapping_up <- function() {
     !is.null(lead$.__enclos_env__$private$current_run_state$wrap_up_pending)

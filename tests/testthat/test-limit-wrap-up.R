@@ -530,13 +530,14 @@ test_that("a lead keeps its own answer request when its subagents wrap up", {
 
     result <- lead$run_sync("Review the findings")
 
-    # Two of the lead's three requests are left for the first reviewer: one
-    # to work with and one to answer. A second at the same time gets none.
+    # Two of the lead's three requests are left. One reviewer has one to work
+    # with and one to answer. Two get one each: the first stops hard at its
+    # limit, and the second needs no more.
     expect_length(child_server$requests(), 2L)
     views <- lead$list_subagents()
     expect_identical(
       views$stop_reason,
-      rep("request_limit", if (concurrent) 2L else 1L)
+      c("request_limit", if (concurrent) "complete")
     )
     # The lead still answers, one request past its limit in all.
     expect_identical(result$stop_reason, "request_limit")
@@ -975,7 +976,8 @@ test_that("a specialist task waiting its turn is not started once a wrap-up is a
   owner <- Agent$new(
     runtime_chat(lead_server),
     permissions = permissions_full(),
-    usage_limits = UsageLimits(max_requests = 5),
+    # The two questions share what is left.
+    usage_limits = UsageLimits(max_requests = 11),
     delegation_disclosure = DelegationDisclosure(authorize = function(...) TRUE)
   )
   child <- Agent$new(

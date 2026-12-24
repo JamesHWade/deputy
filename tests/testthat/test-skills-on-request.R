@@ -210,7 +210,7 @@ test_that("read-only mode still refuses another tool named load_skill", {
   )
   expect_warning(
     suppressMessages(agent$run_sync("Review this")),
-    "readonly mode requires a known read tool"
+    "`load_skill` is not allowed: this agent is in readonly mode"
   )
   expect_false(ran)
 })
