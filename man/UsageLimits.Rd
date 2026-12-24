@@ -11,7 +11,7 @@ UsageLimits(
   max_output_tokens = NULL,
   max_total_tokens = NULL,
   max_cost_usd = NULL,
-  on_exceed = c("stop", "error", "wrap_up"),
+  on_exceed = c("wrap_up", "stop", "error"),
   on_unknown_cost = c("stop", "continue"),
   max_seconds = NULL
 )
@@ -38,15 +38,14 @@ run \code{\link[ellmer:models_update_prices]{ellmer::models_update_prices()}} fi
 unknown, the run stops with \code{"cost_unavailable"} rather than guessing,
 unless \code{on_unknown_cost = "continue"}.}
 
-\item{on_exceed}{What happens when a limit is reached. \code{"stop"} (the
-default) ends the run and returns an \link{AgentResult} whose \code{stop_reason}
-names the limit, such as \code{"request_limit"}, \code{"tool_call_limit"} or
-\code{"cost_limit"}. \code{"error"} ends the run the same way, then signals an error
-that inherits from \code{deputy_budget} (see \link{deputy-errors}). The result is
-still available from \verb{$last_run()}. \code{"wrap_up"} ends the run on the limit
-the same way as \code{"stop"}, but first makes one more request, without tools,
-so the model can answer with what it has; see the section above. Delegates
-inherit this choice.}
+\item{on_exceed}{What happens when a limit is reached. Each choice returns
+an \link{AgentResult} whose \code{stop_reason} names the limit, such as
+\code{"request_limit"}, \code{"tool_call_limit"} or \code{"cost_limit"}. \code{"wrap_up"} (the
+default) first makes one more request, without tools, so the model can
+answer with what it has. \code{"stop"} makes no further request. \code{"error"}
+stops too, then signals an error that inherits from \code{deputy_budget} (see
+\link{deputy-errors}) instead of returning the result, which is still
+available from \verb{$last_run()}.}
 
 \item{on_unknown_cost}{What happens when \code{max_cost_usd} is set and the cost
 of a response is unknown. \code{"stop"} (the default) ends the run with
@@ -73,57 +72,97 @@ tool calls, tokens, estimated cost and time. Each run starts counting from
 zero, so earlier turns in the conversation, or in a loaded session, don't
 count against it. A \code{NULL} field sets no limit.
 
-Request, tool-call and time limits are checked before each request or tool
-call. Token and cost limits can only be checked after a response arrives, so
-a run can go over them by one response. A time limit doesn't stop a request
-or tool call that is already under way, so a run can go over it by as long
-as that takes.
-}
-\section{When a limit ends a run}{
-
-By default a request, tool-call or time limit is a hard ceiling: the run
-stops and makes no further request. With \code{on_exceed = "wrap_up"}, a run that
-reaches \code{max_requests}, \code{max_tool_calls} or \code{max_seconds} before the model
-has answered gets one more request, with no tools, and a short instruction to
-answer now with what it has and say what it could not check. When the time
-limit is reached, tool calls that are running are left to finish and calls
-that have not started are refused. The same answer request follows a
-\code{"tool_loop"} stop (the model made the same tool call three times and got
-the same result each time). That request is
-made in addition to \code{max_requests}, so \strong{with \code{"wrap_up"} a run may make one
-request more than \code{max_requests}} (a run limited to 5 requests may make 6).
-It is counted in the run's usage, and its answer becomes the result's
-\code{response}. The \code{stop_reason} is still the limit's, and the result's
-\code{ending$wrapped_up} is \code{TRUE}. Token and cost limits never get this
-request: a run that has reached \code{max_input_tokens}, \code{max_output_tokens},
-\code{max_total_tokens} or \code{max_cost_usd}, or that has less room left under
-\code{max_input_tokens} or \code{max_total_tokens} than its conversation is estimated
-to take, ends at once, because the extra request is what those limits
-exist to prevent. The same goes for a run
-inside a delegation graph or tree whose shared budget is spent, for
-structured-output runs, for a run that has answered, and for a run that was
-stopped for another reason. Subagents, specialists and background tasks
-inherit the lead's \code{on_exceed}. Setting \code{"wrap_up"} on a graph applies to its
-routes. A lead's request count includes its delegates' wrap-up requests
-and can exceed its own \code{max_requests} by at most one. An explicit
-hard request, tool-call or time limit on an agent, retained conversation or
-background task still applies. If the extra request fails, the run still
-ends on the limit.
-
-\code{Agent$request_wrap_up()} asks for the same answer request at a time the
-host chooses, whatever \code{on_exceed} is. It wins over request, tool-call and
-time limits: with any \code{on_exceed}, including \code{"error"}, the run answers
-and ends with \code{"wrap_up_requested"}, even when the answer request takes it
-past \code{max_requests}, and no error is signalled. Token and cost limits stay
-hard: a run that reaches one, before or after the host asks, ends on it
-without the answer request, and with \code{on_exceed = "error"} signals the
-error.
+When a run reaches a request, tool-call or time limit, the model gets one
+more request, without tools, to answer with what it has. Set
+\code{on_exceed = "stop"} for a hard stop.
 
 Limits passed to \code{Agent$new()} apply to every run. Limits passed to a single
 run take any \code{NULL} field from the agent's limits, so they can't remove a
 limit the agent sets. A single run keeps its own \code{on_exceed} and
 \code{on_unknown_cost}; the agent's values for those don't replace them. Subagent
 runs are also capped by what is left of the lead's budget.
+}
+\section{When a limit ends a run}{
+
+With \code{on_exceed = "wrap_up"}, the default, a run that reaches
+\code{max_requests}, \code{max_tool_calls} or \code{max_seconds} before the model has
+answered starts no more tool calls and lets the ones that are running
+finish. The model then gets one more request, with no tools, and a short
+instruction to answer now with what it has and say what it could not check.
+Its answer becomes the result's \code{response}. The \code{stop_reason} still names
+the limit, and \code{ending$wrapped_up} is \code{TRUE}.
+
+Some runs end without that request:
+\itemize{
+\item a run that reaches \code{max_input_tokens}, \code{max_output_tokens},
+\code{max_total_tokens} or \code{max_cost_usd}, or that has less left under a token
+limit than its conversation is estimated to take. The extra request is
+what those limits are there to prevent.
+\item a run in a delegation graph that has spent the graph's budget.
+\item a run with a structured output \code{type}, a task of
+\code{LeadAgent$parallel_delegate()}, and a run of an agent with an
+\code{approval_dir}, which pauses for approval when it can.
+\item a run that has answered, or that was stopped for another reason.
+}
+
+If the extra request fails, the run still ends on the limit.
+
+\code{Agent$request_wrap_up()} asks for the same answer at a time the host
+chooses, whatever \code{on_exceed} is. It wins over request, tool-call and time
+limits: the run answers and ends with \code{"wrap_up_requested"}, even past
+\code{max_requests}, and with \code{on_exceed = "error"} no error is signaled. Token
+and cost limits stay hard.
+}
+
+\section{How far a run can go past a limit}{
+
+\itemize{
+\item \code{max_requests}: by one request with \code{"wrap_up"}, so a run limited to 5 may
+make 6. With \code{"stop"} or \code{"error"}, not at all. All of them count in the
+run's usage. Subagents and background tasks don't add to this: a lead
+and everything it delegates stay within the lead's limit plus one.
+\item \code{max_tool_calls}: no call past the limit runs. A refused call still
+counts in \code{usage$tool_calls}.
+\item Token and cost limits: by one response, because usage is known only when
+the response arrives. When subagents or background tasks run at the same
+time, each of them can go over by one response.
+\item \code{max_seconds}: by as long as the request or tool call under way takes.
+With \code{"wrap_up"}, the run waits at most a minute for running calls
+(\code{options(deputy.wrap_up_grace = )}, in seconds), and then the answer
+request takes its own time.
+}
+}
+
+\section{Repeated tool calls}{
+
+When the same tool call returns the same result three times in a row, the
+model is told so in that result, and again at the fourth. At the fifth, the
+run ends with \code{"tool_loop"}, and with \code{"wrap_up"} the model answers first,
+as it does for a limit. Identical calls in one response count once.
+
+A tool that is meant to be called again until something changes, such as
+one that reads a job's status, can say so with \code{polling_hint = TRUE} in its
+\code{\link[ellmer:tool_annotations]{ellmer::tool_annotations()}}. Its calls are never counted as repeats. The
+run's limits still apply to them.
+}
+
+\section{Subagents}{
+
+A \link{LeadAgent}'s subagents use the lead's \code{on_exceed}. Each gets what is
+left of the lead's budget, less the request the lead keeps for its own
+answer. Retained agents, background tasks and graph routes have limits of
+their own. The lowest of the limits that apply to a task counts, and a task
+stops hard when that limit was set with \code{"stop"}. \code{"stop"} on a delegation
+graph applies to all its routes.
+}
+
+\section{Telling the model its limits}{
+
+The model is told when it is time to answer, not what its limits are or how
+much is left. A running count can make a model cut its work short. If the
+model should plan around a limit, say so in the task or the system prompt,
+for example "You can make about 10 searches, so start with the most useful
+ones."
 
 The object is read-only: read fields with \code{$} and create a new one to change
 a limit.
@@ -132,7 +171,9 @@ a limit.
 \examples{
 UsageLimits(max_requests = 5, max_tool_calls = 10)
 UsageLimits(max_cost_usd = 0.25, on_exceed = "error")
-UsageLimits(max_seconds = 600, on_exceed = "wrap_up")
+# A hard stop: no answer request
+UsageLimits(max_requests = 5, on_exceed = "stop")
+UsageLimits(max_seconds = 600)
 }
 \seealso{
 \code{Agent$request_wrap_up()} to end a run with an answer at a time of

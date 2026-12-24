@@ -439,7 +439,7 @@ test_that("run-level usage overrides keep unspecified agent defaults", {
   expect_identical(start$usage_limits$max_tool_calls, 2L)
   expect_identical(start$usage_limits$max_output_tokens, 200L)
   expect_equal(start$usage_limits$max_cost_usd, 0.25)
-  expect_identical(start$usage_limits$on_exceed, "stop")
+  expect_identical(start$usage_limits$on_exceed, "wrap_up")
 
   collect_agent_events(generator)
 })

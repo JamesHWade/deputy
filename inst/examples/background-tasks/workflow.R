@@ -134,8 +134,8 @@ background_example <- function(fixture) {
   lead$register_tools(background_tools(
     lead,
     agents = handles,
-    # Each task may make three requests. They are set aside from the lead's 24
-    # while the task runs.
+    # Each task may make three requests, and one more to answer if it reaches
+    # that limit. All four are set aside from the lead's 24 while it runs.
     usage_limits = UsageLimits(max_requests = 3),
     descriptions = c(
       analyst = "Analyzes batch measurements",

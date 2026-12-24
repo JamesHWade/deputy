@@ -80,12 +80,12 @@ deputy/
 │   ├── run-ending.R        # RunEnding values and the stop-reason mapping
 │   ├── run-usage.R         # Run accounting, usage enforcement and fail-closed limits
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
-│   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling
+│   ├── limit-wrap-up.R     # Answer request at a limit (the default) and cut-off answer handling
 │   ├── wrap-up-results.R   # Offloaded results given in full to the wrap-up answer request
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up
 │   ├── wrap-up-handback.R  # What a run stopped before it answered hands back
 │   ├── run-instruction.R   # ContentRunInstruction: user messages Deputy writes itself
-│   ├── stall-detection.R   # Canonical repeated-tool progress signal
+│   ├── stall-detection.R   # Repeated tool results: the note to the model, then the stop
 │   ├── permissions.R       # S7 permission configuration and public evaluation
 │   ├── permission-evaluation.R # Internal tool gating and capability evaluation
 │   ├── permission-policy.R # Permission modes, capability intersections and path policy

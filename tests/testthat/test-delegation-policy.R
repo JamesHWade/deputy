@@ -239,7 +239,8 @@ test_that("sub-agents inherit remaining lead run budgets", {
 
   private$reserve_delegation_usage("delegation-one", child$usage_limits)
   sibling_limits <- private$derive_subagent_usage_limits(definition)
-  expect_identical(sibling_limits$max_requests, 1L)
+  # Of the 4 requests left, the child may use its 3 and one more to answer.
+  expect_identical(sibling_limits$max_requests, 0L)
   expect_identical(sibling_limits$max_tool_calls, 0L)
   expect_identical(sibling_limits$max_total_tokens, 0L)
   expect_identical(sibling_limits$max_cost_usd, 0)

@@ -187,15 +187,18 @@ The lead and its tasks now spend at the same time, so each task's
 the task finishes, what it didn't use is returned and what it did use is
 added to the run's usage. While a task runs, the lead's own requests and tool
 calls can't use what is set aside. The lead and its tasks together therefore
-stay within the run's request and tool-call limits, and `result$usage`
-includes every task.
+stay within the run's request and tool-call limits, plus the one request the
+lead may make to answer at its limit, and `result$usage` includes every task.
 
-Three things follow:
+Four things follow:
 
+- A task that reaches its request limit makes one more request, to answer with
+  what it has, and that request is set aside too: a task limited to 5 requests
+  sets aside 6. Give the tasks `on_exceed = "stop"` if they shouldn't.
 - A `task_start` that would leave the lead nothing under one of its run's
   limits is refused, and the model is told why. With a lead limited to 30
-  requests and 10 set aside per task, the model can have two tasks pending
-  and still make requests of its own, but not three.
+  requests and tasks limited to 9, which set aside 10 each, the model can have
+  two tasks pending and still make requests of its own, but not three.
 - Give `usage_limits` a value for each limit the lead's run has. If the lead
   has a `max_tool_calls` and the tasks don't, a task could use all of it, so
   every start is refused.

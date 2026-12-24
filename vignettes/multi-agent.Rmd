@@ -173,7 +173,9 @@ Subagents spend from the lead run's budget. Each delegated task gets whatever
 is left of the lead's `UsageLimits`, further capped by the definition's
 `max_requests`, and its usage is added to the lead's `result$usage`. When the
 model delegates several tasks at once, each reserves its share before it
-starts, so together they can't overspend.
+starts, so together they can't overspend. A subagent that reaches its limit
+answers with what it has, like any other run, and the lead always keeps one
+request back so that it can answer too.
 
 A few things subagents can't do. They can't use tools that run on the
 provider's side, because Deputy can't check those calls. They can't pause for
@@ -227,8 +229,8 @@ One failure doesn't discard the other answers, so check `status` before using
 them. `max_active` sets how many run at once; the batch works through the tasks
 in waves of that size. Request limits are reserved before each wave starts, and
 token and cost limits are split across it, so a wave can overshoot a token or
-cost limit by up to one response per subagent. With the default
-`on_exceed = "stop"`, a limit returns the answers so far.
+cost limit by up to one response per subagent. A batch that reaches a limit
+returns the answers so far; with `on_exceed = "error"` it signals an error.
 
 In Shiny, use `parallel_delegate_async()`, which returns a promise.
 `lead$interrupt()` stops tasks that haven't started and asks running ones to

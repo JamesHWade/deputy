@@ -308,7 +308,8 @@ lead_parallel_delegate_async <- coro::async(function(
       break
     }
     remaining <- private$derive_subagent_usage_limits(
-      agent_definition("batch", "Batch allocation", "Respond once.")
+      agent_definition("batch", "Batch allocation", "Respond once."),
+      answers = FALSE
     )
     wave_size <- min(
       selected$max_active,

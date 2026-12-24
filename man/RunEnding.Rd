@@ -46,9 +46,9 @@ unknown, as the cost is for \code{"cost_unavailable"}.}
 \item{limit}{The figure the limit allowed, or \code{NULL}.}
 
 \item{wrapped_up}{\code{TRUE} if the model answered in the extra request that a
-request, tool-call or time limit or a tool loop allows when
-\code{on_exceed = "wrap_up"}, or that \verb{$request_wrap_up()} asks for, \code{FALSE}
-(the default) otherwise.}
+request, tool-call or time limit or a tool loop allows unless
+\code{on_exceed} is \code{"stop"} or \code{"error"}, or that \verb{$request_wrap_up()} asks
+for, \code{FALSE} (the default) otherwise.}
 
 \item{finish_reason}{The provider's finish reason, as ellmer names it: one
 of \code{"max_tokens"}, \code{"context_window"} or \code{"content_filter"}.}
@@ -73,9 +73,8 @@ and \code{reason} is the reason they gave.
 \code{actual} and \code{limit} give the \link{UsageLimits} field, the figure reached and
 the figure allowed, when the limit has them. \code{wrapped_up} is \code{TRUE} when
 the model was given one more request, without tools, to answer with what
-it had (with \code{on_exceed = "wrap_up"}, or after \verb{$request_wrap_up()}), and
-the result's \code{response} is that answer (see \link{UsageLimits}). A run ended
-by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
+it had, and the result's \code{response} is that answer (see \link{UsageLimits}).
+A run ended by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
 \item \code{RunEndingCutOff}: the provider cut the answer short. \code{finish_reason} says
 why. The result's \code{stop_reason} is still \code{"complete"}, since the run was
 not stopped.

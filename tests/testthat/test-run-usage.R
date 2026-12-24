@@ -148,7 +148,7 @@ test_that("per-run limits inherit unspecified agent defaults", {
   expect_identical(merged$max_tool_calls, 2L)
   expect_identical(merged$max_output_tokens, 200L)
   expect_equal(merged$max_cost_usd, 0.25)
-  expect_identical(merged$on_exceed, "stop")
+  expect_identical(merged$on_exceed, "wrap_up")
   expect_identical(defaults$max_tool_calls, NULL)
   expect_identical(override$max_requests, NULL)
   expect_identical(
@@ -494,7 +494,7 @@ test_that("usage limit defaults use the native request limit", {
 
   expect_identical(limits$max_requests, 25L)
   expect_null(limits$max_cost_usd)
-  expect_equal(limits$on_exceed, "stop")
+  expect_equal(limits$on_exceed, "wrap_up")
 })
 
 test_that("AgentUsage carries the known cost", {

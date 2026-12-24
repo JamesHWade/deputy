@@ -269,6 +269,14 @@ portable_error_classes <- c(
   "condition"
 )
 
+# An error with only its message, or another one, and the classes above.
+plain_condition <- function(error, message = conditionMessage(error)) {
+  structure(
+    list(message = message, call = NULL),
+    class = union(intersect(class(error), portable_error_classes), "condition")
+  )
+}
+
 # Tool errors as plain conditions with their message. An error raised inside
 # Shiny carries its call stacks as attributes, and rlang errors carry a
 # backtrace; chat history stores turns as JSON and can't read those calls back,
@@ -280,14 +288,7 @@ portable_tool_errors <- function(turns) {
       inherits(content@error, "condition")
   }
   plain <- function(content) {
-    error <- content@error
-    content@error <- structure(
-      list(message = conditionMessage(error), call = NULL),
-      class = union(
-        intersect(class(error), portable_error_classes),
-        "condition"
-      )
-    )
+    content@error <- plain_condition(content@error)
     content
   }
   lapply(turns, function(turn) {

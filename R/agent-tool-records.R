@@ -175,6 +175,50 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
       NULL
     },
 
+    # How many times in a row the model has now had this result for this call.
+    # Each call is counted once, by whichever sees its result first. Calls
+    # made by code in an R session or Console cell are the code's own.
+    count_tool_result = function(index, value, error) {
+      record <- private$tool_call_records[[index]]
+      if (!is.null(record$repeated)) {
+        return(record$repeated)
+      }
+      if (!is.null(record$parent_tool_call_id)) {
+        return(0L)
+      }
+      signature <- if (
+        !is.null(record$request_signature) && !isTRUE(record$polling)
+      ) {
+        tool_cycle_signature(record$request_signature, value, error)
+      }
+      request <- private$current_run_state$request_number
+      private$tool_loop <- advance_tool_loop(
+        private$tool_loop,
+        signature,
+        if (isTRUE(request > 0L)) request
+      )
+      private$tool_call_records[[index]]$repeated <- private$tool_loop$calls
+      private$tool_loop$calls
+    },
+
+    # The note that goes with this result when it is one of several the same.
+    repeated_result_note = function(tool_call_id, value = NULL, error = NULL) {
+      matches <- which(vapply(
+        private$tool_call_records,
+        function(record) identical(record$tool_call_id, tool_call_id),
+        logical(1)
+      ))
+      if (!length(matches)) {
+        return(NULL)
+      }
+      calls <- private$count_tool_result(
+        matches[[length(matches)]],
+        value,
+        error
+      )
+      if (calls >= tool_loop_note_after) tool_loop_note(calls)
+    },
+
     claim_original_tool_result = function(tool_call_id, fallback) {
       if (
         !is_nonempty_string(tool_call_id) ||

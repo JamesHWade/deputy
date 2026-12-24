@@ -237,7 +237,8 @@ prompt.}
       \item{\code{permissions}}{A \link{Permissions} policy. Defaults to
 \code{\link[=permissions_standard]{permissions_standard()}} for \code{working_dir}.}
       \item{\code{usage_limits}}{\link{UsageLimits} applied to each run separately.
-Defaults to 25 model requests per run. \code{UsageLimits()} sets no limits.}
+Defaults to 25 model requests per run, and one more to answer if the
+run reaches that. \code{UsageLimits()} sets no limits.}
       \item{\code{context_policy}}{A \link{ContextPolicy} controlling automatic compaction
 and where large tool results are stored. The default compacts the
 conversation once it passes about 32,000 tokens.}

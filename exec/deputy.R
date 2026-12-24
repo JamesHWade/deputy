@@ -19,7 +19,7 @@ tools <- "standard"
 #| short: 'P'
 permissions <- "standard"
 
-#| description: "Maximum model requests before stopping"
+#| description: "Maximum model requests before the agent answers with what it has and stops"
 #| short: 'n'
 max_requests <- 25L
 

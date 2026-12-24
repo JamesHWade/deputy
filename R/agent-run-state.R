@@ -27,8 +27,7 @@ reset_run_private_state <- function(private) {
   private$pending_delegations <- list()
   private$held_hooks <- list()
   private$original_tool_results <- list()
-  private$last_tool_cycle_signature <- NULL
-  private$consecutive_tool_cycles <- 0L
+  private$tool_loop <- NULL
   invisible(NULL)
 }
 

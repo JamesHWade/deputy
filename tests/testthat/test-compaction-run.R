@@ -387,7 +387,8 @@ test_that("stopped compaction retains settled results through save, load, and re
       permissions = permissions_full(),
       context_policy = ContextPolicy(max_tokens = 50),
       usage_limits = UsageLimits(
-        max_requests = if (outcome == "budget") 2 else 25
+        max_requests = if (outcome == "budget") 2 else 25,
+        on_exceed = "stop"
       )
     )
     if (outcome == "cancel") {

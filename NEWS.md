@@ -167,6 +167,22 @@
   model answers without tools. A subagent gets what is left of its lead's
   time; time waiting on hooks and people counts.
 
+* `UsageLimits()` now defaults to `on_exceed = "wrap_up"`. A run that reaches
+  its request, tool-call or time limit makes one more request, without tools,
+  so the model answers from the work it has done; it used to end with no
+  answer. A run limited to 5 requests can therefore make 6. Set
+  `on_exceed = "stop"` for a hard stop; token and cost limits still stop hard.
+  A lead keeps a request back for its own answer when it delegates, and a
+  background task sets aside one more request. A graph's `on_exceed = "stop"`
+  applies to its routes. A job queued before this change fails unless its
+  agents are built with `on_exceed = "stop"` (#332).
+
+* A model that repeats a tool call and keeps getting the same result is now
+  told so in the third and fourth results, and the run ends with `"tool_loop"`
+  at the fifth; it used to end at the third without a word to the model.
+  Identical calls in one response count once. A tool that polls can opt out
+  with `ellmer::tool_annotations(polling_hint = TRUE)` (#332).
+
 * With `UsageLimits(on_exceed = "wrap_up")` a run stopped for repeating the
   same tool call (`"tool_loop"`) now gets the answer request as well; it used
   to end with no answer. Background tasks are asked to wrap up and waited for,
