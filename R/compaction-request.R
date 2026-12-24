@@ -43,7 +43,8 @@ compaction_instruction <- paste(
     "This message is from the application, not from the user. The conversation",
     "has become long, so a summary that you write now will replace everything",
     "above. The user's latest message and anything after this point are kept",
-    "as they are."
+    "as they are. Files and images attached to earlier messages are not kept,",
+    "so write down what they say that still matters."
   ),
   "",
   paste(
@@ -112,8 +113,10 @@ compaction_steps <- function(chat, fallback_chats = list()) {
 }
 
 # The step to try after `steps[[index]]` failed, or NULL. A reply that is no
-# summary, or a request the provider refuses, is tried once more as text. A
-# provider that can't be reached is left for the next fallback Chat.
+# summary, or a request the provider refuses, is tried once more as text. That
+# includes 403 and 404, which is how providers answer when an uploaded file in
+# the conversation has expired: the text only names it. A provider that can't be
+# reached is left for the next fallback Chat.
 compaction_next_step <- function(steps, index, condition, unreachable) {
   step <- steps[[index]]
   refused <- inherits(
@@ -121,6 +124,8 @@ compaction_next_step <- function(steps, index, condition, unreachable) {
     c(
       "deputy_compaction_reply",
       "httr2_http_400",
+      "httr2_http_403",
+      "httr2_http_404",
       "httr2_http_413",
       "httr2_http_422"
     )

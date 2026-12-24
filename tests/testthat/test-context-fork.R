@@ -192,26 +192,38 @@ test_that("public image and document content round trips without execution", {
   )
 })
 
-test_that("provider upload handles become inert fork evidence", {
+test_that("an attached upload stays in a fork with its name and size only", {
+  upload <- ellmer::ContentUploaded(
+    uri = "file-1",
+    mime_type = "application/pdf",
+    provider = "openai",
+    extra = list(
+      private = "UPLOAD_EXTRA_SECRET",
+      filename = "report.pdf",
+      size_bytes = 2048
+    )
+  )
+  turn <- ellmer::UserTurn(list(upload))
+  for (selected in list(turn, ellmer::contents_record(turn))) {
+    fork <- context_fork_test_value(list(selected))
+    content <- context_fork_replay(fork)[[1L]]@contents[[1L]]
+    expect_s7_class(content, ellmer::ContentUploaded)
+    expect_identical(content@uri, "file-1")
+    expect_identical(
+      content@extra,
+      list(filename = "report.pdf", size_bytes = 2048)
+    )
+    expect_false("provider_upload" %in% fork$omissions)
+  }
+})
+
+test_that("provider uploads in tool results become inert fork evidence", {
   upload <- ellmer::ContentUploaded(
     uri = "file-provider-secret",
     mime_type = "application/pdf",
     provider = "openai",
     extra = list(private = "UPLOAD_EXTRA_SECRET")
   )
-  turn <- ellmer::UserTurn(list(upload))
-  for (selected in list(turn, ellmer::contents_record(turn))) {
-    fork <- context_fork_test_value(list(selected))
-    content <- context_fork_replay(fork)[[1L]]@contents[[1L]]
-    expect_s7_class(content, ellmer::ContentText)
-    expect_match(content@text, "Provider upload omitted", fixed = TRUE)
-    expect_true("provider_upload" %in% fork$omissions)
-    expect_false(grepl(
-      "file-provider-secret",
-      jsonlite::toJSON(fork$turns, auto_unbox = TRUE),
-      fixed = TRUE
-    ))
-  }
 
   request <- ellmer::ContentToolRequest(
     id = "uploaded-tool",

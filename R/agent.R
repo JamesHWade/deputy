@@ -90,7 +90,9 @@ Agent <- R6::R6Class(
     #'   request fails with a transient error (a network failure or HTTP 408,
     #'   429, 500, 502, 503 or 504) before the run has received any response or
     #'   called any tool. Each must have no turns or tools; the agent copies it
-    #'   and gives it the agent's system prompt, history and tools. Once used, a
+    #'   and gives it the agent's system prompt, history and tools. A file
+    #'   uploaded with another provider, address or credentials is replaced by a
+    #'   note that names it, because the fallback can't open it. Once used, a
     #'   fallback stays in use for later runs. Compaction summaries don't use
     #'   these; see `summary_fallback_chats` in [ContextPolicy()].
     #' @param approval_dir A directory, which must already exist, where tool
@@ -818,7 +820,9 @@ Agent <- R6::R6Class(
     #' it is interrupted. The `"stop"` event gives the reason, and `$last_run()`
     #' then returns the [AgentResult].
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param include_partial_messages If `TRUE` (the default), yield a `"text"`
@@ -868,7 +872,9 @@ Agent <- R6::R6Class(
     #' Runs `$run()` to the end and returns the [AgentResult], which holds
     #' every event.
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param include_partial_messages Passed to `$run()`. It doesn't change the
@@ -1154,6 +1160,71 @@ Agent <- R6::R6Class(
       }
       attr(out, "deputy_run_state") <- governed_run$state
       out
+    },
+
+    #' @description
+    #' Upload a file to the provider of the agent's Chat. Put the result in a
+    #' message: `agent$chat(file, "Summarize this report")` or
+    #' `agent$run_sync(list(file, "Summarize this report"))`.
+    #'
+    #' The file is stored at the provider, under the account your credentials
+    #' belong to, until it expires or you delete it. Later requests send only
+    #' its ID, but the provider reads the whole file each time and bills it as
+    #' input. A request fails if the model's context holds a file that is gone,
+    #' so let the file live as long as the conversation needs it. Uploading is
+    #' something your code does: there is no tool for it, and permissions and
+    #' hooks don't apply.
+    #'
+    #' Works with [ellmer::chat_openai()], [ellmer::chat_anthropic()] and
+    #' [ellmer::chat_google_gemini()]. With other providers, send the file in
+    #' the message, for example with [ellmer::content_pdf_file()]. See
+    #' `vignette("conversations")` for what happens to files in a long
+    #' conversation.
+    #'
+    #' @param path Path of the file.
+    #' @param mime_type The file's MIME type. If `NULL`, it is guessed from the
+    #'   file extension.
+    #' @param expires_in_h Hours until the provider deletes the file. Claude
+    #'   accepts 1 to 2160 (90 days) and OpenAI 1 to 720 (30 days); `Inf` keeps
+    #'   the file until you delete it. Gemini always deletes files after 48
+    #'   hours.
+    #' @return An [ellmer::ContentUploaded] object.
+    file_upload = function(path, mime_type = NULL, expires_in_h = 48) {
+      private$.chat$file_upload(
+        path,
+        mime_type = mime_type,
+        expires_in_h = expires_in_h
+      )
+    },
+
+    #' @description
+    #' List the files uploaded to the provider under your account, including
+    #' those your other programs uploaded.
+    #' @return A data frame with one row per file, with its `id`, `filename`,
+    #'   `mime_type`, `size_bytes`, `created_at`, `expires_at` and any columns
+    #'   specific to the provider.
+    file_list = function() {
+      private$.chat$file_list()
+    },
+
+    #' @description
+    #' Get a file you uploaded earlier, to use it in a message again.
+    #' @param id A file ID, or an [ellmer::ContentUploaded] object.
+    #' @return An [ellmer::ContentUploaded] object. Its `extra` property has the
+    #'   file's name, size and expiry time.
+    file_get = function(id) {
+      private$.chat$file_get(id)
+    },
+
+    #' @description
+    #' Delete an uploaded file from the provider. A conversation whose context
+    #' still holds the file can't go on, so start a new one or call `$compact()`
+    #' first.
+    #' @param id A file ID, or an [ellmer::ContentUploaded] object.
+    #' @return `NULL`, invisibly.
+    file_delete = function(id) {
+      private$.chat$file_delete(id)
+      invisible(NULL)
     },
 
     #' @description
@@ -1542,8 +1613,10 @@ Agent <- R6::R6Class(
     #' system prompt and tools move to the new Chat, and the agent's
     #' permissions, hooks, tool observers and usage limits keep applying.
     #' Reasoning content ([ellmer::ContentThinking]) is dropped from the
-    #' history, because each provider accepts only its own. Subagents created
-    #' after the change use the new Chat.
+    #' history, because each provider accepts only its own. A file uploaded with
+    #' `$file_upload()` can only be opened with the same provider, address and
+    #' credentials; with others, a note that names the file takes its place.
+    #' Subagents created after the change use the new Chat.
     #'
     #' To change the model within one provider, use `$set_model()`. The
     #' replaced Chat is left with no tools or tool callbacks. Callbacks you
@@ -2143,7 +2216,9 @@ Agent <- R6::R6Class(
     #'    request, the model is asked once more, with the older turns as text.
     #' 3. Replaces the older turns in the model's context with one user message:
     #'    the summary, then the user's latest message from those turns, with
-    #'    its images and files. The system prompt and tools stay as they were.
+    #'    its images and files. Files attached to earlier messages are named
+    #'    after the summary, so the model can ask for one again. The system
+    #'    prompt and tools stay as they were.
     #'
     #' With Claude, the thinking in the turns that stay is taken out of the
     #' model's context, because Claude accepts it only after the exact
@@ -2359,7 +2434,9 @@ Agent <- R6::R6Class(
     #' promise, so you can use it from async code, such as a Shiny app or a
     #' tool that runs another agent while its own chat is streaming.
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param run_context Named list merged into the agent's `run_context` for

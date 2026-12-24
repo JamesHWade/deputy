@@ -37,3 +37,9 @@ empty chat of its own and no \code{approval_dir} or fallback chats. It keeps its
 own tools, system prompt and permissions: the fork brings only the
 conversation. See \code{vignette("retained-agents")}.
 }
+\details{
+Files uploaded with \verb{$file_upload()} stay in the conversation when \code{agent}
+uses the same provider, address and credentials as \code{parent}. Otherwise
+\code{agent} couldn't open them, so each is replaced by a note that names it, and
+the omissions in the delegation's manifest include \code{"provider_upload"}.
+}

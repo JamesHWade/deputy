@@ -246,7 +246,12 @@ context_fork_inert_content <- function(content) {
 
 context_fork_sanitize_turns <- function(turns, tool_ids) {
   upload_omitted <- FALSE
-  sanitize <- function(content) {
+  sanitize <- function(content, attached = FALSE) {
+    # A file attached to a message stays for now: fork_agent() knows whether
+    # the new agent can open it.
+    if (attached && inherits(content, "ellmer::ContentUploaded")) {
+      return(content)
+    }
     # Raw ellmer tool records do not mark which nested lists were Content.
     # Conservatively omit upload-shaped records too, without reconstructing
     # other ordinary record-shaped application data.
@@ -285,7 +290,7 @@ context_fork_sanitize_turns <- function(turns, tool_ids) {
     if (!inherits(turn, "ellmer::Turn")) {
       return(turn)
     }
-    turn@contents <- lapply(turn@contents, sanitize)
+    turn@contents <- lapply(turn@contents, sanitize, attached = TRUE)
     turn
   })
   list(
@@ -465,8 +470,10 @@ context_fork_projection <- function(omissions) {
 #' owner, conversation, branch or revision; your `authorize` function in
 #' [fork_agent()] confirms them. The copy keeps text, tool calls and results,
 #' but not tool functions, hidden thinking or provider-specific data. A tool
-#' call without its result, or a result without its call, becomes plain text,
-#' and provider file uploads are replaced by a note.
+#' call without its result, or a result without its call, becomes plain text.
+#' An uploaded file that a tool returned is replaced by a note. One attached to
+#' a message is kept, and [fork_agent()] decides whether the new agent can
+#' open it.
 #'
 #' @param owner_id ID of the user or account that owns the conversation.
 #' @param conversation_id ID of the source conversation.
@@ -684,7 +691,14 @@ context_fork_replay <- function(fork) {
   })
 }
 
-context_fork_manifest <- function(parent, child, fork, receipt, initial_turns) {
+context_fork_manifest <- function(
+  parent,
+  child,
+  fork,
+  receipt,
+  initial_turns,
+  omissions
+) {
   message <- delegation_json(list(
     type = "deputy_context_fork_v1",
     owner_id = fork$owner_id,
@@ -726,6 +740,8 @@ context_fork_manifest <- function(parent, child, fork, receipt, initial_turns) {
     )
   }
   fields$size$estimated_tokens <- estimated
+  projection <- fork$projection
+  projection$omissions <- omissions
   fields$policies$fork <- list(
     owner_id = fork$owner_id,
     conversation_id = fork$conversation_id,
@@ -735,8 +751,8 @@ context_fork_manifest <- function(parent, child, fork, receipt, initial_turns) {
     view = fork$view,
     max_bytes = fork$max_bytes,
     max_turns = fork$max_turns,
-    projection = fork$projection,
-    omissions = fork$omissions,
+    projection = projection,
+    omissions = omissions,
     size = fork$size,
     turn_digest = delegation_digest(fork$turns),
     receipt = receipt
@@ -773,6 +789,11 @@ context_fork_reauthorize <- function(entry) {
 #' empty chat of its own and no `approval_dir` or fallback chats. It keeps its
 #' own tools, system prompt and permissions: the fork brings only the
 #' conversation. See `vignette("retained-agents")`.
+#'
+#' Files uploaded with `$file_upload()` stay in the conversation when `agent`
+#' uses the same provider, address and credentials as `parent`. Otherwise
+#' `agent` couldn't open them, so each is replaced by a note that names it, and
+#' the omissions in the delegation's manifest include `"provider_upload"`.
 #'
 #' @param parent The `Agent` that will own the new conversation.
 #' @param agent A new `Agent` whose agent and session IDs differ from
@@ -812,7 +833,21 @@ fork_agent <- function(
   validate_fork_candidate(parent, agent)
   receipt <- context_fork_authorize(fork, authorize)
   turns <- context_fork_replay(fork)
-  manifest <- context_fork_manifest(parent, agent, fork, receipt, turns)
+  omissions <- fork$omissions
+  parent_chat <- agent_private(parent)$.chat
+  child_chat <- agent_private(agent)$.chat
+  if (!is.null(lost_uploads(turns, parent_chat, child_chat))) {
+    turns <- replace_uploads(turns)
+    omissions <- unique(c(omissions, "provider_upload"))
+  }
+  manifest <- context_fork_manifest(
+    parent,
+    agent,
+    fork,
+    receipt,
+    turns,
+    omissions
+  )
   retain_conversation(
     parent,
     agent,

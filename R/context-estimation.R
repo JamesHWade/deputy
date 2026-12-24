@@ -191,6 +191,13 @@ context_estimate_tool_call_tokens <- 10
 # A document page: providers send its extracted text and, for PDFs, often an
 # image of the page as well.
 context_estimate_page_tokens <- 3000
+# A PDF whose pages can't be counted has about one for each of this many bytes.
+context_estimate_page_bytes <- 50000
+# Sound and video: Gemini counts about 32 tokens for a second of sound and up
+# to 300 for one of video, which at common bit rates is one per 400 bytes.
+context_estimate_media_bytes_per_token <- 400
+# An uploaded file of unknown size: ten pages.
+context_estimate_upload_tokens <- 10 * context_estimate_page_tokens
 
 estimate_text_tokens <- function(text) {
   text <- as.character(text)
@@ -278,6 +285,9 @@ estimate_content_tokens <- function(content) {
   }
   if (inherits(content, "ellmer::ContentDocument")) {
     return(estimate_document_tokens(content@data, content@mime_type))
+  }
+  if (inherits(content, "ellmer::ContentUploaded")) {
+    return(estimate_upload_tokens(content))
   }
   if (inherits(content, "ellmer::ContentToolRequest")) {
     return(
@@ -398,9 +408,37 @@ estimate_document_tokens <- function(data, mime_type = "") {
     length(grepRaw("/Type[[:space:]]*/Page[^s]", payload, all = TRUE))
   }
   if (pages == 0L) {
-    pages <- max(1, ceiling(bytes / 50000))
+    return(estimate_pdf_size_tokens(bytes))
   }
   pages * context_estimate_page_tokens
+}
+
+estimate_pdf_size_tokens <- function(bytes) {
+  max(1, ceiling(bytes / context_estimate_page_bytes)) *
+    context_estimate_page_tokens
+}
+
+# The provider reads an uploaded file with every request, so it counts as the
+# same file would when sent with the message, as far as its type and size tell.
+estimate_upload_tokens <- function(content) {
+  type <- content@mime_type
+  if (startsWith(type, "image/")) {
+    return(context_estimate_image_tokens)
+  }
+  bytes <- upload_details(content@extra)$size_bytes
+  if (is.null(bytes)) {
+    return(context_estimate_upload_tokens)
+  }
+  if (grepl("^(audio|video)/", type)) {
+    return(ceiling(bytes / context_estimate_media_bytes_per_token))
+  }
+  if (identical(type, "application/pdf")) {
+    return(estimate_pdf_size_tokens(bytes))
+  }
+  max(
+    context_estimate_page_tokens,
+    ceiling(bytes / context_estimate_bytes_per_token)
+  )
 }
 
 # Tool definitions are sent with every request; count their names,

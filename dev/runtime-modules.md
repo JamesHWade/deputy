@@ -47,6 +47,7 @@ remain stable as these internal modules evolve.
 | Session payload construction and restoration | `R/agent-session.R` |
 | Context estimation and compaction orchestration | `R/agent-context.R` |
 | Compaction cuts, the message that holds the summary, and signed thinking | `R/compaction-context.R` |
+| Attached files: labels, the list after compaction, who can open an upload | `R/attached-files.R` |
 | Compaction summary requests, their order and what counts as a summary | `R/compaction-request.R` |
 | Compaction evidence scanning, bounds and catalog registries | `R/compaction-evidence.R` |
 | Selected conversation reconstruction and atomic state transitions | `R/conversation-state.R` |

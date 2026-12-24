@@ -5,22 +5,46 @@
 # These functions read and build turns. `ConversationState` installs them.
 
 # The first message of a compacted context. `request` is what the user last
-# asked in the removed part, as the content objects they sent.
-compaction_head <- function(summary, request = list()) {
+# asked in the removed part, as the content objects they sent. `removed` is
+# everything compaction has removed from the conversation and `kept` the turns
+# that stay, to name the attached files the model can no longer open.
+compaction_head <- function(
+  summary,
+  request = list(),
+  removed = list(),
+  kept = list()
+) {
+  files <- removed_file_lines(
+    removed,
+    kept = c(request, unlist(lapply(kept, turn_request), recursive = FALSE))
+  )
   text <- paste0(
     "Context from the application, not from the user: this summary replaces ",
     "the earlier part of the conversation.\n\n",
     summary,
     "\n\nEnd of the summary.",
+    if (length(files)) {
+      paste0(
+        "\n\nThe user attached these files in that part, and you can no ",
+        "longer open them. If you need one, ask for it to be attached again.\n",
+        paste(files, collapse = "\n"),
+        "\n\n"
+      )
+    } else {
+      " "
+    },
     if (length(request)) {
       paste0(
-        " The user's latest message from that part follows, exactly as they ",
+        "The user's latest message from that part follows, exactly as they ",
         "sent it."
       )
     }
   )
   ellmer::UserTurn(
-    contents = c(list(run_instruction(text, "compaction_summary")), request)
+    contents = c(
+      list(run_instruction(trimws(text, "right"), "compaction_summary")),
+      request
+    )
   )
 }
 
