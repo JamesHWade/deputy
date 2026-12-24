@@ -63,12 +63,16 @@ test_that("degraded text compaction retains bounded tool evidence", {
   )
   agent <- Agent$new(runtime_chat(server), tools = list(source))
   agent$run_sync("Inspect the source.")
+  agent$add_turn(
+    create_mock_user_turn("Thanks."),
+    create_mock_assistant_turn("Ready.")
+  )
   result <- agent$compact(keep_last = 0L, fallback = "text")
   expect_identical(result$method, "text")
   expect_match(result$summary, "denominator 84, page 17", fixed = TRUE)
   expect_no_match(result$summary, "HOST-ONLY-SECRET", fixed = TRUE)
   expect_match(
-    agent$get_system_prompt(),
+    compaction_message(agent)$summary,
     "denominator 84, page 17",
     fixed = TRUE
   )
@@ -175,6 +179,8 @@ test_that("structured tool evidence keeps field names and relationships", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {
@@ -267,6 +273,8 @@ test_that("compaction offloads oversized explicit tool results before formatting
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {
@@ -351,7 +359,7 @@ test_that("compaction offloads oversized explicit tool results before formatting
     # turns are gone. The prior accepted reference must still survive.
     refreshed <- agent$compact(keep_last = 0L)
     expect_match(refreshed$summary, reference, fixed = TRUE)
-    expect_match(agent$get_system_prompt(), reference, fixed = TRUE)
+    expect_match(compaction_message(agent)$summary, reference, fixed = TRUE)
     expect_identical(agent$resolve_tool_result(reference), case$evidence)
   }
   for (case in cases) {
@@ -371,6 +379,8 @@ test_that("compaction bounds real tool-request arguments without losing their pa
     server <- local_runtime_server(list(
       runtime_reply(tool = "write_file", arguments = arguments),
       runtime_reply("File written."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (mode == "llm") {
         runtime_reply("Write completed.", stream = FALSE)
       } else {
@@ -467,6 +477,8 @@ test_that("aborted compaction removes only provisional evidence files", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("Source inspected."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       failure,
       runtime_reply("Fresh context."),
       runtime_reply("Evidence summarized.", stream = FALSE)
@@ -717,6 +729,14 @@ test_that("compaction keeps growing recovery sets behind a bounded catalog", {
       log_tokens = FALSE
     )
     keep_last <- if (batch == 2L) 2L else 0L
+    if (batch != 2L) {
+      # The latest reply always stays, so give it nothing to cite.
+      agent$add_turn(
+        ellmer::UserTurn("Go on."),
+        ellmer::AssistantTurn("Ready."),
+        log_tokens = FALSE
+      )
+    }
     if (batch == 2L) {
       agent$add_turn(
         ellmer::UserTurn(paste(
@@ -728,7 +748,8 @@ test_that("compaction keeps growing recovery sets behind a bounded catalog", {
       )
       before <- snapshot()
       private <- agent$.__enclos_env__$private
-      plan <- private$prepare_compaction(keep_last, NULL, "error", FALSE, NULL)
+      first <- compaction_cut_keeping(agent$get_context_turns(), keep_last)
+      plan <- private$prepare_compaction(first, NULL, FALSE, NULL)
       generated <- private$generate_compaction_summary(
         plan$turns_to_compact,
         "error"
@@ -925,6 +946,8 @@ test_that("compaction bounds public error diagnostics", {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
       runtime_reply("The source request failed."),
+      # Refused as a conversation, so asked again with the turns as text.
+      runtime_failure(400L),
       if (fallback) {
         runtime_failure(401L)
       } else {

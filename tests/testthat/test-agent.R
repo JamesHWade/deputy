@@ -421,7 +421,8 @@ test_that("Agent sessions preserve cumulative compaction context", {
   source_chat$set_turns(list(
     create_mock_user_turn("Original question"),
     create_mock_assistant_turn("Original answer"),
-    create_mock_user_turn("Follow-up")
+    create_mock_user_turn("Follow-up"),
+    create_mock_assistant_turn("Follow-up answer")
   ))
   source <- Agent$new(chat = source_chat)
   source$compact(keep_last = 1L, summary = "Saved cumulative summary")
@@ -436,16 +437,26 @@ test_that("Agent sessions preserve cumulative compaction context", {
     )
   )
   suppressMessages(receiver$load_session(session_file))
-  receiver$.__enclos_env__$private$generate_compaction_summary(list(
-    create_mock_user_turn("New question"),
-    create_mock_assistant_turn("New answer")
-  ))
-
+  private <- receiver$.__enclos_env__$private
+  turns <- c(
+    receiver$get_context_turns(),
+    list(create_mock_user_turn("New question"))
+  )
+  private$generate_compaction_summary(turns)
+  expect_identical(probe$summary_call$turns, turns)
   expect_match(
-    probe$summary_call$prompt,
+    turns[[1L]]@contents[[1L]]@text,
+    "Saved cumulative summary",
+    fixed = TRUE
+  )
+  # Asked over text, the earlier summary is quoted apart.
+  text <- private$compaction_summary_prompt(turns)
+  expect_match(
+    text,
     "Existing summary from earlier compactions:\nSaved cumulative summary",
     fixed = TRUE
   )
+  expect_length(gregexpr("Saved cumulative summary", text)[[1L]], 1L)
 })
 
 test_that("Agent load_session validates payload before mutating conversation", {
@@ -563,9 +574,12 @@ test_that("compact accepts custom summary", {
     agent$compact(keep_last = 2, summary = "Custom summary here")
   })
 
-  # Verify system prompt was updated with custom summary
-  prompt <- mock_chat$get_system_prompt()
-  expect_true(grepl("Custom summary here", prompt))
+  message <- compaction_message(agent)
+  expect_match(message$summary, "Custom summary here", fixed = TRUE)
+  # The question of the kept answer goes with the summary, as it was sent.
+  expect_identical(message$request, mock_turns[[5L]]@contents)
+  expect_identical(agent$get_context_turns()[-1L], mock_turns[6L])
+  expect_null(mock_chat$get_system_prompt())
 })
 
 test_that("generate_fallback_summary creates text summary", {
@@ -591,19 +605,12 @@ test_that("generate_fallback_summary creates text summary", {
 
 test_that("deterministic fallback carries prior compaction context forward", {
   chat <- create_compaction_mock_chat(chat_error = "provider failed")
-  chat$set_turns(list(
-    create_mock_user_turn("Q1"),
-    create_mock_assistant_turn("A1"),
-    create_mock_user_turn("Q2")
-  ))
+  chat$set_turns(compaction_exchanges(2L))
   agent <- Agent$new(chat = chat)
   agent$compact(keep_last = 1L, summary = "Earlier compacted context")
   chat$set_turns(c(
     chat$get_turns(),
-    list(
-      create_mock_assistant_turn("A2"),
-      create_mock_user_turn("Q3")
-    )
+    list(create_mock_user_turn("Q3"), create_mock_assistant_turn("A3"))
   ))
 
   result <- suppressWarnings(suppressMessages(
@@ -669,9 +676,15 @@ test_that("compaction summary clone is isolated, callback-free, and silent", {
   expect_s7_class(summary$usage, AgentUsage)
   expect_identical(probe$clone_calls, 1L)
   expect_identical(probe$clone_deep, TRUE)
-  expect_length(probe$summary_call$turns, 0L)
-  expect_null(probe$summary_call$system_prompt)
-  expect_length(probe$summary_call$tools, 0L)
+  # The conversation as the model knows it, with tools that do nothing.
+  expect_identical(probe$summary_call$turns, original_turns)
+  expect_identical(probe$summary_call$system_prompt, "KEEP ME")
+  expect_named(
+    probe$summary_call$tools,
+    c("read_file", "deputy_read_tool_result")
+  )
+  stand_in <- probe$summary_call$tools$read_file
+  expect_error(stand_in(path = "README.md"), class = "ellmer_tool_reject")
   expect_equal(
     probe$summary_call$callback_counts,
     c(request = 0L, result = 0L)

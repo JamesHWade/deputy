@@ -73,9 +73,8 @@ left for another answer ends on that limit without waiting. Use
 \code{owner$background_tasks()} to see every task of the latest run.
 
 A run that stops to answer with what it has, because
-\code{owner$request_wrap_up()} was called or a limit with
-\code{on_exceed = "wrap_up"} was reached, asks its running tasks to wrap up as
-well. It waits up to a minute (\code{options(deputy.wrap_up_grace = )}, in
+\code{owner$request_wrap_up()} was called or it reached a request, tool-call or
+time limit, asks its running tasks to wrap up as well. It waits up to a minute (\code{options(deputy.wrap_up_grace = )}, in
 seconds) for their answers and passes them to the model. Tasks still running
 after that are cancelled, and tasks still waiting for their agent never
 start.
@@ -88,9 +87,12 @@ each from several subagents with no tools. See
 \section{Budgets}{
 
 Each task's \code{usage_limits} are set aside from the owner's run when the task
-starts and returned, less what the task used, when it finishes. The owner's
-own requests and tool calls can't use what is set aside, so together they
-stay within the run's request and tool-call limits. A task that would leave
+starts and returned, less what the task used, when it finishes. That
+includes one more request, for the task to answer if it reaches its limit,
+unless its \code{on_exceed} is \code{"stop"}: a task limited to 3 requests sets aside
+4. The owner's own requests and tool calls can't use what is set aside, so
+together they stay within the run's request and tool-call limits, plus the
+owner's own answer request. A task that would leave
 the owner nothing under one of its run's limits is refused, so give
 \code{usage_limits} a value for each limit the owner's run has. Token and cost
 limits are checked after each response, so the owner and each running task

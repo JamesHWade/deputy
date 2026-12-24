@@ -38,7 +38,9 @@ configured destinations. A standalone `S7::props(policy)` projection retains
 its nested Chats' reference semantics.
 
 Automatic summary dispatch still clones the selected Chat and clears history,
-tools, system prompt, and inherited callbacks. Ordered summary fallbacks remain
+tools, system prompt, and inherited callbacks. (Amended by ADR-0040: the first
+request keeps the conversation and system prompt, and definitions of the tools
+that always refuse. Only the text form starts empty.) Ordered summary fallbacks remain
 separate from task fallbacks, and summary selection does not change the active
 task Chat. Manual compaction retains its existing active-Chat/text fallback
 behavior. No provider, callback, retry, cancellation, permission, or scheduling

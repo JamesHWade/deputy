@@ -365,6 +365,7 @@ test_that("initial ContextPolicy bounds reject paid compaction and task requests
 test_that("initial manifests survive compaction and settlement of working context", {
   server <- local_runtime_server(list(
     runtime_reply("Completed assessment"),
+    runtime_reply("Second answer"),
     runtime_reply("COMPACTED_EVIDENCE", stream = FALSE)
   ))
   definition <- agent_definition("a", "A", "ROLE")
@@ -373,8 +374,7 @@ test_that("initial manifests survive compaction and settlement of working contex
     sub_agents = list(definition),
     context_policy = ContextPolicy(offload_dir = withr::local_tempdir())
   )
-  # Exercise the lifecycle with an explicit idle-child compaction. Ordinary
-  # one-task delegations cannot automatically compact their only active exchange.
+  # Exercise the lifecycle with an explicit idle-child compaction.
   private <- lead$.__enclos_env__$private
   correlation <- private$claim_delegation()
   id <- lead_admit_delegation(lead, definition, "Assess", correlation)
@@ -387,11 +387,13 @@ test_that("initial manifests survive compaction and settlement of working contex
     child$run_async(initial$message),
     max_polls = 1000L
   )
+  resolve_async_value(child$run_async("Second question"), max_polls = 1000L)
   child$compact(keep_last = 0L)
   current <- lead$get_subagent_contexts(view = "current")[[1L]]
-  expect_match(current$system_prompt, "COMPACTED_EVIDENCE")
-  expect_length(current$turns, 0L)
-  expect_length(lead$get_subagent_messages()[[1L]], 2L)
+  expect_identical(current$system_prompt, "ROLE")
+  expect_length(current$turns, 2L)
+  expect_match(compaction_message(child)$summary, "COMPACTED_EVIDENCE")
+  expect_length(lead$get_subagent_messages()[[1L]], 4L)
   expect_equal(lead$get_subagent_contexts()[[1L]], initial)
   lead_settle_delegation(lead, id, child, result)
   private$active_subagents[[id]] <- NULL

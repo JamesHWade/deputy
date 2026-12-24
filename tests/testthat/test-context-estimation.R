@@ -19,8 +19,8 @@ gateway_chat <- function(server) {
   )
 }
 
-estimate_context <- function(agent, messages = list(), turns = NULL) {
-  agent$.__enclos_env__$private$context_estimate(messages, turns = turns)
+estimate_context <- function(agent, messages = list()) {
+  agent$.__enclos_env__$private$context_estimate(messages)
 }
 
 reported_turn <- function(text = "A", input = NA_real_, output = NA_real_) {
@@ -77,7 +77,7 @@ test_that("a missing token-count endpoint is probed once per base URL", {
   agent <- Agent$new(chat = chat)
   estimate <- estimate_context(agent, list("hello"))
   expect_identical(estimate$source, "estimate")
-  estimate_context(agent, list("hello"), turns = chat$get_turns())
+  estimate_context(agent, list("hello"))
   expect_length(server$requests(), 1L)
 
   # The same provider class at another endpoint may count tokens.
@@ -157,7 +157,9 @@ test_that("auto compaction triggers from reported usage and pending content", {
     # About 5,000 tokens of question text, which the usage also reports.
     chat$set_turns(list(
       create_mock_user_turn(strrep("q", 15000)),
-      reported_turn("A1", input = 5000, output = 200)
+      reported_turn("A1", input = 5000, output = 50),
+      create_mock_user_turn("Q2"),
+      reported_turn("A2", input = 5100, output = 100)
     ))
     agent <- Agent$new(
       chat = chat,
@@ -196,7 +198,9 @@ test_that("without reported usage the character estimate drives compaction", {
   chat$set_system_prompt(strrep("s", 300))
   chat$set_turns(list(
     create_mock_user_turn(strrep("q", 30000)),
-    reported_turn("A1")
+    reported_turn("A1"),
+    create_mock_user_turn("Q2"),
+    reported_turn("A2")
   ))
   agent <- Agent$new(
     chat = chat,
@@ -212,7 +216,7 @@ test_that("without reported usage the character estimate drives compaction", {
   expect_gte(compaction$estimated_tokens, 10000)
 })
 
-test_that("estimates of a kept subset ignore reported usage", {
+test_that("what is kept is measured without the reported usage", {
   chat <- create_mock_chat(list("done"))
   turns <- list(
     create_mock_user_turn(strrep("q", 15000)),
@@ -229,16 +233,14 @@ test_that("estimates of a kept subset ignore reported usage", {
       fallback = "text"
     )
   )
-  subset <- estimate_context(agent, list(), turns = turns[3:4])
-  expect_identical(subset$source, "estimate")
-  expect_lt(subset$tokens, 100)
   expect_gt(estimate_context(agent, list())$tokens, 5000)
 
   suppressWarnings(agent$run_sync("Continue"))
   compaction <- agent$last_compaction()
   expect_s7_class(compaction, DeputyCompaction)
-  expect_identical(compaction$turns_compacted, 2L)
-  expect_identical(compaction$turns_kept, 2L)
+  expect_identical(compaction$turns_compacted, 3L)
+  expect_identical(compaction$turns_kept, 1L)
+  expect_identical(compaction_message(agent)$request, turns[[3L]]@contents)
 })
 
 test_that("usage reported before compaction is not reused afterwards", {
@@ -254,7 +256,7 @@ test_that("usage reported before compaction is not reused afterwards", {
     context_policy = ContextPolicy(max_tokens = 4000, fallback = "text")
   )
   suppressWarnings(agent$run_sync("Continue"))
-  expect_identical(agent$last_compaction()$turns_kept, 2L)
+  expect_identical(agent$last_compaction()$turns_kept, 1L)
   expect_length(agent$get_context_turns(), 2L)
 
   # The kept assistant turn still reports its pre-compaction input.
@@ -458,6 +460,26 @@ test_that("inline PDFs and documents count per page, not by their descriptor", {
     estimate_content_tokens(ellmer::UserTurn(list(pdf))),
     4 * context_estimate_page_tokens
   )
+})
+
+test_that("an uploaded file counts by its type and size", {
+  upload <- function(mime_type, size_bytes = NULL) {
+    estimate_content_tokens(ellmer::ContentUploaded(
+      "file_1",
+      mime_type,
+      extra = list(size_bytes = size_bytes)
+    ))
+  }
+  expect_identical(upload("text/plain", 44000), 14667)
+  expect_identical(upload("application/pdf", 1200000), 72000)
+  # Ten minutes of sound at 128 kbit/s is about 19,000 tokens on Gemini.
+  expect_gt(upload("audio/mpeg", 9600000), 19000)
+  expect_lt(upload("audio/mpeg", 9600000), 40000)
+  expect_identical(upload("image/png", 5e6), context_estimate_image_tokens)
+  # Nothing known: enough to matter, and less than the default limit.
+  for (size in list(NULL, NA_real_, "large")) {
+    expect_identical(upload("application/pdf", size), 30000)
+  }
 })
 
 test_that("usage reported before microcompaction is not reused afterwards", {

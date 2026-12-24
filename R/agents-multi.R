@@ -204,20 +204,18 @@ LeadAgent <- R6::R6Class(
     },
 
     #' @description Replace the lead's system prompt while keeping its
-    #'   generated subagent routing section. Loaded skills and the compaction
-    #'   summary follow [Agent] `$set_system_prompt()` behavior.
+    #'   generated subagent routing section. Loaded skills follow [Agent]
+    #'   `$set_system_prompt()` behavior.
     #' @param value The new system prompt, as one or more strings, or `NULL`.
-    #' @param keep_summary Keep the compaction summary. With `FALSE`, the
-    #'   summary is dropped unless `value` contains it.
     #' @return The lead, invisibly.
-    set_system_prompt = function(value, keep_summary = TRUE) {
+    set_system_prompt = function(value) {
       if (!(is.null(value) || is.character(value))) {
-        return(super$set_system_prompt(value, keep_summary))
+        return(super$set_system_prompt(value))
       }
 
       definitions <- private$.sub_agent_defs
       if (is.null(value) && length(definitions) == 0L) {
-        return(super$set_system_prompt(NULL, keep_summary))
+        return(super$set_system_prompt(NULL))
       }
 
       prompt <- if (is.null(value)) {
@@ -230,14 +228,14 @@ LeadAgent <- R6::R6Class(
           (is.null(prompt) ||
             !grepl(deputy_lead_routing_start_marker, prompt, fixed = TRUE))
       ) {
-        return(super$set_system_prompt(value, keep_summary))
+        return(super$set_system_prompt(value))
       }
 
       if (!is.null(prompt) && !nzchar(trimws(prompt))) {
         prompt <- NULL
       }
       prompt <- private$replace_lead_prompt(prompt, definitions)
-      super$set_system_prompt(prompt, keep_summary)
+      super$set_system_prompt(prompt)
     },
 
     #' @description
@@ -360,8 +358,8 @@ LeadAgent <- R6::R6Class(
       current_prompt <- private$.chat$get_system_prompt()
       private$.sub_agent_defs[[name]] <- definition
       # The registry and the lead's routing prompt change together or not at
-      # all. Only the generated routing section is replaced, so compaction
-      # summaries, skills, and hook-provided context remain intact.
+      # all. Only the generated routing section is replaced, so
+      # skills remain intact.
       tryCatch(
         {
           private$check_trusted_tools(private$.chat$get_tools())
@@ -370,8 +368,7 @@ LeadAgent <- R6::R6Class(
             private$replace_lead_prompt(
               current_prompt,
               private$.sub_agent_defs
-            ),
-            reconcile = FALSE
+            )
           )
         },
         error = function(error) {
@@ -383,8 +380,7 @@ LeadAgent <- R6::R6Class(
           try(
             private$.conversation_state$set_prompt(
               private$.chat,
-              current_prompt,
-              reconcile = FALSE
+              current_prompt
             ),
             silent = TRUE
           )

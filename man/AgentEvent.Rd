@@ -47,8 +47,8 @@ ran. \code{tool_name} (\code{"web_search"} or \code{"web_fetch"}), \code{query} 
 \code{tool_name}, \code{tool_input}, \code{reason}.
 \item \code{"trusted_result"}: a trusted tool returned a value (see
 \link{TrustedResults}). \code{result_id}, \code{result_type}, \code{tool_name}, \code{value}.
-\item \code{"compaction_start"}, \code{"compaction"}, \code{"compaction_error"}: automatic
-compaction started, finished or failed.
+\item \code{"compaction_start"}, \code{"compaction"}: automatic compaction started or
+finished. \code{"compaction_error"}: one of its attempts gave no summary.
 \item \code{"limit_wrap_up"}: the model is given one more request to answer with
 what it has: a request, tool-call or time limit or a tool loop was
 reached in the middle of a run (see \link{UsageLimits}), or
@@ -58,8 +58,9 @@ reached in the middle of a run (see \link{UsageLimits}), or
 background tasks it started (see \code{\link[=background_tools]{background_tools()}}). \code{task_ids},
 \code{agents}.
 \item \code{"fallback"}: a fallback Chat took over after a transient error.
-\code{fallback_index}, \code{provider}, \code{model}, \code{condition}, \code{usage}, and
-\code{tools_left_out}, the names of provider tools it can't use.
+\code{fallback_index}, \code{provider}, \code{model}, \code{condition}, \code{usage},
+\code{tools_left_out}, the names of provider tools it can't use, and
+\code{files_left_out}, the uploaded files it can't open, or \code{NULL}.
 \item \code{"structured_attempt"}: one attempt at structured output, with the
 \code{value}, whether it was \code{valid} and any \code{feedback}. It may hold sensitive
 data.

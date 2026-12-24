@@ -28,7 +28,8 @@ Deputy keeps two lists of turns:
 - `agent$get_turns()` is the whole conversation, every message and tool call.
   This is what you show a user or store.
 - `agent$get_context_turns()` is what the model receives on its next request.
-  After compaction it is shorter: older turns are replaced by a summary.
+  After compaction it is shorter: older turns are replaced by one message with
+  a summary.
 
 Until the first compaction the two are the same. Code that measures the
 model's context should use `get_context_turns()`. `set_turns()` replaces the
@@ -36,11 +37,26 @@ conversation with the turns you give it and discards any summary.
 
 ## Compaction
 
-Every agent has a `ContextPolicy`. By default, before a request whose estimated
-size exceeds 32,000 tokens, Deputy asks the model to summarise the older turns,
-adds the summary to the system prompt, and keeps only the recent turns in the
-model's context. The check runs at the start of each run and between rounds of
-tool calls, after all pending tool results are in.
+Every agent has a `ContextPolicy`. When a run starts and the context is
+estimated at more than 75,000 tokens, Deputy asks the model to summarize the
+older turns. The model then works from:
+
+1. the system prompt and tools, unchanged;
+2. one user message with the summary, followed by the user's latest message from
+   the removed turns, word for word and with its images and files. Files from
+   earlier messages are listed by name;
+3. the most recent turns, as they were.
+
+Inside a run, Deputy waits until the context passes 1.25 times that size, then
+compacts between two rounds of tool calls. A long task can compact several
+times, and the user's request stays in the context each time.
+
+The default is the same for every model. Set a lower `max_tokens` for a model
+with a small context window, such as many local models. Leave room for the
+model's reply and for a large tool result: Deputy can't look up the window, and
+doesn't compact for you when the provider rejects a prompt as too long. Set a
+higher one for a large model if you would rather compact less often than save
+cost.
 
 ```{r}
 library(deputy)
@@ -48,22 +64,36 @@ library(deputy)
 agent <- Agent$new(
   chat = ellmer::chat("openai/gpt-6.2-sol"),
   tools = tools_file(),
-  context_policy = ContextPolicy(max_tokens = 64000)
+  context_policy = ContextPolicy(max_tokens = 150000)
 )
 ```
 
+`compact_to` sets how much of `max_tokens` the recent turns may take up
+afterwards, 0.2 by default. Every later request sends those turns again, so a
+larger share costs more.
+
 Some providers and gateways can't count tokens. Deputy then estimates the size
 from the usage the provider reported for its latest response plus what was
-added since; `ContextPolicy(estimator = "provider")` instead turns automatic
+added since. An uploaded file counts by its type and size, for example 3,000
+tokens for each 50 KB of a PDF, or 30,000 if its size isn't known.
+`ContextPolicy(estimator = "provider")` instead turns automatic
 compaction off for those providers.
 
 `ContextPolicy(max_tokens = NULL)` turns automatic compaction off. The summary
-request is an ordinary model request: it counts against the run's limits and
-can be interrupted with the run. Because the summary lives in the system
-prompt, replacing the prompt with `set_system_prompt()` after a compaction
-drops the summary, unless your new prompt includes it.
+request goes to the agent's model at the end of the conversation, so the
+provider can read the rest from its prompt cache. It counts against the run's
+limits and can be interrupted with the run. Deputy only makes it when the run
+has at least one more request to answer with. The summary isn't part of the
+system prompt, so `set_system_prompt()` doesn't affect it;
+`compaction_summary()` returns it.
 
-If the summary request fails, the run stops by default and the context is left
+With Claude, compaction also takes the model's thinking out of the turns that
+stay in the context, because Claude accepts thinking only after the exact
+conversation it was written in. `get_turns()` keeps it.
+
+If the model asks for a tool instead, gives an empty or cut-off reply, or the
+provider refuses the request, Deputy asks once more with the older turns as
+text. If that fails too, the run stops by default and the context is left
 as it was. `fallback = "text"` instead falls back to a
 truncated copy of the old turns and emits a `Notification` with code
 `"compact_fallback"`. To send summaries to a second provider when the first is
@@ -77,7 +107,7 @@ policy <- ContextPolicy(
 ```
 
 Summary fallbacks never take over the task itself, and they receive only the
-turns to summarise, without tools. [Fallbacks, tracing and
+turns to summarize, as text and without tools. [Fallbacks, tracing and
 evaluation](runtime-integration.html) covers fallbacks for the task.
 
 ### Watch or control compaction
@@ -94,7 +124,7 @@ the result:
 agent$add_hook(HookMatcher(
   event = "PostCompact",
   callback = function(result, context) {
-    cli::cli_inform("Summarised {result$turns_compacted} turns ({result$method}).")
+    cli::cli_inform("Summarized {result$turns_compacted} turns ({result$method}).")
     NULL
   }
 ))
@@ -102,7 +132,8 @@ agent$add_hook(HookMatcher(
 
 To compact on demand, call `agent$compact()`. It runs straight away, outside
 any run. `keep_last` sets how many recent turns to keep, and `summary` lets you
-write the summary yourself.
+write the summary yourself. Deputy keeps a turn or more extra when that is
+needed to keep a tool call with its result.
 
 ### Clear old tool results
 
@@ -118,6 +149,55 @@ agent$microcompact(keep_last = 6, keep_tools = "read_csv")
 `keep_tools` names tools whose results are never cleared. Like compaction, this
 only changes the model's context: `get_turns()` and saved conversations keep
 the original results.
+
+With current models, prefer compaction. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again without
+its prompt cache, and Claude can no longer use the thinking that came after it.
+Compaction pays that price once, and leaves a summary of what it removed.
+
+## Files and images
+
+Put a file in the message with one of ellmer's functions, such as
+`ellmer::content_pdf_file()` or `ellmer::content_image_file()`, or upload it
+once and send only its ID:
+
+```{r}
+file <- agent$file_upload("report.pdf", expires_in_h = 24 * 14)
+agent$run_sync(list(file, "Summarize this report."))
+agent$run_sync("Which figures changed most?")
+```
+
+An upload is stored at the provider, under your account. It makes requests
+smaller but not cheaper: the provider reads the whole file for every request
+until compaction removes it. `agent$file_list()`, `agent$file_get()` and
+`agent$file_delete()` manage your uploads. Only your code can upload or delete
+a file; the model has no tool for it.
+
+**How long uploads last.** 48 hours unless you set `expires_in_h`, up to 90 days
+with Claude and 30 with OpenAI, or `Inf`. Gemini always deletes them after 48
+hours. While the model's context holds a file that is gone, every request
+fails. `agent$compact()` removes files in older messages. If the file came with
+the latest message, start a new conversation. For a conversation that people
+may come back to later, send the file in the message instead.
+
+**After compaction**, files sent with the user's latest message stay. Earlier
+ones leave the model's context, since one report can be larger than everything
+else compaction keeps. The model gets a list of their names and the messages
+they came with, so it can ask for one again. `agent$get_turns()` still has them.
+
+**With another provider or account**, an upload can't be opened. When an agent
+moves to a fallback Chat, or you call `agent$set_chat()`, a note that names the
+file takes its place, and the `"fallback"` event lists the files in
+`files_left_out`. A session loaded into an agent on another account isn't
+changed, so its requests fail while an upload is in the context. Files sent in
+the message work everywhere the format does.
+
+**What each provider reads.** Images and PDFs work with Claude, OpenAI and
+Gemini. Claude opens uploaded CSV, Excel, JSON and XML files only in its code
+execution tool, so send text formats with `ellmer::content_document_file()`.
+Sound and video work with Gemini only, as uploads. OpenAI's `detail` setting
+applies to `ellmer::content_image_url()`; uploaded images use `"auto"`, and
+there is no setting for Gemini's media resolution.
 
 ## Large tool results
 
@@ -194,7 +274,7 @@ later$load_session("review.rds")
 later$run_sync("Pick up where we left off.")
 ```
 
-The file holds both views of the conversation, the system prompt and any
+The file holds both views of the conversation, the system prompt, any
 compaction summary, copies of stored tool results, the run context, and file
 checkpoint history if checkpointing is on. It holds no tools, permissions or
 hooks: the receiving agent's own configuration applies, so loading a
@@ -208,4 +288,4 @@ load it, and how you handle branches are up to your application.
 shinychat's conversation history works with compaction. It stores and
 restores the whole conversation (`get_turns()`), while the model keeps
 receiving the compacted context. See [Shiny chat](example-shiny-chat.html) for
-an app that tells users when older messages have been summarised.
+an app that tells users when older messages have been summarized.

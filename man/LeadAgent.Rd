@@ -56,6 +56,10 @@ its answer. See \code{vignette("multi-agent")}.
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="delegation_graph_usage"><a href='../../deputy/html/Agent.html#method-Agent-delegation_graph_usage'><code>Agent$delegation_graph_usage()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="export_subagents"><a href='../../deputy/html/Agent.html#method-Agent-export_subagents'><code>Agent$export_subagents()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="extend_agent"><a href='../../deputy/html/Agent.html#method-Agent-extend_agent'><code>Agent$extend_agent()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_delete"><a href='../../deputy/html/Agent.html#method-Agent-file_delete'><code>Agent$file_delete()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_get"><a href='../../deputy/html/Agent.html#method-Agent-file_get'><code>Agent$file_get()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_list"><a href='../../deputy/html/Agent.html#method-Agent-file_list'><code>Agent$file_list()</code></a></span></li>
+  <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="file_upload"><a href='../../deputy/html/Agent.html#method-Agent-file_upload'><code>Agent$file_upload()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_context_turns"><a href='../../deputy/html/Agent.html#method-Agent-get_context_turns'><code>Agent$get_context_turns()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_cost"><a href='../../deputy/html/Agent.html#method-Agent-get_cost'><code>Agent$get_cost()</code></a></span></li>
   <li><span class="pkg-link" data-pkg="deputy" data-topic="Agent" data-id="get_model"><a href='../../deputy/html/Agent.html#method-Agent-get_model'><code>Agent$get_model()</code></a></span></li>
@@ -233,19 +237,17 @@ see \link{Agent}.}
 \if{latex}{\out{\hypertarget{method-LeadAgent-set_system_prompt}{}}}
 \subsection{\code{LeadAgent$set_system_prompt()}}{
   Replace the lead's system prompt while keeping its
-generated subagent routing section. Loaded skills and the compaction
-summary follow \link{Agent} \verb{$set_system_prompt()} behavior.
+generated subagent routing section. Loaded skills follow \link{Agent}
+\verb{$set_system_prompt()} behavior.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{LeadAgent$set_system_prompt(value, keep_summary = TRUE)}
+    \preformatted{LeadAgent$set_system_prompt(value)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{value}}{The new system prompt, as one or more strings, or \code{NULL}.}
-      \item{\code{keep_summary}}{Keep the compaction summary. With \code{FALSE}, the
-summary is dropped unless \code{value} contains it.}
     }
     \if{html}{\out{</div>}}
   }

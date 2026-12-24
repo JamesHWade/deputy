@@ -24,7 +24,8 @@ and \code{"cancelled"} means a hook cancelled it.}
 
 \item{automatic}{Whether a run compacted automatically.}
 
-\item{turns_compacted}{Number of turns removed from the model context.}
+\item{turns_compacted}{Number of turns removed from the model context. The
+message that held an earlier summary counts as one.}
 
 \item{turns_kept}{Number of turns kept.}
 
@@ -34,8 +35,11 @@ and \code{"cancelled"} means a hook cancelled it.}
 
 \item{summary}{The summary text, or \code{NULL} if nothing was replaced.}
 
-\item{attempts}{List of summary attempts, each with \code{fallback_index},
-\code{provider}, \code{model}, \code{usage} and the error \code{condition} (or \code{NULL}).}
+\item{attempts}{List of summary attempts, each with \code{form},
+\code{fallback_index}, \code{provider}, \code{model}, \code{usage} and the error \code{condition}
+(or \code{NULL}). \code{form} is \code{"conversation"} when the model was asked at the
+end of the conversation, or \code{"text"} when it was given the older turns as
+text.}
 
 \item{run_id}{ID of the run that compacted, or \code{NULL} for a manual
 compaction.}

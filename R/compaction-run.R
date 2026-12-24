@@ -79,17 +79,18 @@ governed_compaction_async <- coro::async(function(
   if (is.null(estimated) || estimated <= threshold) {
     return(NULL)
   }
-  keep_last <- private$compaction_keep_last(
-    messages,
-    floor(policy$max_tokens * policy$compact_to),
-    # Subsets use the same source as the full estimate, so a provider count
-    # is never compared with a character estimate.
-    estimate = identical(estimate$source, "estimate")
-  )
+  target <- compaction_target(policy)
+  cut <- compaction_cut_fitting(private$.chat$get_turns(), target, messages)
+  # A long system prompt, tool list or user message can hold the context above
+  # the threshold on its own. Compacting then on every request would cost a
+  # summary and the prompt cache each time, for one round removed. So it waits
+  # until there is as much to remove as it keeps.
+  if (is.null(cut) || cut$removed < target) {
+    return(NULL)
+  }
   plan <- private$prepare_compaction(
-    keep_last,
+    cut$first,
     NULL,
-    policy$fallback,
     TRUE,
     estimated,
     wait = TRUE
@@ -101,6 +102,14 @@ governed_compaction_async <- coro::async(function(
     return(plan$result)
   }
   if (!compaction_can_continue(agent)) {
+    return(NULL)
+  }
+  # A summary that takes the run's last request leaves the user no answer.
+  if (
+    is.null(plan$summary) &&
+      identical(policy$fallback, "error") &&
+      !compaction_has_room(agent)
+  ) {
     return(NULL)
   }
   private$record_run_event(private$agent_event(
@@ -125,7 +134,7 @@ governed_compaction_async <- coro::async(function(
     )
   }
   # Cancellation never installs a partial or deterministic recovery summary.
-  # A completed summary may be accepted even if it used the final request.
+  # A completed summary is accepted even if it reached a token or cost limit.
   if (is.null(generated) || isTRUE(private$should_stop)) {
     return(NULL)
   }
@@ -148,6 +157,11 @@ compaction_threshold <- function(policy, mid_run) {
   if (isTRUE(mid_run)) policy$max_tokens_in_run else policy$max_tokens
 }
 
+# About how many tokens of recent turns stay after a compaction.
+compaction_target <- function(policy) {
+  floor(policy$max_tokens * policy$compact_to)
+}
+
 compaction_can_continue <- function(agent) {
   private <- agent$.__enclos_env__$private
   if (
@@ -167,6 +181,23 @@ compaction_can_continue <- function(agent) {
   TRUE
 }
 
+# Whether the run can ask for a summary and still have a request to answer with.
+compaction_has_room <- function(agent) {
+  private <- agent$.__enclos_env__$private
+  one <- AgentUsage(requests = 1L)
+  tree <- private$.delegation_tree
+  is.null(private$limit_status(
+    require_followup = TRUE,
+    usage = agent_usage_add(private$current_run_usage(), one)
+  )) &&
+    (is.null(tree) ||
+      is.null(usage_limit_status(
+        agent_usage_add(tree_usage(tree), one),
+        tree$limits,
+        require_followup = TRUE
+      )))
+}
+
 compaction_summary_requests <- function(agent, turns) {
   private <- agent$.__enclos_env__$private
   compaction_summary_requests_async(agent, private, turns)
@@ -177,34 +208,39 @@ compaction_summary_requests_async <- coro::async(function(
   private,
   turns
 ) {
-  prompt <- private$compaction_summary_prompt(turns)
-  templates <- c(
-    list(private$.chat),
+  steps <- compaction_steps(
+    private$.chat,
     private$.context_policy$summary_fallback_chats
   )
   attempts <- list()
   usage <- AgentUsage()
-  for (index in seq_along(templates)) {
+  condition <- NULL
+  index <- 1L
+  while (!is.null(index)) {
     if (
       !compaction_can_continue(agent) ||
-        !check_model_price(agent, templates[[index]])
+        !check_model_price(agent, steps[[index]]$template)
     ) {
       return(NULL)
     }
-    attempt <- coro::await(compaction_summary_attempt(
-      agent,
-      templates[[index]],
-      prompt,
-      index - 1L
-    ))
+    if (!compaction_has_room(agent)) {
+      condition <- condition %||%
+        simpleError("The run has no model request left for a summary.")
+      break
+    }
+    step <- steps[[index]]
+    if (length(attempts) && step$fallback_index > 0L) {
+      private$record_run_event(private$agent_event(
+        "fallback",
+        phase = "compaction",
+        fallback_index = step$fallback_index,
+        condition = condition,
+        usage = private$current_run_usage()
+      ))
+    }
+    attempt <- coro::await(compaction_summary_attempt(agent, step, turns))
     usage <- agent_usage_add(usage, attempt$usage)
-    attempts[[index]] <- attempt[c(
-      "fallback_index",
-      "provider",
-      "model",
-      "usage",
-      "condition"
-    )]
+    attempts <- c(attempts, list(compaction_attempt_record(attempt)))
     if (
       isTRUE(private$current_stream_controller$cancelled) ||
         isTRUE(private$should_stop)
@@ -214,7 +250,8 @@ compaction_summary_requests_async <- coro::async(function(
       )
       return(NULL)
     }
-    if (is.null(attempt$condition)) {
+    condition <- attempt$condition
+    if (is.null(condition)) {
       return(list(
         summary = attempt$summary,
         method = "llm",
@@ -222,19 +259,12 @@ compaction_summary_requests_async <- coro::async(function(
         attempts = attempts
       ))
     }
-    if (!attempt$recoverable || index == length(templates)) {
-      break
-    }
-    if (!compaction_can_continue(agent)) {
-      return(NULL)
-    }
-    private$record_run_event(private$agent_event(
-      "fallback",
-      phase = "compaction",
-      fallback_index = index,
-      condition = attempt$condition,
-      usage = private$current_run_usage()
-    ))
+    index <- compaction_next_step(
+      steps,
+      index,
+      condition,
+      unreachable = attempt$unreachable
+    )
   }
   if (!compaction_can_continue(agent)) {
     return(NULL)
@@ -243,51 +273,89 @@ compaction_summary_requests_async <- coro::async(function(
     private = private,
     turns = turns,
     fallback = private$.context_policy$fallback,
-    condition = attempt$condition,
+    condition = condition,
     usage = usage,
     attempts = attempts
   )
 })
 
-compaction_summary_attempt <- function(
-  agent,
-  template,
-  prompt,
-  fallback_index
-) {
+# What `$last_compaction()$attempts` keeps of one attempt.
+compaction_attempt_record <- function(attempt) {
+  attempt[c(
+    "form",
+    "fallback_index",
+    "provider",
+    "model",
+    "usage",
+    "condition"
+  )]
+}
+
+# One attempt of a manual `$compact()`, which blocks.
+compaction_attempt_now <- function(private, step, turns) {
+  request <- NULL
+  summary <- NULL
+  condition <- tryCatch(
+    {
+      request <- compaction_request(private, step, turns)
+      if (is.function(request$chat$on_request_end)) {
+        request$chat$on_request_end(stop_at_tool_request)
+      }
+      request$chat$chat(request$prompt, echo = "none")
+      summary <- compaction_reply_text(request$chat$last_turn())
+      NULL
+    },
+    error = identity
+  )
+  usage <- AgentUsage()
+  if (!is.null(request)) {
+    apply_model_price(
+      request$chat,
+      private$.prices,
+      request$baseline$requests
+    )
+    usage <- agent_usage_difference(
+      agent_usage_snapshot(request$chat),
+      request$baseline
+    )
+  }
+  list(
+    summary = summary,
+    usage = usage,
+    condition = condition,
+    form = step$form,
+    fallback_index = step$fallback_index,
+    provider = step$template$get_provider()@name,
+    model = step$template$get_model()
+  )
+}
+
+compaction_summary_attempt <- function(agent, step, turns) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
-  compaction_summary_attempt_async(
-    agent,
-    private,
-    state,
-    template,
-    prompt,
-    fallback_index
-  )
+  compaction_summary_attempt_async(agent, private, state, step, turns)
 }
 
 compaction_summary_attempt_async <- coro::async(function(
   agent,
   private,
   state,
-  template,
-  prompt,
-  fallback_index
+  step,
+  turns
 ) {
+  request <- NULL
   chat <- NULL
   dispatched <- 0L
   responded <- FALSE
-  provider <- template$get_provider()@name
-  model <- template$get_model()
+  fallback_index <- step$fallback_index
+  provider <- step$template$get_provider()@name
+  model <- step$template$get_model()
   condition <- NULL
   summary <- NULL
   tryCatch(
     {
-      chat <- clone_compaction_chat(template)
-      # A summary request is not part of the host's conversation: filed under
-      # it, it would be the latest model span a trajectory reader keeps.
-      chat$conversation_id <- private$.session_id
+      request <- compaction_request(private, step, turns)
+      chat <- request$chat
       chat$on_request_start(function(turns) {
         if (!compaction_can_continue(agent)) {
           abort_deputy(
@@ -308,6 +376,7 @@ compaction_summary_attempt_async <- coro::async(function(
           phase = "compaction",
           request_number = state$request_number,
           fallback_index = fallback_index,
+          form = step$form,
           provider = provider,
           model = model
         ))
@@ -323,9 +392,10 @@ compaction_summary_attempt_async <- coro::async(function(
           model = model,
           outcome = "response"
         ))
+        stop_at_tool_request(turn)
       })
       stream <- chat$stream_async(
-        prompt,
+        request$prompt,
         controller = private$current_stream_controller
       )
       repeat {
@@ -334,14 +404,8 @@ compaction_summary_attempt_async <- coro::async(function(
           break
         }
       }
-      summary <- chat$last_turn()@text
-      if (
-        !is.character(summary) ||
-          length(summary) != 1L ||
-          is.na(summary) ||
-          !nzchar(trimws(summary))
-      ) {
-        abort_deputy("Compaction did not produce a non-empty summary")
+      if (!isTRUE(private$current_stream_controller$cancelled)) {
+        summary <- compaction_reply_text(chat$last_turn())
       }
     },
     error = function(error) {
@@ -350,10 +414,10 @@ compaction_summary_attempt_async <- coro::async(function(
   )
 
   if (dispatched > 0L) {
-    apply_model_price(chat, private$.prices)
+    apply_model_price(chat, private$.prices, request$baseline$requests)
     usage <- agent_usage_difference(
       agent_usage_snapshot(chat),
-      AgentUsage(),
+      request$baseline,
       requests = dispatched
     )
   } else {
@@ -406,7 +470,8 @@ compaction_summary_attempt_async <- coro::async(function(
     summary = summary,
     usage = usage,
     condition = condition,
-    recoverable = model_error && fallback_transport_error(condition),
+    unreachable = model_error && fallback_transport_error(condition),
+    form = step$form,
     provider = provider,
     model = model,
     fallback_index = fallback_index

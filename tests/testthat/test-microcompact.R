@@ -83,12 +83,12 @@ test_that("microcompact keeps an earlier compaction summary, unlike set_turns()"
     keep_last = length(microcompact_turns()),
     summary = "Earlier compacted context"
   )
-  prompt <- agent$get_system_prompt()
-  expect_match(prompt, "Earlier compacted context", fixed = TRUE)
+  message <- compaction_message(agent)
+  expect_match(message$summary, "Earlier compacted context", fixed = TRUE)
 
   agent$microcompact(keep_last = 0L)
 
-  expect_identical(agent$get_system_prompt(), prompt)
+  expect_identical(compaction_message(agent), message)
   expect_true(all(
     result_values(agent$get_context_turns()) ==
       "[Old tool result cleared to save context.]"

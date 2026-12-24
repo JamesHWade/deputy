@@ -70,6 +70,22 @@
   replay refused the class, so inspecting a subagent run that used commons
   failed with "Unsupported inspection content class".
 
+* `Agent` can upload files to its provider and manage them, with the new
+  `$file_upload()`, `$file_list()`, `$file_get()` and `$file_delete()`. `$run()`,
+  `$run_sync()` and `$run_async()` accept a list as `task`, so one message can
+  hold a file and a question. "Files and images" in `vignette("conversations")`
+  says how long uploads last and what each provider reads (#337).
+
+* Files attached to a conversation are no longer lost without a word (#337).
+  After compaction the model gets a list of the files it can no longer open.
+  `fork_agent()` keeps an uploaded file of its owner's conversation when the
+  new agent uses the same provider, address and credentials. A fallback Chat or
+  `$set_chat()` on another account gets a note that names the file, where the
+  request used to fail, and the `"fallback"` event has `files_left_out`. An
+  uploaded file now counts by its size when Deputy estimates the context; it
+  counted as 15 tokens, so a conversation about a large file might never
+  compact. Compaction also gets past an uploaded file that has expired.
+
 * `Agent$snapshot_session()` returns the conversation as a value in memory,
   and `Agent$restore_session()` puts it back. They hold and check the same
   things as `$save_session()` and `$load_session()`, without a file. A host
@@ -92,6 +108,8 @@
 
 * `Agent$compaction_summary()` returns the summary that compaction added to
   the system prompt, or `NULL` if there is none.
+* `Agent$compaction_summary()` returns the summary of the turns that
+  compaction removed from the model's context, or `NULL` if there is none.
 
 * The usage summary Deputy caches on a Chat no longer crashes R. The cache
   kept the Chat's turns in a list attribute of the Chat, and a tool error
@@ -443,6 +461,25 @@
   rounds come at its end, as `ContentRunInstruction` messages of the new kind
   `"full_results"` (#319).
 
+* Compaction no longer changes the system prompt. The summary now comes in a
+  user message, together with the user's latest message from the removed turns,
+  word for word and with its images and files. The most recent turns follow. A
+  long run can now compact between any two rounds of tool calls and as often as
+  it needs to; before, everything after the user's message stayed until the
+  provider rejected the prompt. `$compact(keep_last = )` can keep more turns than
+  you ask for, so a tool call stays with its result. For Claude, compaction takes
+  the thinking out of the turns the model still sees; `$get_turns()` keeps it.
+  `$set_system_prompt()` doesn't affect the summary and has no `keep_summary`
+  argument. Saved sessions still load (#320).
+
+* `ContextPolicy()` compacts later and keeps less. `max_tokens` is now 75,000, up
+  from 32,000, and `compact_to` is 0.2, down from 0.5. With a small local model, set
+  `max_tokens` lower. The summary request now goes on with the conversation, so
+  the provider can read most of it from its prompt cache. Deputy asks once more,
+  with the turns as text, when the reply is a tool call, empty or cut off, and no
+  longer accepts such a reply as the summary. It also no longer spends a run's
+  last request on a summary (#320).
+
 * `subagent_activity_info()` says which subagent call a tool card shown by
   `subagent_chat_activity()` is, including `root_tool_call_id`, the lead's
   tool call that delegated the work. `tool_result_reference()` finds a tool
@@ -484,7 +521,7 @@
   moves to the end, so `$skills()` lists skills in the order they were last
   loaded.
 
-* `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts and the compaction summary follow `Agent$set_system_prompt()` behavior (#256).
+* `LeadAgent$set_system_prompt()` keeps the generated subagent routing section when replacing the base prompt. Loaded skill prompts follow `Agent$set_system_prompt()` behavior (#256).
 
 * The tool descriptions, instructions and refusals Deputy sends to a model are
   plainer and say more of what it needs. A lead is told when delegating is

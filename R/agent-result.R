@@ -42,8 +42,8 @@ NULL
 #'   `tool_name`, `tool_input`, `reason`.
 #' * `"trusted_result"`: a trusted tool returned a value (see
 #'   [TrustedResults]). `result_id`, `result_type`, `tool_name`, `value`.
-#' * `"compaction_start"`, `"compaction"`, `"compaction_error"`: automatic
-#'   compaction started, finished or failed.
+#' * `"compaction_start"`, `"compaction"`: automatic compaction started or
+#'   finished. `"compaction_error"`: one of its attempts gave no summary.
 #' * `"limit_wrap_up"`: the model is given one more request to answer with
 #'   what it has: a request, tool-call or time limit or a tool loop was
 #'   reached in the middle of a run (see [UsageLimits]), or
@@ -53,8 +53,9 @@ NULL
 #'   background tasks it started (see [background_tools()]). `task_ids`,
 #'   `agents`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
-#'   `fallback_index`, `provider`, `model`, `condition`, `usage`, and
-#'   `tools_left_out`, the names of provider tools it can't use.
+#'   `fallback_index`, `provider`, `model`, `condition`, `usage`,
+#'   `tools_left_out`, the names of provider tools it can't use, and
+#'   `files_left_out`, the uploaded files it can't open, or `NULL`.
 #' * `"structured_attempt"`: one attempt at structured output, with the
 #'   `value`, whether it was `valid` and any `feedback`. It may hold sensitive
 #'   data.

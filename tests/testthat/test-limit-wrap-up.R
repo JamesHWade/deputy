@@ -3664,17 +3664,15 @@ test_that("run_handback includes earlier tool results moved to retained transcri
   ))
   plan <- private$.conversation_state$prepare_compaction(
     private$.chat,
-    keep_last = 2L
+    compaction_cut_keeping(private$.chat$get_turns(), 2L)
   )
   private$.conversation_state$compact(
     private$.chat,
     plan,
     summary = "Compacted."
   )
-  state$turns_before <- max(
-    0L,
-    state$turns_before - length(plan$turns_to_compact)
-  )
+  # Only the message that holds the summary comes before this run's turns.
+  state$turns_before <- 1L
 
   handback <- run_handback(agent, state, NULL)
 

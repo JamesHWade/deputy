@@ -76,7 +76,7 @@ Agent <- R6::R6Class(
     #'   run reaches that. `UsageLimits()` sets no limits.
     #' @param context_policy A [ContextPolicy] controlling automatic compaction
     #'   and where large tool results are stored. The default compacts the
-    #'   conversation once it passes about 32,000 tokens.
+    #'   conversation once it passes about 75,000 tokens.
     #' @param enable_file_checkpointing If `TRUE`, record file changes so they
     #'   can be undone with `$rewind_files()`. See the "File checkpoints" section.
     #' @param file_checkpoint_max_file_bytes Largest file, in bytes, whose
@@ -101,9 +101,10 @@ Agent <- R6::R6Class(
     #'   doesn't get the reasoning in the history, which only the provider that
     #'   wrote it can read. A provider's own web tool is replaced by the new
     #'   provider's, or left out with a warning if it has settings such as
-    #'   allowed domains, or the new chat has no such tool. Compaction summaries
-    #'   don't use these chats; see `summary_fallback_chats` in
-    #'   [ContextPolicy()].
+    #'   allowed domains, or the new chat has no such tool. A file uploaded with
+    #'   another provider, address or credentials is replaced by a note that
+    #'   names it. Compaction summaries don't use these chats; see
+    #'   `summary_fallback_chats` in [ContextPolicy()].
     #' @param approval_dir A directory, which must already exist, where tool
     #'   calls waiting for approval are saved, so you can decide them later
     #'   with `$resume_approval()`, even after restarting R. Tools that can wait
@@ -844,7 +845,9 @@ Agent <- R6::R6Class(
     #' it is interrupted. The `"stop"` event gives the reason, and `$last_run()`
     #' then returns the [AgentResult].
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param include_partial_messages If `TRUE` (the default), yield a `"text"`
@@ -896,7 +899,9 @@ Agent <- R6::R6Class(
     #' Runs `$run()` to the end and returns the [AgentResult], which holds
     #' every event.
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param include_partial_messages Passed to `$run()`. It doesn't change the
@@ -1192,6 +1197,71 @@ Agent <- R6::R6Class(
     },
 
     #' @description
+    #' Upload a file to the provider of the agent's Chat. Put the result in a
+    #' message: `agent$chat(file, "Summarize this report")` or
+    #' `agent$run_sync(list(file, "Summarize this report"))`.
+    #'
+    #' The file is stored at the provider, under the account your credentials
+    #' belong to, until it expires or you delete it. Later requests send only
+    #' its ID, but the provider reads the whole file each time and bills it as
+    #' input. A request fails if the model's context holds a file that is gone,
+    #' so let the file live as long as the conversation needs it. Uploading is
+    #' something your code does: there is no tool for it, and permissions and
+    #' hooks don't apply.
+    #'
+    #' Works with [ellmer::chat_openai()], [ellmer::chat_anthropic()] and
+    #' [ellmer::chat_google_gemini()]. With other providers, send the file in
+    #' the message, for example with [ellmer::content_pdf_file()]. See
+    #' `vignette("conversations")` for what happens to files in a long
+    #' conversation.
+    #'
+    #' @param path Path of the file.
+    #' @param mime_type The file's MIME type. If `NULL`, it is guessed from the
+    #'   file extension.
+    #' @param expires_in_h Hours until the provider deletes the file. Claude
+    #'   accepts 1 to 2160 (90 days) and OpenAI 1 to 720 (30 days); `Inf` keeps
+    #'   the file until you delete it. Gemini always deletes files after 48
+    #'   hours.
+    #' @return An [ellmer::ContentUploaded] object.
+    file_upload = function(path, mime_type = NULL, expires_in_h = 48) {
+      private$.chat$file_upload(
+        path,
+        mime_type = mime_type,
+        expires_in_h = expires_in_h
+      )
+    },
+
+    #' @description
+    #' List the files uploaded to the provider under your account, including
+    #' those your other programs uploaded.
+    #' @return A data frame with one row per file, with its `id`, `filename`,
+    #'   `mime_type`, `size_bytes`, `created_at`, `expires_at` and any columns
+    #'   specific to the provider.
+    file_list = function() {
+      private$.chat$file_list()
+    },
+
+    #' @description
+    #' Get a file you uploaded earlier, to use it in a message again.
+    #' @param id A file ID, or an [ellmer::ContentUploaded] object.
+    #' @return An [ellmer::ContentUploaded] object. Its `extra` property has the
+    #'   file's name, size and expiry time.
+    file_get = function(id) {
+      private$.chat$file_get(id)
+    },
+
+    #' @description
+    #' Delete an uploaded file from the provider. A conversation whose context
+    #' still holds the file can't go on, so start a new one or call `$compact()`
+    #' first.
+    #' @param id A file ID, or an [ellmer::ContentUploaded] object.
+    #' @return `NULL`, invisibly.
+    file_delete = function(id) {
+      private$.chat$file_delete(id)
+      invisible(NULL)
+    },
+
+    #' @description
     #' Get the result of the most recent run.
     #' @return An [AgentResult], or `NULL` before the first run finishes.
     last_run = function() {
@@ -1278,8 +1348,7 @@ Agent <- R6::R6Class(
       # the model, as in `$set_turns()`.
       split <- activity_split(list(user, assistant))
       notes <- note_split(split$turns, private$.notes$filter)
-      offset <- length(private$.conversation_state$retained_turns()) +
-        length(private$.chat$get_turns())
+      offset <- length(private$transcript_turns())
       turns <- on_request_restore_turns(
         notes$turns,
         private$.chat$get_tools()
@@ -1408,10 +1477,12 @@ Agent <- R6::R6Class(
     },
 
     #' @description Get the turns the model currently sees. After compaction
-    #'   this is shorter than `$get_turns()`, and tool results cleared by
-    #'   `$microcompact()` show their marker.
-    #' @param include_system_prompt Include the system prompt, with any
-    #'   compaction summary, as a turn.
+    #'   this is shorter than `$get_turns()`: it starts with a user message
+    #'   that holds the summary, as a [ContentRunInstruction] of kind
+    #'   `"compaction_summary"`, and the user's latest message from the
+    #'   removed turns. Tool results cleared by `$microcompact()` show their
+    #'   marker.
+    #' @param include_system_prompt Include the system prompt as a turn.
     #' @return A list of ellmer turns.
     get_context_turns = function(include_system_prompt = FALSE) {
       if (
@@ -1464,17 +1535,16 @@ Agent <- R6::R6Class(
     },
 
     #' @description Get the system prompt, as ellmer's `$get_system_prompt()`
-    #' does. After compaction it includes the conversation summary.
+    #' does.
     #' @return The system prompt or `NULL`.
     get_system_prompt = function() {
       private$.chat$get_system_prompt()
     },
 
-    #' @description Get the summary that compaction added to the system
-    #' prompt.
+    #' @description Get the summary the model has in place of the turns that
+    #' compaction removed.
     #' @return The summary text, or `NULL` if the conversation has not been
-    #'   compacted, or its summary was dropped by
-    #'   `$set_system_prompt(keep_summary = FALSE)` or `$set_turns()`.
+    #'   compacted since `$set_turns()` last replaced it.
     compaction_summary = function() {
       private$.conversation_state$summary()
     },
@@ -1484,30 +1554,17 @@ Agent <- R6::R6Class(
     #'
     #' Skills loaded with `$load_skill()` stay loaded, so their prompts are
     #' added back after `value`, in the order they were loaded. A skill whose
-    #' prompt `value` already contains is not added twice. After compaction,
-    #' the summary of the turns it removed from the model's context stays at
-    #' the end of the prompt, as compaction put it there, unless
-    #' `keep_summary` is `FALSE`. With `value = NULL`, the system prompt holds
-    #' only the loaded skills' prompts and the summary, or is `NULL` if there
-    #' are none.
+    #' prompt `value` already contains is not added twice. With
+    #' `value = NULL`, the system prompt holds only the loaded skills' prompts,
+    #' or is `NULL` if there are none.
     #' @param value The new system prompt or `NULL`.
-    #' @param keep_summary Keep the compaction summary. With `FALSE`, the
-    #'   model loses what the removed turns said unless `value` contains the
-    #'   summary.
     #' @return The agent, invisibly.
-    set_system_prompt = function(value, keep_summary = TRUE) {
+    set_system_prompt = function(value) {
       check_conversation_lease(self, NULL)
-      if (!rlang::is_bool(keep_summary)) {
-        cli_abort("{.arg keep_summary} must be TRUE or FALSE")
-      }
-      prompt <- prompt_with_skill_prompts(value, self$skills())
-      if (keep_summary) {
-        prompt <- conversation_state_prompt_with_summary(
-          prompt,
-          private$.conversation_state$summary()
-        )
-      }
-      private$.conversation_state$set_prompt(private$.chat, prompt)
+      private$.conversation_state$set_prompt(
+        private$.chat,
+        prompt_with_skill_prompts(value, self$skills())
+      )
       invisible(self)
     },
 
@@ -1606,8 +1663,10 @@ Agent <- R6::R6Class(
     #' system prompt and tools move to the new Chat, and the agent's
     #' permissions, hooks, tool observers and usage limits keep applying.
     #' Reasoning content ([ellmer::ContentThinking]) is dropped from the
-    #' history, because each provider accepts only its own. Subagents created
-    #' after the change use the new Chat.
+    #' history, because each provider accepts only its own. A file uploaded with
+    #' `$file_upload()` can only be opened with the same provider, address and
+    #' credentials; with others, a note that names the file takes its place.
+    #' Subagents created after the change use the new Chat.
     #'
     #' To change the model within one provider, use `$set_model()`. The
     #' replaced Chat is left with no tools or tool callbacks. Callbacks you
@@ -2188,9 +2247,11 @@ Agent <- R6::R6Class(
     #' `$get_turns()`. Errors during a run; runs compact automatically as set
     #' by the [ContextPolicy].
     #'
-    #' @param keep_last Number of recent turns to keep. `NULL` keeps as many
-    #'   recent turns as fit in `max_tokens * compact_to` of the context policy,
-    #'   starting at a user turn, or the last 4 turns if `max_tokens` is `NULL`.
+    #' @param keep_last Number of recent turns to keep. What is kept starts at
+    #'   a reply of the model and never separates a tool call from its result,
+    #'   so it can be a turn or more longer. The latest reply always stays.
+    #'   `NULL` keeps as many recent turns as fit in `max_tokens * compact_to`
+    #'   of the context policy, or the last 4 turns if `max_tokens` is `NULL`.
     #' @param summary Optional summary to use. If `NULL`, a `PreCompact` hook
     #'   can supply one; otherwise the model writes one covering decisions,
     #'   findings, files, errors and progress.
@@ -2207,10 +2268,23 @@ Agent <- R6::R6Class(
     #' 1. Fires the `PreCompact` hook, which can cancel compaction or supply a
     #'    summary.
     #' 2. Asks the model to summarise the older turns, unless a summary was
-    #'    supplied.
-    #' 3. Appends the summary to the system prompt under "Previous Conversation
-    #'    Summary".
-    #' 4. Keeps only the last `keep_last` turns in the model context.
+    #'    supplied. The request goes on from the conversation, so the provider
+    #'    can read the older turns from its prompt cache. Its tools are
+    #'    replaced by ones that do nothing. If the model asks for a tool,
+    #'    answers with nothing or is cut off, or the provider refuses the
+    #'    request, the model is asked once more, with the older turns as text.
+    #' 3. Replaces the older turns in the model's context with one user message:
+    #'    the summary, then the user's latest message from those turns, with
+    #'    its images and files. Files attached to earlier messages are named
+    #'    after the summary, so the model can ask for one again. The system
+    #'    prompt and tools stay as they were.
+    #'
+    #' With Claude, the thinking in the turns that stay is taken out of the
+    #' model's context, because Claude accepts it only after the exact
+    #' conversation it was written in. `$get_turns()` still returns it.
+    #'
+    #' There is nothing to compact, and the result's `method` is `"none"`,
+    #' when the older turns hold no reply of the model.
     #'
     #' If the model can't write a summary, `$compact()` errors, unless
     #' `fallback = "text"`, which builds a plain summary from the first 200
@@ -2230,10 +2304,18 @@ Agent <- R6::R6Class(
           class = c("deputy_run_active", "deputy_error")
         )
       }
+      fallback <- match.arg(fallback, c("error", "text"))
+      keep_last <- validate_usage_limit(keep_last, "keep_last", integer = TRUE)
+      turns <- private$.chat$get_turns()
+      policy <- self$context_policy
+      first <- if (is.null(keep_last) && !is.null(policy$max_tokens)) {
+        compaction_cut_fitting(turns, compaction_target(policy))$first
+      } else {
+        compaction_cut_keeping(turns, keep_last %||% 4L)
+      }
       plan <- private$prepare_compaction(
-        keep_last,
+        first,
         summary,
-        fallback,
         automatic,
         estimated_tokens
       )
@@ -2251,7 +2333,8 @@ Agent <- R6::R6Class(
         plan,
         generated$summary,
         generated$method,
-        generated$usage
+        generated$usage,
+        generated$attempts %||% list()
       )
     },
 
@@ -2268,6 +2351,12 @@ Agent <- R6::R6Class(
     #' `$last_turn()` and saved sessions keep the original results, so your
     #' app's conversation history is unchanged. `$get_context_turns()` shows
     #' the markers.
+    #'
+    #' With current models, prefer `$compact()`. Clearing a result changes the
+    #' conversation from that point on, so the provider reads the rest again
+    #' without its prompt cache. Claude also refuses the thinking that came
+    #' after it, or ignores it, depending on the model, and nothing takes the
+    #' place of what was cleared.
     #'
     #' @param keep_last Number of recent turns whose tool results are left as
     #'   they are. `Inf` keeps every turn.
@@ -2413,7 +2502,9 @@ Agent <- R6::R6Class(
     #' promise, so you can use it from async code, such as a Shiny app or a
     #' tool that runs another agent while its own chat is streaming.
     #'
-    #' @param task The task for the agent.
+    #' @param task The task for the agent: a string, an ellmer content object,
+    #'   or a list of these for a message with several parts, such as a file
+    #'   and a question.
     #' @param usage_limits [UsageLimits] for this run. `NULL` fields use the
     #'   agent's limits.
     #' @param run_context Named list merged into the agent's `run_context` for

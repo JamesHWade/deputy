@@ -7,6 +7,8 @@ run_instruction_kinds <- c(
   "background_tasks",
   "full_results",
   "shortened_results",
+  "compaction_summary",
+  "approval_continuation",
   "stop_hook",
   "hook_context",
   "structured_correction",
@@ -35,6 +37,10 @@ run_instruction_kinds <- c(
 #'     given in part, for that answer. It is the tool's output.
 #'   * `"shortened_results"`: which large tool results were shortened for
 #'     that answer.
+#'   * `"compaction_summary"`: the summary that stands for the turns
+#'     compaction removed, before the user's latest message from them.
+#'   * `"approval_continuation"`: the message that goes on after
+#'     `Agent$resume_approval()`.
 #'   * `"stop_hook"`: the message of a [HookResultStop()] that sends a run on.
 #'   * `"hook_context"`: the `additional_context` of a [HookResultPreToolUse()]
 #'     or [HookResultPostToolUse()], after the tool results it came with.

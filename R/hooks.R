@@ -139,7 +139,8 @@ NULL
 #' * `stop_hook_active` (Stop): `TRUE` when a hook has already sent this run
 #'   on.
 #' * `total_turns`, `compact_count` (PreCompact, PostCompact): the number of
-#'   turns in the conversation and the number being summarised.
+#'   turns in the model's context and the number being summarized. After an
+#'   earlier compaction, the first of them is the message with its summary.
 #' * `automatic` (PostCompact): `TRUE` when compaction ran automatically
 #'   during a run rather than through `compact()`.
 #' * `child_agent_id`, `child_run_id`, `status` (SubagentStart, SubagentStop):

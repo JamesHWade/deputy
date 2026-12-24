@@ -30,7 +30,7 @@ The exceptions:
 
 | Exception | Why |
 |---|---|
-| Compaction, automatic or `$compact()`, and `$microcompact()` | Making the context smaller is their purpose. Automatic compaction is its own ticket (#320) |
+| Compaction, automatic or `$compact()`, and `$microcompact()` | Making the context smaller is their purpose. ADR-0040 says what they keep |
 | A structured result at the end of a task, and its corrections | ellmer sends no tools with an output type |
 | Changes the host makes: `$set_system_prompt()`, `$set_tools()`, `$register_tool()`, `$load_skill()`, `$set_turns()` and the like | The host asked for them |
 | Fallback Chats and `$set_chat()` | Another model answers |

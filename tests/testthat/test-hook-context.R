@@ -236,10 +236,9 @@ test_that("hook context the model can no longer read is said again", {
   agent$compact(keep_last = 0L, summary = "They looked.")
   agent$run_sync("Second")
 
-  expect_identical(
-    wire_user_text(utils::tail(model$bodies(), 1L)[[1]]),
-    c("Second", labelled("Mind the gap."))
-  )
+  text <- wire_user_text(utils::tail(model$bodies(), 1L)[[1]])
+  expect_match(text[[1]], "They looked.", fixed = TRUE)
+  expect_identical(text[-1L], c("First", "Second", labelled("Mind the gap.")))
 })
 
 test_that("compaction inside a run keeps the question ahead of hook context", {
@@ -271,10 +270,9 @@ test_that("compaction inside a run keeps the question ahead of hook context", {
   expect_identical(trimws(result$response), "Done.")
   expect_gt(compactions, 0L)
   last <- utils::tail(model$bodies(), 1L)[[1]]
-  expect_identical(
-    wire_user_text(last),
-    c("The question", labelled("Mind the gap."))
-  )
+  text <- wire_user_text(last)
+  expect_match(text[[1]], "SUMMARY", fixed = TRUE)
+  expect_identical(text[-1L], c("The question", labelled("Mind the gap.")))
 })
 
 test_that("a lead's hook context reaches the subagent whose call it is about", {

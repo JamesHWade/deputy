@@ -25,6 +25,8 @@ deputy/
 ├── R/                      # Source code (R6 classes and functions)
 │   ├── agent.R             # Public Agent API and runtime wiring
 │   ├── agent-context.R     # Context estimation and compaction orchestration
+│   ├── compaction-context.R # Where a compaction cuts, and the message that holds its summary
+│   ├── compaction-request.R # How the model is asked for a summary, and what counts as one
 │   ├── compaction-evidence.R # Compaction reference scanning, bounds and catalogs
 │   ├── conversation-state.R # Selected conversation reconstruction and transitions
 │   ├── agent-session.R     # Session payload construction and restoration
@@ -41,6 +43,7 @@ deputy/
 │   ├── agent-job-runtime.R  # Job manifests, graph snapshots and checkpoints
 │   ├── approval-record.R    # S7 approval inspection and portable control records
 │   ├── approval-store.R     # Locked immutable approval revisions
+│   ├── attached-files.R    # Files a host attached: labels, the list after compaction, upload access
 │   ├── approval-review.R    # Shiny module for reviewing a pending tool call
 │   ├── agent-requests.R    # Public ellmer callbacks, explicit fallback and refused ellmer batch functions
 │   ├── agents-multi.R      # LeadAgent for multi-agent orchestration
@@ -539,12 +542,26 @@ results are filled in only in the turn not yet sent; the others follow as
 `"full_results"` instructions. Test such paths with `local_wire_model()` and
 `expect_only_grows()`
 (`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
-the Claude and OpenAI Responses formats. Compaction, structured extraction and
+the Claude, OpenAI Responses and Gemini formats. Compaction, structured extraction and
 host-made changes are the exceptions.
 
 Automatic compaction runs after SessionStart/UserPromptSubmit and between tool
-rounds at ellmer's request-start boundary. Its isolated summary streams share
-the run's budget and cancellation controller. ContextPolicy's explicit summary
+rounds at ellmer's request-start boundary. It leaves the system prompt and tools
+alone (ADR-0040): the context becomes one user message, with the summary as a
+`ContentRunInstruction` of kind `"compaction_summary"` and the user's latest
+request from the removed turns, then the most recent rounds from a cut that
+`compaction_cuts()` allows. Text that Deputy writes for the model must be a
+`ContentRunInstruction`, or it is taken for that request. Signed Claude thinking
+leaves the kept turns and stays in `get_turns()`. Files attached to removed
+messages are listed in that message (`removed_file_lines()`). An uploaded file is
+only readable with the same provider class, base URL and credentials
+(`shares_uploads()`); a fallback or `set_chat()` to another account puts a note
+in its place, also in the turns compaction set aside, and `fork_agent()` keeps
+only files that are in the parent's own conversation (`fork_uploads_kept()`,
+`R/attached-files.R`). The summary request goes on with
+the conversation, with stand-in tools that refuse, and falls back to the turns
+quoted as text (`compaction_steps()`, `compaction_next_step()`). Summary streams
+share the run's budget and cancellation controller. ContextPolicy's explicit summary
 fallback Chats never select the task provider or inherit executable tools and
 callbacks. Installing a compacted window preserves prior usage and completed
 tool effects. Manual `compact()` remains synchronous. When the provider cannot
@@ -564,8 +581,7 @@ writes turns with `serializeJSON()` and drops any it can't read back, which
 Shiny's `deep.stack.trace` calls caused (`portable_tool_errors()`). Accepted compaction
 retains removed turns as a portable in-memory prefix, without executable tool
 references. `set_turns()` replaces both views and clears the installed summary.
-`set_system_prompt()` keeps it (`conversation_state_prompt_with_summary()`)
-unless `keep_summary = FALSE`.
+`set_system_prompt()` doesn't touch it.
 Snapshot schema 3 preserves the prefix and context separately. Hosts still own
 durable storage and branch identity; native shinychat history can use its normal
 Chat protocol without disabling compaction. See ADR-0017. Context/usage logic

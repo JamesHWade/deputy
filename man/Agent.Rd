@@ -134,6 +134,10 @@ hooks with \verb{$add_hook()}.}
     \item \href{#method-Agent-chat_structured_async}{\code{Agent$chat_structured_async()}}
     \item \href{#method-Agent-stream}{\code{Agent$stream()}}
     \item \href{#method-Agent-stream_async}{\code{Agent$stream_async()}}
+    \item \href{#method-Agent-file_upload}{\code{Agent$file_upload()}}
+    \item \href{#method-Agent-file_list}{\code{Agent$file_list()}}
+    \item \href{#method-Agent-file_get}{\code{Agent$file_get()}}
+    \item \href{#method-Agent-file_delete}{\code{Agent$file_delete()}}
     \item \href{#method-Agent-last_run}{\code{Agent$last_run()}}
     \item \href{#method-Agent-last_compaction}{\code{Agent$last_compaction()}}
     \item \href{#method-Agent-resolve_tool_result}{\code{Agent$resolve_tool_result()}}
@@ -247,7 +251,7 @@ Defaults to 25 model requests per run, and one more to answer if the
 run reaches that. \code{UsageLimits()} sets no limits.}
       \item{\code{context_policy}}{A \link{ContextPolicy} controlling automatic compaction
 and where large tool results are stored. The default compacts the
-conversation once it passes about 32,000 tokens.}
+conversation once it passes about 75,000 tokens.}
       \item{\code{enable_file_checkpointing}}{If \code{TRUE}, record file changes so they
 can be undone with \verb{$rewind_files()}. See the "File checkpoints" section.}
       \item{\code{file_checkpoint_max_file_bytes}}{Largest file, in bytes, whose
@@ -272,9 +276,10 @@ fallback stays in use for later runs. A fallback on another provider
 doesn't get the reasoning in the history, which only the provider that
 wrote it can read. A provider's own web tool is replaced by the new
 provider's, or left out with a warning if it has settings such as
-allowed domains, or the new chat has no such tool. Compaction summaries
-don't use these chats; see \code{summary_fallback_chats} in
-\code{\link[=ContextPolicy]{ContextPolicy()}}.}
+allowed domains, or the new chat has no such tool. A file uploaded with
+another provider, address or credentials is replaced by a note that
+names it. Compaction summaries don't use these chats; see
+\code{summary_fallback_chats} in \code{\link[=ContextPolicy]{ContextPolicy()}}.}
       \item{\code{approval_dir}}{A directory, which must already exist, where tool
 calls waiting for approval are saved, so you can decide them later
 with \verb{$resume_approval()}, even after restarting R. Tools that can wait
@@ -923,7 +928,9 @@ then returns the \link{AgentResult}.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{include_partial_messages}}{If \code{TRUE} (the default), yield a \code{"text"}
@@ -977,7 +984,9 @@ every event.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{include_partial_messages}}{Passed to \verb{$run()}. It doesn't change the
@@ -1251,6 +1260,115 @@ agent's limits.}
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_upload"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_upload}{}}}
+\subsection{\code{Agent$file_upload()}}{
+  Upload a file to the provider of the agent's Chat. Put the result in a
+message: \code{agent$chat(file, "Summarize this report")} or
+\code{agent$run_sync(list(file, "Summarize this report"))}.
+
+The file is stored at the provider, under the account your credentials
+belong to, until it expires or you delete it. Later requests send only
+its ID, but the provider reads the whole file each time and bills it as
+input. A request fails if the model's context holds a file that is gone,
+so let the file live as long as the conversation needs it. Uploading is
+something your code does: there is no tool for it, and permissions and
+hooks don't apply.
+
+Works with \code{\link[ellmer:chat_openai]{ellmer::chat_openai()}}, \code{\link[ellmer:chat_anthropic]{ellmer::chat_anthropic()}} and
+\code{\link[ellmer:chat_google_gemini]{ellmer::chat_google_gemini()}}. With other providers, send the file in
+the message, for example with \code{\link[ellmer:content_pdf_file]{ellmer::content_pdf_file()}}. See
+\code{vignette("conversations")} for what happens to files in a long
+conversation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_upload(path, mime_type = NULL, expires_in_h = 48)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{path}}{Path of the file.}
+      \item{\code{mime_type}}{The file's MIME type. If \code{NULL}, it is guessed from the
+file extension.}
+      \item{\code{expires_in_h}}{Hours until the provider deletes the file. Claude
+accepts 1 to 2160 (90 days) and OpenAI 1 to 720 (30 days); \code{Inf} keeps
+the file until you delete it. Gemini always deletes files after 48
+hours.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_list"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_list}{}}}
+\subsection{\code{Agent$file_list()}}{
+  List the files uploaded to the provider under your account, including
+those your other programs uploaded.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_list()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A data frame with one row per file, with its \code{id}, \code{filename},
+\code{mime_type}, \code{size_bytes}, \code{created_at}, \code{expires_at} and any columns
+specific to the provider.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_get"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_get}{}}}
+\subsection{\code{Agent$file_get()}}{
+  Get a file you uploaded earlier, to use it in a message again.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_get(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{A file ID, or an \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    An \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object. Its \code{extra} property has the
+file's name, size and expiry time.
+  }
+}
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-Agent-file_delete"></a>}}
+\if{latex}{\out{\hypertarget{method-Agent-file_delete}{}}}
+\subsection{\code{Agent$file_delete()}}{
+  Delete an uploaded file from the provider. A conversation whose context
+still holds the file can't go on, so start a new one or call \verb{$compact()}
+first.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{Agent$file_delete(id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{A file ID, or an \link[ellmer:ContentUploaded]{ellmer::ContentUploaded} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    \code{NULL}, invisibly.
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-Agent-last_run"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-last_run}{}}}
 \subsection{\code{Agent$last_run()}}{
@@ -1452,8 +1570,11 @@ model was given can leave them out.}
 \if{latex}{\out{\hypertarget{method-Agent-get_context_turns}{}}}
 \subsection{\code{Agent$get_context_turns()}}{
   Get the turns the model currently sees. After compaction
-this is shorter than \verb{$get_turns()}, and tool results cleared by
-\verb{$microcompact()} show their marker.
+this is shorter than \verb{$get_turns()}: it starts with a user message
+that holds the summary, as a \link{ContentRunInstruction} of kind
+\code{"compaction_summary"}, and the user's latest message from the
+removed turns. Tool results cleared by \verb{$microcompact()} show their
+marker.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_context_turns(include_system_prompt = FALSE)}
@@ -1462,8 +1583,7 @@ this is shorter than \verb{$get_turns()}, and tool results cleared by
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{include_system_prompt}}{Include the system prompt, with any
-compaction summary, as a turn.}
+      \item{\code{include_system_prompt}}{Include the system prompt as a turn.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1504,7 +1624,7 @@ model.
 \if{latex}{\out{\hypertarget{method-Agent-get_system_prompt}{}}}
 \subsection{\code{Agent$get_system_prompt()}}{
   Get the system prompt, as ellmer's \verb{$get_system_prompt()}
-does. After compaction it includes the conversation summary.
+does.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$get_system_prompt()}
@@ -1519,8 +1639,8 @@ does. After compaction it includes the conversation summary.
 \if{html}{\out{<a id="method-Agent-compaction_summary"></a>}}
 \if{latex}{\out{\hypertarget{method-Agent-compaction_summary}{}}}
 \subsection{\code{Agent$compaction_summary()}}{
-  Get the summary that compaction added to the system
-prompt.
+  Get the summary the model has in place of the turns that
+compaction removed.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$compaction_summary()}
@@ -1528,8 +1648,7 @@ prompt.
   }
   \subsection{Returns}{
     The summary text, or \code{NULL} if the conversation has not been
-compacted, or its summary was dropped by
-\verb{$set_system_prompt(keep_summary = FALSE)} or \verb{$set_turns()}.
+compacted since \verb{$set_turns()} last replaced it.
   }
 }
 
@@ -1542,24 +1661,18 @@ compacted, or its summary was dropped by
 
 Skills loaded with \verb{$load_skill()} stay loaded, so their prompts are
 added back after \code{value}, in the order they were loaded. A skill whose
-prompt \code{value} already contains is not added twice. After compaction,
-the summary of the turns it removed from the model's context stays at
-the end of the prompt, as compaction put it there, unless
-\code{keep_summary} is \code{FALSE}. With \code{value = NULL}, the system prompt holds
-only the loaded skills' prompts and the summary, or is \code{NULL} if there
-are none.
+prompt \code{value} already contains is not added twice. With
+\code{value = NULL}, the system prompt holds only the loaded skills' prompts,
+or is \code{NULL} if there are none.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{Agent$set_system_prompt(value, keep_summary = TRUE)}
+    \preformatted{Agent$set_system_prompt(value)}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{value}}{The new system prompt or \code{NULL}.}
-      \item{\code{keep_summary}}{Keep the compaction summary. With \code{FALSE}, the
-model loses what the removed turns said unless \code{value} contains the
-summary.}
     }
     \if{html}{\out{</div>}}
   }
@@ -1756,8 +1869,10 @@ conversation with a model from another provider. The conversation,
 system prompt and tools move to the new Chat, and the agent's
 permissions, hooks, tool observers and usage limits keep applying.
 Reasoning content (\link[ellmer:ContentThinking]{ellmer::ContentThinking}) is dropped from the
-history, because each provider accepts only its own. Subagents created
-after the change use the new Chat.
+history, because each provider accepts only its own. A file uploaded with
+\verb{$file_upload()} can only be opened with the same provider, address and
+credentials; with others, a note that names the file takes its place.
+Subagents created after the change use the new Chat.
 
 To change the model within one provider, use \verb{$set_model()}. The
 replaced Chat is left with no tools or tool callbacks. Callbacks you
@@ -2511,9 +2626,11 @@ by the \link{ContextPolicy}.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{keep_last}}{Number of recent turns to keep. \code{NULL} keeps as many
-recent turns as fit in \code{max_tokens * compact_to} of the context policy,
-starting at a user turn, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
+      \item{\code{keep_last}}{Number of recent turns to keep. What is kept starts at
+a reply of the model and never separates a tool call from its result,
+so it can be a turn or more longer. The latest reply always stays.
+\code{NULL} keeps as many recent turns as fit in \code{max_tokens * compact_to}
+of the context policy, or the last 4 turns if \code{max_tokens} is \code{NULL}.}
       \item{\code{summary}}{Optional summary to use. If \code{NULL}, a \code{PreCompact} hook
 can supply one; otherwise the model writes one covering decisions,
 findings, files, errors and progress.}
@@ -2532,11 +2649,24 @@ recorded in the result.}
 \item Fires the \code{PreCompact} hook, which can cancel compaction or supply a
 summary.
 \item Asks the model to summarise the older turns, unless a summary was
-supplied.
-\item Appends the summary to the system prompt under "Previous Conversation
-Summary".
-\item Keeps only the last \code{keep_last} turns in the model context.
+supplied. The request goes on from the conversation, so the provider
+can read the older turns from its prompt cache. Its tools are
+replaced by ones that do nothing. If the model asks for a tool,
+answers with nothing or is cut off, or the provider refuses the
+request, the model is asked once more, with the older turns as text.
+\item Replaces the older turns in the model's context with one user message:
+the summary, then the user's latest message from those turns, with
+its images and files. Files attached to earlier messages are named
+after the summary, so the model can ask for one again. The system
+prompt and tools stay as they were.
 }
+
+With Claude, the thinking in the turns that stay is taken out of the
+model's context, because Claude accepts it only after the exact
+conversation it was written in. \verb{$get_turns()} still returns it.
+
+There is nothing to compact, and the result's \code{method} is \code{"none"},
+when the older turns hold no reply of the model.
 
 If the model can't write a summary, \verb{$compact()} errors, unless
 \code{fallback = "text"}, which builds a plain summary from the first 200
@@ -2564,6 +2694,12 @@ Like compaction, this changes only what the model sees. \verb{$get_turns()},
 \verb{$last_turn()} and saved sessions keep the original results, so your
 app's conversation history is unchanged. \verb{$get_context_turns()} shows
 the markers.
+
+With current models, prefer \verb{$compact()}. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again
+without its prompt cache. Claude also refuses the thinking that came
+after it, or ignores it, depending on the model, and nothing takes the
+place of what was cleared.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$microcompact(
@@ -2739,7 +2875,9 @@ tool that runs another agent while its own chat is streaming.
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{task}}{The task for the agent.}
+      \item{\code{task}}{The task for the agent: a string, an ellmer content object,
+or a list of these for a message with several parts, such as a file
+and a question.}
       \item{\code{usage_limits}}{\link{UsageLimits} for this run. \code{NULL} fields use the
 agent's limits.}
       \item{\code{run_context}}{Named list merged into the agent's \code{run_context} for

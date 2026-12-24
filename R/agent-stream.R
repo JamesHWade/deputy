@@ -131,7 +131,12 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
       )
       limits <- private$run_usage_limits(usage_limits)
       private$start_governed_stream(
-        messages = list(task),
+        # A list holds the parts of one message, such as a file and a question.
+        messages = if (is.list(task) && !is.object(task) && length(task)) {
+          unname(task)
+        } else {
+          list(task)
+        },
         limits = limits,
         run_context = effective_run_context,
         stream = "content",
@@ -700,10 +705,12 @@ governed_run_stream <- coro::async_generator(function(
         if (is.null(structured) && is.null(stream_state$failure_phase)) {
           record_model_failure(agent, stream_error)
         }
-        if (
-          is.null(stream_state$failure_phase) &&
-            try_chat_fallback(agent, stream_error)
-        ) {
+        resent <- NULL
+        if (is.null(stream_state$failure_phase)) {
+          resent <- try_chat_fallback(agent, stream_error, messages)
+        }
+        if (!is.null(resent)) {
+          messages <- resent
           stream <- governed_stream_start_pass(
             private,
             messages,
