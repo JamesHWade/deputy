@@ -1216,6 +1216,13 @@ already-reviewed PR, comment `@claude review` or run `/code-review` locally.
 See `dev/runtime-modules.md` for internal module boundaries and the documented
 size exception for the public Agent facade.
 
+`dev/model-features.md` lists what current models offer, what ellmer lets a host
+use, and Deputy's level for each feature (offered, checked, carried, broken or
+no) with its ticket. Update the row in the pull request that changes it. Users
+read `vignettes/model-settings.Rmd`; `tests/testthat/test-model-settings.R` runs
+that article's own code chunks against local servers that stream in each
+provider's format, so change the article and its test together.
+
 `dev/subagent-context-research.md` records the 2026-09-17 source review of btw,
 Trusted Mini-Agents, and recent delegation guidance, with the implementation
 backlog in #148. Its proposed contracts are not implemented runtime guarantees.
