@@ -171,6 +171,58 @@ test_that("list_files and glob_files say what they left out", {
   expect_no_match(narrowed, "not shown")
 })
 
+test_that("** in a glob matches any number of directories, including none", {
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "src", "deep", "er"), recursive = TRUE)
+  files <- c("a.R", "src/b.R", "src/deep/er/c.R", "src/xb.R", "src/d.py")
+  file.create(file.path(root, files))
+  found <- function(pattern) {
+    lines <- strsplit(tool_glob_files(pattern, root), "\n")[[1]]
+    intersect(lines, files)
+  }
+
+  expect_setequal(found("**/*.R"), files[1:4])
+  expect_setequal(found("src/**/*.R"), files[2:4])
+  expect_setequal(found("src/**/**/b.R"), "src/b.R")
+  expect_setequal(found("**/b.R"), "src/b.R")
+  expect_setequal(found("src/**"), files[2:5])
+  expect_setequal(found("*.R"), files[1:4])
+  expect_setequal(found("src/*.R"), files[c(2, 4)])
+})
+
+test_that("a search leaves out .git unless it is named", {
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "sub", ".git", "hooks"), recursive = TRUE)
+  dir.create(file.path(root, ".github"))
+  hidden <- file.path(root, "sub", ".git", "config")
+  writeLines("url = https://token@example.com", hidden)
+  writeLines("url = docs", file.path(root, ".github", "notes.txt"))
+  writeLines("url = ignored", file.path(root, ".gitignore"))
+
+  expect_identical(
+    strsplit(tool_glob_files("**", root), "\n")[[1]][-(1:3)],
+    c(".github", ".github/notes.txt", ".gitignore", "sub")
+  )
+  expect_match(tool_glob_files("sub/.git/*", root), "sub/.git/config")
+
+  matches <- tool_grep_files("url", root)
+  expect_no_match(matches, "token")
+  expect_match(matches, ".github/notes.txt:1", fixed = TRUE)
+  expect_match(matches, ".gitignore:1", fixed = TRUE)
+  expect_match(tool_grep_files("url", dirname(hidden)), "token")
+})
+
+test_that("write_file ends a file with one newline", {
+  path <- withr::local_tempfile()
+  written <- function(content) {
+    tool_write_file(path, content)
+    readChar(path, 100L)
+  }
+  expect_identical(written("a\nb"), "a\nb\n")
+  expect_identical(written("a\nb\n"), "a\nb\n")
+  expect_identical(written("a\n\n"), "a\n\n")
+})
+
 test_that("a listing of long paths stays within one result", {
   directory <- withr::local_tempdir()
   file.create(file.path(directory, paste0(1:300, "_", strrep("n", 200))))

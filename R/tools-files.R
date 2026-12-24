@@ -315,19 +315,24 @@ parse_multi_edits <- function(edits) {
   })
 }
 
-# Convert a glob pattern to a regex with basic ** support.
+# Convert a glob pattern to a regex with basic ** support. "**/" matches any
+# number of directories, including none, so "**/*.R" finds "a.R".
 glob_pattern_to_regex <- function(pattern) {
-  placeholder <- "<<DEPUTY_GLOBSTAR>>"
-  regex <- pattern
-  regex <- gsub("\\*\\*", placeholder, regex)
+  directories <- "<<DEPUTY_GLOBSTAR_SLASH>>"
+  anything <- "<<DEPUTY_GLOBSTAR>>"
+  regex <- gsub("(?<![^/])\\*\\*/", directories, pattern, perl = TRUE)
+  regex <- gsub("\\*\\*", anything, regex)
   regex <- gsub("([][{}()+^$.|\\\\])", "\\\\\\1", regex, perl = TRUE)
   regex <- gsub("\\*", "[^/]*", regex)
   regex <- gsub("\\?", "[^/]", regex)
-  regex <- gsub(placeholder, ".*", regex, fixed = TRUE)
+  regex <- gsub(directories, "(?:.*/)?", regex, fixed = TRUE)
+  regex <- gsub(anything, ".*", regex, fixed = TRUE)
   paste0("^", regex, "$")
 }
 
-# List files relative to a base directory using a glob-style filter.
+# List files relative to a base directory using a glob-style filter. A
+# repository's `.git` holds nothing a search is for, and can hold credentials,
+# so it is left out unless the pattern or the directory names it.
 glob_relative_paths <- function(path = ".", pattern = "*", recursive = TRUE) {
   if (!dir.exists(path)) {
     cli_abort("Directory not found: {.path {path}}.")
@@ -349,6 +354,10 @@ glob_relative_paths <- function(path = ".", pattern = "*", recursive = TRUE) {
 
   rel <- substring(paths, nchar(base) + 2L)
   rel <- rel[nzchar(rel)]
+  git <- "(^|/)\\.git(/|$)"
+  if (!grepl(git, pattern)) {
+    rel <- rel[!grepl(git, rel)]
+  }
 
   regex <- glob_pattern_to_regex(pattern)
   matches <- grepl(regex, rel, perl = TRUE)
@@ -458,7 +467,8 @@ tool_read_file <- ellmer::tool(
 #'
 #' @description
 #' A tool that writes text to a file, creating the file and any missing parent
-#' directories.
+#' directories. A file that isn't appended to ends with a newline, which is
+#' added if `content` has none.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
 #' @return A status message with the number of characters written.
@@ -490,7 +500,8 @@ tool_write_file <- ellmer::tool(
         if (append) {
           cat(content, file = path, append = TRUE)
         } else {
-          writeLines(content, path)
+          # Most models end a file with a newline already.
+          writeLines(sub("\n$", "", content), path)
         }
 
         paste("Successfully wrote", nchar(content), "characters to", path)
@@ -507,7 +518,10 @@ tool_write_file <- ellmer::tool(
   arguments = list(
     path = ellmer::type_string("File to write"),
     content = ellmer::type_string(
-      "Full text of the file. A final newline is added, except with append."
+      paste(
+        "Full text of the file. A final newline is added if there is none,",
+        "except with append."
+      )
     ),
     append = ellmer::type_boolean(
       "Add content to the end of the file instead. Default false.",
@@ -793,7 +807,9 @@ tool_list_files <- ellmer::tool(
 #' @description
 #' A tool that finds files and directories matching a glob pattern such as
 #' `"*.R"` or `"R/*.R"`. `*` and `?` don't match `/`; `**` matches across
-#' directories. It shows up to 500 paths and says how many it left out.
+#' directories, so `"R/**/*.R"` finds files in `R` and in every directory
+#' under it. It shows up to 500 paths and says how many it left out. A
+#' `.git` directory is left out unless `pattern` or `path` names it.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
 #' @return A text listing of matching paths, relative to `path`.
@@ -844,7 +860,7 @@ tool_glob_files <- ellmer::tool(
     pattern = ellmer::type_string(
       paste(
         "Glob such as '*.R' (any directory) or 'src/**/*.py'.",
-        "* stops at a slash; ** does not."
+        "* stops at a slash; ** does not. .git is left out unless named."
       )
     ),
     path = ellmer::type_string(
@@ -867,7 +883,8 @@ tool_glob_files <- ellmer::tool(
 #' @description
 #' A tool that searches the lines of one file, or of the files under a
 #' directory, with a Perl-compatible regular expression. Files with NUL bytes
-#' near their start are skipped as not text.
+#' near their start are skipped as not text, and so is a `.git` directory
+#' unless `path` names it.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
 #' @return Matching lines formatted as `file:line: text`, and a note when the
@@ -985,7 +1002,7 @@ tool_grep_files <- ellmer::tool(
     "Search the text inside files. Returns each matching line as file:line:",
     "text, with file relative to path, and says when it stopped before the",
     "last match. Use it to find where something is defined or used, then",
-    "read around that line. Skips binary files."
+    "read around that line. Skips binary files and .git."
   ),
   arguments = list(
     pattern = ellmer::type_string("Perl-compatible regular expression"),

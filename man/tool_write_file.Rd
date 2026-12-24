@@ -22,7 +22,8 @@ A status message with the number of characters written.
 }
 \description{
 A tool that writes text to a file, creating the file and any missing parent
-directories.
+directories. A file that isn't appended to ends with a newline, which is
+added if \code{content} has none.
 }
 \examples{
 \dontrun{
