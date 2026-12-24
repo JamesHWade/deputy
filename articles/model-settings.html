@@ -249,10 +249,10 @@ content objects:</p>
 <span><span class="op">}</span><span class="op">)</span></span></code></pre></div>
 <p>Don’t combine summaries with the default,
 <code>stream = "text"</code>. The summaries then arrive as ordinary
-text, mixed with the answer, and <code>agent$last_run()$response</code>
-contains both. In a Shiny app, <code><a href="https://posit-dev.github.io/shinychat/r/reference/chat_app.html" class="external-link">shinychat::chat_server()</a></code>
-already asks for content objects and shows the summaries in panels of
-their own.</p>
+text, mixed with the answer (though
+<code>agent$last_run()$response</code> keeps only the answer). In a
+Shiny app, <code><a href="https://posit-dev.github.io/shinychat/r/reference/chat_app.html" class="external-link">shinychat::chat_server()</a></code> already asks for
+content objects and shows the summaries in panels of their own.</p>
 </div>
 <div class="section level3">
 <h3 id="on-claude-summaries-also-change-what-is-sent-back">On Claude, summaries also change what is sent back<a class="anchor" aria-label="anchor" href="#on-claude-summaries-also-change-what-is-sent-back"></a>

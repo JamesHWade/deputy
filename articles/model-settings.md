@@ -176,8 +176,8 @@ coro::loop(for (chunk in stream) {
 ```
 
 Don’t combine summaries with the default, `stream = "text"`. The
-summaries then arrive as ordinary text, mixed with the answer, and
-`agent$last_run()$response` contains both. In a Shiny app,
+summaries then arrive as ordinary text, mixed with the answer (though
+`agent$last_run()$response` keeps only the answer). In a Shiny app,
 [`shinychat::chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html)
 already asks for content objects and shows the summaries in panels of
 their own.

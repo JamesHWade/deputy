@@ -2,6 +2,72 @@
 
 ## deputy (development version)
 
+- A hard stop (from a limit with `on_exceed = "stop"`, a hook, or
+  `$interrupt()`) now stops and waits for a `LeadAgent`’s active
+  subagents to settle before `Stop` and `SessionEnd` hooks run, includes
+  their usage in the result, and leaves the lead ready for its next run
+  ([\#380](https://github.com/JamesHWade/deputy/issues/380)).
+
+- Parallel tool calls that share a provider ID (as
+  `chat_google_vertex()` uses the tool name for every call) now keep
+  distinct Deputy call IDs and records, fixing event ordering,
+  `PostToolUse` hooks on large results, parallel
+  [`delegation_tool()`](https://jameshwade.github.io/deputy/reference/delegation_tool.md)
+  and `task_start` calls, shared subagent budgets, and durable approvals
+  ([\#382](https://github.com/JamesHWade/deputy/issues/382)).
+
+- A denied tool call now records a single `tool_start` and `tool_end`
+  event instead of a second unmatched `tool_start`
+  ([\#357](https://github.com/JamesHWade/deputy/issues/357)).
+
+- `$load_session()` now records and checks the saving chat’s provider
+  and account identity, stripping incompatible reasoning content and
+  unusable upload references when a session saved after a fallback is
+  loaded back onto another provider
+  ([\#381](https://github.com/JamesHWade/deputy/issues/381)).
+
+- `fallback_chats` now work when `max_cost_usd` is set and the primary
+  provider refuses a request outright (HTTP 408/429/5xx before any
+  output), counting that unbilled refusal as zero cost while keeping
+  dropped connections with unknown cost fail-closed
+  ([\#359](https://github.com/JamesHWade/deputy/issues/359)).
+
+- `$initialize()` now resets the fallback chat position, and `LeadAgent`
+  subagents with a bare model name fall back to the lead’s current model
+  with a warning after the lead switches to another provider
+  ([\#363](https://github.com/JamesHWade/deputy/issues/363)).
+
+- Text-mode `$stream()` now takes the run’s final `response` and
+  `text_complete` event from the assistant’s text contents rather than
+  including streamed thinking text
+  ([\#358](https://github.com/JamesHWade/deputy/issues/358)).
+
+- [`shinychat::contents_shinychat()`](https://posit-dev.github.io/shinychat/r/reference/contents_shinychat.html)
+  now omits `ContentRunInstruction` values and instruction-only user
+  turns on an `Agent`, so Deputy’s internal instructions no longer
+  appear as user messages in reopened chats
+  ([\#365](https://github.com/JamesHWade/deputy/issues/365)).
+
+- Structured output runs with `additional_properties = TRUE` now fail
+  before the first request on OpenAI, Gemini, Vertex, Ollama,
+  Cloudflare, and strict OpenAI-compatible providers, while leaving
+  non-strict OpenAI-compatible servers working
+  ([\#347](https://github.com/JamesHWade/deputy/issues/347)).
+
+- Text returned inside a `ContentToolResult` (value or error) now uses
+  the full `max_tool_result_bytes` limit (64 KiB by default) instead of
+  being offloaded early around 11 KB
+  ([\#360](https://github.com/JamesHWade/deputy/issues/360)).
+
+- The CLI (`--save-session`) now saves the session before reporting
+  failure when a task stops at a usage limit or other non-complete stop
+  reason ([\#361](https://github.com/JamesHWade/deputy/issues/361)).
+
+- [`skill_load()`](https://jameshwade.github.io/deputy/reference/skill_load.md)
+  now handles frontmatter-only `SKILL.md` files (empty prompt) and
+  unquoted numeric `version` fields in YAML (such as `version: 1.0`)
+  ([\#356](https://github.com/JamesHWade/deputy/issues/356)).
+
 - Security fix: text in braces is no longer run as R code when it is
   part of an error or warning. With file checkpointing on, a model could
   run code in your R session by putting it in the `path` of `write_file`
