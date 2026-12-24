@@ -222,7 +222,8 @@ hooks with \verb{$add_hook()}.}
   delegation_disclosure = DelegationDisclosure(),
   delegation_observation = DelegationObservation(),
   trusted_results = NULL,
-  notes = NULL
+  notes = NULL,
+  prices = list()
 )}
     \if{html}{\out{</div>}}
   }
@@ -298,6 +299,14 @@ them, but they are never sent to the model. \verb{$set_turns()} and
 give them, such as a restored conversation, so it must recognize every
 note you add. A note is usually an instance of your own subclass of
 \link[ellmer:ContentText]{ellmer::ContentText}.}
+      \item{\code{prices}}{Optional prices, in US dollars per million tokens, as a
+list named by model:
+\code{list("claude-opus-5-6" = c(input = 4, output = 20, cached_input = 0.2, cache_write = 5))}.
+Use it for models ellmer can't price, and for the prices of a gateway,
+a contract or a faster service tier. It replaces ellmer's price for
+the models it names. \code{cached_input} (tokens read from the cache) and
+\code{cache_write} (tokens Claude writes to it) default to the \code{input}
+price. See "Cost limits and prices" in \code{\link[=UsageLimits]{UsageLimits()}}.}
     }
     \if{html}{\out{</div>}}
   }

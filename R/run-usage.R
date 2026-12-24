@@ -15,6 +15,43 @@ NULL
 #' more request, without tools, to answer with what it has. Set
 #' `on_exceed = "stop"` for a hard stop.
 #'
+#' @section Cost limits and prices:
+#' Costs are estimates. Deputy has no prices of its own: it uses ellmer's, or
+#' the ones you give the agent with `prices` (see [Agent]).
+#'
+#' A cost limit needs a price. When ellmer can't price the model, the run ends
+#' with `"cost_unavailable"` and a warning before it sends a request. You can
+#' then:
+#'
+#' * run [ellmer::models_update_prices()], which downloads ellmer's current
+#'   price table. It adds models that are newer than your installed ellmer, but
+#'   the newest models may not be in it yet.
+#' * give the price yourself, as in
+#'   `Agent$new(chat, prices = list("claude-opus-5-6" = c(input = 4, output = 20)))`.
+#' * set `on_unknown_cost = "continue"`, and rely on the other limits.
+#'
+#' Deputy can check this in advance for Anthropic, DeepSeek, Google Gemini,
+#' Google Vertex, Groq, Mistral and OpenAI. With any other provider, the run
+#' stops after the first response if its cost is unknown.
+#'
+#' ellmer's price can also be too low, and then the run goes over
+#' `max_cost_usd` by what is missing. ellmer 0.5.2 leaves out:
+#'
+#' | **Charge** | **Warning** |
+#' |---|---|
+#' | Web searches the provider runs, which have a fee for each search | yes |
+#' | Claude's fast mode (`speed = "fast"`) | yes |
+#' | OpenAI's `"fast"` tier, and other faster tiers of some models | yes |
+#' | Claude's US-only inference (`inference_geo = "us"`) | yes |
+#' | Claude's one-hour cache writes, which are priced as five-minute ones | yes |
+#' | The higher price of long prompts, such as over 100,000 tokens on Claude Haiku 5.5 or 272,000 on GPT-6 | for models Deputy knows |
+#' | OpenAI's cache writes, which are priced as ordinary input | no |
+#'
+#' A run with a cost limit warns once when it sees one of these, and says that
+#' it cost at least the reported amount. The reported cost leaves them out in
+#' every run. If one applies to all your requests, include it in `prices`.
+#'
+#' @section How limits combine:
 #' Limits passed to `Agent$new()` apply to every run. Limits passed to a single
 #' run take any `NULL` field from the agent's limits, so they can't remove a
 #' limit the agent sets. A single run keeps its own `on_exceed` and
@@ -107,12 +144,10 @@ NULL
 #' @param max_output_tokens Maximum output tokens.
 #' @param max_total_tokens Maximum input plus output tokens. Cached input
 #'   tokens are reported separately and aren't added again.
-#' @param max_cost_usd Maximum estimated cost in US dollars. Cost comes from
-#'   ellmer's price table; for models newer than your installed ellmer's
-#'   bundled table (such as `gpt-6.2-sol` or `gemini-4-neon` on ellmer 0.5.2),
-#'   run [ellmer::models_update_prices()] first. If the cost of a response is
-#'   unknown, the run stops with `"cost_unavailable"` rather than guessing,
-#'   unless `on_unknown_cost = "continue"`.
+#' @param max_cost_usd Maximum estimated cost in US dollars. The model needs a
+#'   price: without one the run ends with `"cost_unavailable"` before its first
+#'   request, unless `on_unknown_cost = "continue"`. See "Cost limits and
+#'   prices".
 #' @param max_seconds Maximum seconds of elapsed time for one run, counted
 #'   from the moment the run starts; the run stops with `"time_limit"`. All
 #'   time counts, including time spent waiting on the model, on tools, and on
@@ -130,11 +165,11 @@ NULL
 #'   stops too, then signals an error that inherits from `deputy_budget` (see
 #'   [deputy-errors]) instead of returning the result, which is still
 #'   available from `$last_run()`.
-#' @param on_unknown_cost What happens when `max_cost_usd` is set and the cost
-#'   of a response is unknown. `"stop"` (the default) ends the run with
-#'   `"cost_unavailable"`. `"continue"` lets the run go on. The limit is then
-#'   checked against the cost that is known ([AgentUsage]'s `known_cost_usd`),
-#'   and a subagent's budget is what that leaves.
+#' @param on_unknown_cost What happens when `max_cost_usd` is set and the model
+#'   has no price, or the cost of a response is unknown. `"stop"` (the default)
+#'   ends the run with `"cost_unavailable"`. `"continue"` lets the run go on.
+#'   The limit is then checked against the cost that is known ([AgentUsage]'s
+#'   `known_cost_usd`), and a subagent's budget is what that leaves.
 #'
 #' @return A `UsageLimits` object.
 #' @seealso `Agent$request_wrap_up()` to end a run with an answer at a time of
@@ -273,7 +308,8 @@ S7::method(print, UsageLimits) <- function(x, ...) {
 #' @param cached_tokens Cached input tokens reported by the provider. They
 #'   aren't added to `total_tokens`.
 #' @param cost_usd Estimated cost in US dollars, or `NA_real_` if the cost of
-#'   some responses is unknown.
+#'   some responses is unknown. It can be too low; see "Cost limits and prices"
+#'   in [UsageLimits()].
 #' @param known_cost_usd The cost of the responses whose cost is known. When
 #'   `cost_usd` is known this is ignored: the known cost is `cost_usd`. When
 #'   `cost_usd` is `NA_real_`, it is a lower bound and `NULL` (the default)
@@ -764,9 +800,9 @@ usage_limit_message <- function(status) {
   }
   if (identical(status$reason, "cost_unavailable")) {
     return(paste0(
-      "Run cost limit cannot be enforced because the provider did not ",
-      "report complete cost information. Run `ellmer::models_update_prices()` ",
-      "if the model is newer than your installed ellmer price table."
+      "Run cost limit cannot be enforced because the cost of a response is ",
+      "unknown. ",
+      unknown_cost_advice
     ))
   }
   paste0(
@@ -929,7 +965,11 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
     },
 
     current_run_usage = function() {
+      # Every reader of a live run's cost comes through here, other agents of
+      # its graph included, so none sees a response before the host's price
+      # is on it.
       baseline <- private$current_usage_baseline %||% AgentUsage()
+      apply_model_price(private$.chat, private$.prices, baseline$requests)
       current <- agent_usage_snapshot(private$.chat)
       requests <- max(
         current$requests - baseline$requests,

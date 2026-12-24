@@ -133,8 +133,10 @@ deputy --tools minimal
 
 The app uses OpenAI’s `gpt-6.2-sol` unless you pass `--model`, or
 `--provider` to switch provider (for example `--provider anthropic`). If
-you set `--max-cost` with a model newer than ellmer’s bundled price
-table, run `ellmer::models_update_prices()` first.
+you set `--max-cost` with a model newer than ellmer’s bundled price table
+(on ellmer 0.5.2 that includes `gpt-6.2-sol`), run
+`ellmer::models_update_prices()` first. Without a price, the app stops
+before it sends anything.
 
 ## Status
 

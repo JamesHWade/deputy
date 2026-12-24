@@ -45,7 +45,8 @@ Copies a configured ellmer chat into a new agent that \code{owner} keeps for
 later calls, for example through a \code{\link[=delegation_tool]{delegation_tool()}}. The copy keeps the
 provider, model settings, system prompt, tools and, optionally, turns, but
 drops callbacks such as \code{on_tool_request()}; the new agent's permissions
-and hooks apply instead. The original chat is unchanged but shares its
-tools, and any state they hold, with the copy. To keep an existing \code{Agent},
-use \code{owner$retain_agent()}. See \code{vignette("retained-agents")}.
+and hooks apply instead. The new agent uses the owner's \code{prices}. The
+original chat is unchanged but shares its tools, and any state they hold,
+with the copy. To keep an existing \code{Agent}, use \code{owner$retain_agent()}. See
+\code{vignette("retained-agents")}.
 }

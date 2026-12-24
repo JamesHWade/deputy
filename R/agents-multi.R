@@ -82,6 +82,8 @@ LeadAgent <- R6::R6Class(
     #'   fails before any model request.
     #' @param notes Optional function that recognizes the notes you add to
     #'   turns with `$add_note()`; see [Agent].
+    #' @param prices Optional model prices, used for the lead and its subagents;
+    #'   see [Agent].
     #' @return A new `LeadAgent` object
     initialize = function(
       chat,
@@ -108,7 +110,8 @@ LeadAgent <- R6::R6Class(
       delegation_observation = DelegationObservation(),
       approval_dir = NULL,
       trusted_results = NULL,
-      notes = NULL
+      notes = NULL,
+      prices = list()
     ) {
       if (!is.null(private$.chat)) {
         check_conversation_initialization(self)
@@ -191,7 +194,8 @@ LeadAgent <- R6::R6Class(
         fallback_chats = fallback_chats,
         approval_dir = approval_dir,
         trusted_results = trusted_results,
-        notes = notes
+        notes = notes,
+        prices = prices
       )
       completed <- TRUE
       invisible(self)

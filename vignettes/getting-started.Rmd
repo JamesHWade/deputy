@@ -184,7 +184,8 @@ The run stops early
   smaller task or raise the limit it hit. `"tool_loop"` means the model kept
   making the same tool call and getting the same result.
   `"cost_unavailable"` means you set a cost limit but ellmer couldn't price the
-  model, so Deputy stopped rather than guess. `?UsageLimits` lists every limit.
+  model, so Deputy stopped rather than guess. `?UsageLimits` lists every limit
+  and what to do about a missing price.
   `result$ending` says the same as a value: whether the run was answered,
   stopped, hit a limit, was cut off by the provider or failed, with the
   details of each (`?RunEnding`).

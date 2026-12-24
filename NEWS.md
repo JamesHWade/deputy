@@ -598,6 +598,17 @@
   failed now reports the cost of the requests that finished there, where
   `cost_usd` alone is `NA`.
 
+* A run with `max_cost_usd` and a model ellmer can't price now ends before its
+  first request instead of paying for one. The warning gives the ways forward,
+  and `deputy --max-cost` stops with the same advice. `Agent$new()` and
+  `LeadAgent$new()` gain `prices`, for the prices of models ellmer doesn't know
+  or that cost you something else (#325).
+
+* A run with `max_cost_usd` now warns when ellmer's price leaves out a charge,
+  such as web search fees, a fast service tier or the higher price of a long
+  prompt: the run cost at least the reported amount, and can go over its limit.
+  `?UsageLimits` lists the charges (#325).
+
 * `stream_result()` takes the stream that `$stream_async()` returned and gives
   a promise of that run's `AgentResult`. It resolves when the run has
   finished, however it ended, and is rejected when the run could not start.

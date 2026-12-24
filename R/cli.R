@@ -200,6 +200,21 @@ cli_get_usage_limits <- function(max_requests = 25L, max_cost = NULL) {
   UsageLimits(max_requests = max_requests, max_cost_usd = max_cost)
 }
 
+# `--max-cost` needs a price. Without one, say so before the first prompt.
+cli_check_max_cost <- function(max_cost, chat) {
+  if (is.null(max_cost) || !model_without_price(chat)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code --max-cost} can't be checked: ellmer can't price {.val {chat$get_model()}}.",
+      "i" = "Fetch newer prices with {.code Rscript -e 'ellmer::models_update_prices()'}.",
+      "i" = "If that doesn't add this model, leave out {.code --max-cost} and use {.code --max-requests}."
+    ),
+    class = "deputy_cli_config_error"
+  )
+}
+
 cli_get_system_prompt <- function(prompt, path) {
   if (is.null(path)) {
     return(prompt)
@@ -674,6 +689,8 @@ deputy_cli_main <- function(config) {
       model
     )
   }
+
+  cli_check_max_cost(config$max_cost, chat)
 
   agent <- Agent$new(
     chat = chat,

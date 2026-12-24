@@ -272,7 +272,8 @@ begin_model_request <- function(agent) {
       private$mark_usage_limit(status)
     }
   }
-  if (isTRUE(private$should_stop)) {
+  # Checked when the run started too; a fallback Chat is new here.
+  if (!check_model_price(agent, private$.chat)) {
     cli_abort(
       "The governed run has stopped",
       class = c("deputy_run_stopped", "deputy_error")
@@ -310,6 +311,7 @@ end_model_request <- function(agent, turn) {
     return(invisible(NULL))
   }
   state$response_seen <- TRUE
+  record_charges_left_out(agent, state, private$.chat, turn)
   # ellmer ends a request that was stopped part way with the partial turn:
   # an answer cut off is not the answer, and the run hands back instead.
   if (

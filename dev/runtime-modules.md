@@ -37,6 +37,7 @@ remain stable as these internal modules evolve.
 | Shared governed stream generators and adapters | `R/agent-stream.R` |
 | Shared run initialization, settlement, end hooks and teardown | `R/agent-run-state.R` |
 | Run accounting, usage enforcement and fail-closed limits | `R/run-usage.R` |
+| Host prices, the price check before a request and charges ellmer leaves out | `R/model-prices.R` |
 | Provider/ellmer token-table accounting and fallbacks | `R/provider-usage.R` |
 | Accepted provider-run tools, Chat request fields, and their call records | `R/provider-tools.R` |
 | Durable approval suspension and governed resume | `R/agent-approval.R` |

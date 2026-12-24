@@ -143,6 +143,7 @@ Collate:
     'mcp-console.R'
     'mcp-metadata.R'
     'mcp-worker.R'
+    'model-prices.R'
     'owned-conversations.R'
     'parallel-delegate.R'
     'paths.R'

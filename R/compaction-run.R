@@ -185,7 +185,10 @@ compaction_summary_requests_async <- coro::async(function(
   attempts <- list()
   usage <- AgentUsage()
   for (index in seq_along(templates)) {
-    if (!compaction_can_continue(agent)) {
+    if (
+      !compaction_can_continue(agent) ||
+        !check_model_price(agent, templates[[index]])
+    ) {
       return(NULL)
     }
     attempt <- coro::await(compaction_summary_attempt(
@@ -311,6 +314,7 @@ compaction_summary_attempt_async <- coro::async(function(
       })
       chat$on_request_end(function(turn) {
         responded <<- TRUE
+        record_charges_left_out(agent, state, chat, turn)
         private$record_run_event(private$agent_event(
           "request_end",
           phase = "compaction",
@@ -346,6 +350,7 @@ compaction_summary_attempt_async <- coro::async(function(
   )
 
   if (dispatched > 0L) {
+    apply_model_price(chat, private$.prices)
     usage <- agent_usage_difference(
       agent_usage_snapshot(chat),
       AgentUsage(),

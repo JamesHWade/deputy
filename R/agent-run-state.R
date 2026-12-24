@@ -322,7 +322,8 @@ fire_prompt_submit <- function(agent, state, messages) {
   )
 }
 
-# Ends the run before its first request when its limits are already reached.
+# Ends the run before its first request when its limits are already reached,
+# or when its cost limit could not be checked.
 check_initial_run_limits <- function(agent, state) {
   private <- agent$.__enclos_env__$private
   initial_limit_status <- private$limit_status(
@@ -335,6 +336,7 @@ check_initial_run_limits <- function(agent, state) {
       state$reason <- private$stop_reason %||% initial_limit_status$reason
     }
   }
+  check_model_price(agent, private$.chat)
   invisible(state)
 }
 
@@ -420,6 +422,11 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$clock_started <- NULL
       state$run_error <- NULL
       state$cost_warned <- FALSE
+      # Models checked to have a price, and what the cost leaves out.
+      state$priced_models <- character()
+      state$charges_left_out <- character()
+      state$charges_warned <- character()
+      state$no_price_warned <- FALSE
       state$stop_hook_active <- FALSE
       state$stop_hook_fired <- FALSE
       state$session_end_fired <- FALSE
@@ -580,6 +587,38 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         cli::cli_warn(
           "Approaching run cost limit: {format_cost(limited_cost)} / {format_cost(limits$max_cost_usd)}"
         )
+      }
+      private$warn_about_price(state, usage)
+      invisible(NULL)
+    },
+
+    # Warn once that a cost limit could not do its job: no request was sent
+    # because the model has no price, or the price left something out.
+    warn_about_price = function(state, usage) {
+      status <- private$last_limit_status
+      if (isTRUE(status$no_price) && !isTRUE(state$no_price_warned)) {
+        state$no_price_warned <- TRUE
+        # With "error" the same message is the error.
+        if (!identical(status$on_exceed, "error")) {
+          cli::cli_warn("{status$message}")
+        }
+      }
+      left_out <- setdiff(state$charges_left_out, state$charges_warned)
+      if (length(left_out)) {
+        state$charges_warned <- c(state$charges_warned, left_out)
+        message <- cli::format_inline(
+          "This run cost at least {format_cost(usage$known_cost_usd)}: ",
+          "ellmer's price leaves out {left_out}. A run can go over its cost ",
+          "limit by what is left out."
+        )
+        private$notify(
+          message,
+          level = "warning",
+          code = "cost_too_low",
+          usage = usage,
+          left_out = left_out
+        )
+        cli::cli_warn("{message}")
       }
       invisible(NULL)
     },

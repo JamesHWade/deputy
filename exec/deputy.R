@@ -23,7 +23,7 @@ permissions <- "standard"
 #| short: 'n'
 max_requests <- 25L
 
-#| description: "Maximum cost in USD before stopping (run ellmer::models_update_prices() if a model is not in ellmer's bundled price table)"
+#| description: "Maximum cost in USD before stopping (needs a price for the model: run ellmer::models_update_prices() for one newer than your ellmer)"
 #| short: 'c'
 max_cost <- NA_real_
 

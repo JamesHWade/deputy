@@ -765,6 +765,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       }
 
       if (!inherits(response, "error")) {
+        apply_model_price(temp_chat, private$.prices)
         return(list(
           summary = response,
           method = "llm",

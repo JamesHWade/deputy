@@ -128,6 +128,14 @@ Agent <- R6::R6Class(
     #'   give them, such as a restored conversation, so it must recognize every
     #'   note you add. A note is usually an instance of your own subclass of
     #'   [ellmer::ContentText].
+    #' @param prices Optional prices, in US dollars per million tokens, as a
+    #'   list named by model:
+    #'   `list("claude-opus-5-6" = c(input = 4, output = 20, cached_input = 0.2, cache_write = 5))`.
+    #'   Use it for models ellmer can't price, and for the prices of a gateway,
+    #'   a contract or a faster service tier. It replaces ellmer's price for
+    #'   the models it names. `cached_input` (tokens read from the cache) and
+    #'   `cache_write` (tokens Claude writes to it) default to the `input`
+    #'   price. See "Cost limits and prices" in [UsageLimits()].
     #' @details A successful call to `$initialize()` on an existing Agent
     #'   starts a new configuration: hooks and the loaded-skill registry are
     #'   reset. Any prompt and tools already on the supplied Chat are ordinary
@@ -157,7 +165,8 @@ Agent <- R6::R6Class(
       delegation_disclosure = DelegationDisclosure(),
       delegation_observation = DelegationObservation(),
       trusted_results = NULL,
-      notes = NULL
+      notes = NULL,
+      prices = list()
     ) {
       if (!is.null(private$.chat)) {
         check_conversation_initialization(self)
@@ -235,6 +244,7 @@ Agent <- R6::R6Class(
       trusted_results <- normalize_trusted_results(trusted_results)
       check_note_filter(notes)
       usage_limits <- normalize_usage_limits(usage_limits)
+      prices <- normalize_model_prices(prices)
       context_policy <- normalize_context_policy(context_policy)
       if (!is.null(approval_dir)) {
         approval_dir <- approval_store_path(approval_dir)
@@ -294,6 +304,7 @@ Agent <- R6::R6Class(
           # functions.
           private$.notes <- list(filter = notes)
           private$.usage_limits <- usage_limits
+          private$.prices <- prices
           private$.context_policy <- context_policy
           private$.working_dir <- working_dir
           if (!is.null(approval_dir)) {
@@ -2582,6 +2593,7 @@ Agent <- R6::R6Class(
       # The agent whose policy this retained agent answers to (weak).
       .trusted_root = NULL,
       .usage_limits = NULL,
+      .prices = list(),
       .context_policy = NULL,
       .working_dir = NULL,
       .hooks = NULL,
