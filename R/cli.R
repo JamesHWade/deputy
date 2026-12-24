@@ -729,24 +729,51 @@ deputy_cli_main <- function(config) {
     agent$load_session(config$session)
   }
 
+  run_error <- NULL
   if (is.null(config$task)) {
     cli_print_welcome(agent, config$tools, config$permissions)
-    cli_run_interactive(
-      agent,
-      verbose = config$verbose,
-      debug_log = if (debug_enabled) debug_log else NULL
+    run_error <- tryCatch(
+      {
+        cli_run_interactive(
+          agent,
+          verbose = config$verbose,
+          debug_log = if (debug_enabled) debug_log else NULL
+        )
+        NULL
+      },
+      error = function(error) error
     )
   } else {
-    cli_run_task(
-      agent,
-      config$task,
-      verbose = config$verbose,
-      debug_log = if (debug_enabled) debug_log else NULL
+    run_error <- tryCatch(
+      {
+        cli_run_task(
+          agent,
+          config$task,
+          verbose = config$verbose,
+          debug_log = if (debug_enabled) debug_log else NULL
+        )
+        NULL
+      },
+      error = function(error) error
     )
   }
 
   if (!is.null(config$save_session)) {
-    agent$save_session(config$save_session)
+    if (is.null(run_error)) {
+      agent$save_session(config$save_session)
+    } else {
+      tryCatch(
+        agent$save_session(config$save_session),
+        error = function(error) {
+          cli::cli_alert_danger(
+            "Failed to save session to {.path {config$save_session}}: {conditionMessage(error)}"
+          )
+        }
+      )
+    }
+  }
+  if (!is.null(run_error)) {
+    rlang::cnd_signal(run_error)
   }
   invisible(agent)
 }

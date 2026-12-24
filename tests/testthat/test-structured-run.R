@@ -649,3 +649,87 @@ test_that("a gateway serving the same Claude model still gets the request", {
   )
   expect_length(server$requests(), 1L)
 })
+
+test_that("OpenAI, Gemini, Vertex and strict providers refuse open types before the first request (#347)", {
+  server <- local_runtime_server(list(runtime_reply(
+    '{"sample":"a","ph":7.1}',
+    stream = FALSE
+  )))
+  refusing_chats <- list(
+    openai = ellmer::chat_openai(
+      base_url = server$url,
+      model = "gpt-6.2-sol",
+      credentials = function() "fixture",
+      echo = "none"
+    ),
+    gemini = ellmer::chat_google_gemini(
+      base_url = server$url,
+      model = "gemini-4-neon",
+      credentials = function() "fixture",
+      echo = "none"
+    ),
+    vertex = ellmer::Chat$new(
+      provider = get(
+        "ProviderGoogleGenerateContent",
+        envir = asNamespace("ellmer")
+      )(
+        name = "Google/Vertex",
+        base_url = server$url
+      ),
+      model = ellmer::Model(name = "gemini-4-neon")
+    ),
+    strict_compat = ellmer::chat_openai_compatible(
+      base_url = server$url,
+      model = "strict-model",
+      credentials = function() "fixture",
+      strict = TRUE,
+      echo = "none"
+    )
+  )
+
+  for (name in names(refusing_chats)) {
+    agent <- Agent$new(refusing_chats[[name]])
+    expect_error(
+      agent$run_sync("measure", type = open_type()),
+      "allows properties it doesn't list.*name and value pairs",
+      class = "deputy_error",
+      info = name
+    )
+    expect_error(
+      agent$chat_structured("measure", type = open_type()),
+      "allows properties it doesn't list.*name and value pairs",
+      class = "deputy_error",
+      info = paste(name, "chat_structured")
+    )
+  }
+  expect_length(server$requests(), 0L)
+
+  # Ollama also refuses open types.
+  ollama_provider <- get("ProviderOllama", envir = asNamespace("ellmer"))(
+    name = "Ollama",
+    base_url = server$url
+  )
+  ollama_chat <- ellmer::Chat$new(
+    provider = ollama_provider,
+    model = ellmer::Model(name = "llama3.2")
+  )
+  expect_error(
+    Agent$new(ollama_chat)$run_sync("measure", type = open_type()),
+    "allows properties it doesn't list.*llama3.2.*name and value pairs",
+    class = "deputy_error"
+  )
+  expect_length(server$requests(), 0L)
+
+  # Non-strict OpenAI-compatible servers still accept open types.
+  compat_agent <- Agent$new(ellmer::chat_openai_compatible(
+    base_url = server$url,
+    model = "compat-model",
+    credentials = function() "fixture",
+    echo = "none"
+  ))
+  expect_identical(
+    compat_agent$chat_structured("measure", type = open_type()),
+    list(sample = "a", ph = 7.1)
+  )
+  expect_length(server$requests(), 1L)
+})

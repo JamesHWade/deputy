@@ -839,3 +839,62 @@ test_that("compaction and microcompact work on results with images left out", {
   expect_match(summary$summary, reference, fixed = TRUE)
   expect_identical(run$agent$resolve_tool_result(reference), value)
 })
+
+test_that("text inside ContentToolResult uses the full max_tool_result_bytes limit (#360)", {
+  policy <- ContextPolicy(
+    max_tool_result_bytes = 65536L,
+    offload_dir = withr::local_tempdir()
+  )
+
+  for (size in c(9000L, 12000L, 60000L)) {
+    text <- strrep("a", size)
+    expect_null(
+      bound_rich_tool_result(
+        ellmer::ContentToolResult(value = text),
+        "read_text",
+        policy,
+        "session",
+        "agent"
+      ),
+      info = paste("value size", size)
+    )
+    expect_null(
+      bound_rich_tool_result(
+        ellmer::ContentToolResult(error = text),
+        "read_text",
+        policy,
+        "session",
+        "agent"
+      ),
+      info = paste("error size", size)
+    )
+  }
+
+  over <- bound_rich_tool_result(
+    ellmer::ContentToolResult(value = strrep("a", 70000L)),
+    "read_text",
+    policy,
+    "session",
+    "agent"
+  )
+  expect_match(over$result@value, "deputy://tool-result/", fixed = TRUE)
+
+  over_error <- bound_rich_tool_result(
+    ellmer::ContentToolResult(error = strrep("a", 70000L)),
+    "read_text",
+    policy,
+    "session",
+    "agent"
+  )
+  expect_match(over_error$result@error, "deputy://tool-result/", fixed = TRUE)
+
+  # Repeated character elements sharing CHARSXP storage still count in full.
+  shared <- bound_rich_tool_result(
+    ellmer::ContentToolResult(value = rep(strrep("a", 1000L), 100L)),
+    "read_text",
+    policy,
+    "session",
+    "agent"
+  )
+  expect_match(shared$result@value, "deputy://tool-result/", fixed = TRUE)
+})

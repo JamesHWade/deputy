@@ -264,6 +264,49 @@ omitted_content_note <- function(kinds, policy) {
   )
 }
 
+# A wrapped string or error is sent as plain text, not JSON-escaped like
+# compaction evidence. Count each element separately so shared strings still
+# count toward the limit.
+text_bytes_exceed_limit <- function(text, limit) {
+  if (is.null(limit)) {
+    return(FALSE)
+  }
+  total <- max(0, length(text) - 1)
+  for (index in seq_along(text)) {
+    piece <- text[[index]]
+    total <- total + if (is.na(piece)) 4 else nchar(piece, type = "bytes")
+    if (total > limit) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# A provider's own blocks can't be mixed with Deputy's notes, so they stay
+# or go together. Returns NULL when provider blocks fit as-is.
+bound_rich_tool_result_force <- function(payload, error, evidence, policy) {
+  blocks <- if (is.null(error)) provider_block_kinds(payload)
+  if (!is.null(blocks)) {
+    bytes <- vapply(
+      payload,
+      function(block) length(serialize(block, NULL, version = 3L)),
+      numeric(1)
+    )
+    if (all(kept_tool_contents(blocks, bytes, policy))) {
+      return(NULL)
+    }
+    return(TRUE)
+  }
+  limit <- policy$max_tool_result_bytes
+  if (is.character(evidence)) {
+    return(text_bytes_exceed_limit(evidence, limit))
+  }
+  if (is_tool_error_evidence(evidence) && is.character(evidence$error)) {
+    return(text_bytes_exceed_limit(evidence$error, limit))
+  }
+  compaction_evidence_exceeds_limit(evidence, limit)
+}
+
 # Bounds a result that carries ellmer content, however the tool returned it:
 # a content object, a list of them, or either inside a ContentToolResult.
 # Returns NULL when nothing is moved out of the model context, or the result
@@ -337,21 +380,9 @@ bound_rich_tool_result <- function(
       }
     )
   }
-  # A provider's own blocks can't be mixed with Deputy's notes, so they stay
-  # or go together.
-  blocks <- if (is.null(error)) provider_block_kinds(payload)
-  force <- if (is.null(blocks)) {
-    compaction_evidence_exceeds_limit(evidence, policy$max_tool_result_bytes)
-  } else {
-    bytes <- vapply(
-      payload,
-      function(block) length(serialize(block, NULL, version = 3L)),
-      numeric(1)
-    )
-    if (all(kept_tool_contents(blocks, bytes, policy))) {
-      return(NULL)
-    }
-    TRUE
+  force <- bound_rich_tool_result_force(payload, error, evidence, policy)
+  if (is.null(force)) {
+    return(NULL)
   }
   record <- offload_tool_result(
     evidence,
