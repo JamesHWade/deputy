@@ -66,6 +66,19 @@ tool_result_reference_slot <- function(content) {
   list(reference = NULL, slot = NULL)
 }
 
+# What the tool returned, from a saved result. Results saved before #329 hold a
+# list of content objects inside a list with `kind` and `content`.
+saved_tool_value <- function(envelope) {
+  value <- envelope$value
+  if (
+    identical(names(value), c("kind", "content")) &&
+      identical(value[["kind"]], "deputy_native_content")
+  ) {
+    return(value[["content"]])
+  }
+  value
+}
+
 # `content` with what its tool returned put back, read with `resolve`, or
 # `content` unchanged when it holds no reference or the result can't be read.
 # Errors are saved inside an envelope of their own (bound_rich_tool_result()).

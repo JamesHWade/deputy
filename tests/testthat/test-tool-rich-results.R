@@ -594,6 +594,26 @@ test_that("only the images over the limits leave a list, and the model is told",
   expect_identical(run$agent$restore_tool_result(content)@value, value)
 })
 
+test_that("images saved by an earlier version can still be read back", {
+  policy <- ContextPolicy(offload_dir = withr::local_tempdir())
+  agent <- Agent$new(create_mock_chat(), context_policy = policy)
+  images <- list(large_image(), ellmer::ContentText("Two plots."))
+  record <- offload_tool_result(
+    list(kind = "deputy_native_content", content = images),
+    "fetch",
+    policy,
+    agent$session_id,
+    agent$agent_id,
+    force = TRUE,
+    public_content = TRUE
+  )
+  shown <- ellmer::ContentText(tool_result_reference_text(record))
+  content <- ellmer::ContentToolResult(value = list(shown))
+
+  expect_identical(agent$resolve_tool_result(record$uri), images)
+  expect_identical(agent$restore_tool_result(content)@value, images)
+})
+
 test_that("an image or PDF over the size limit is left out, with what to do next", {
   for (file in list(large_image(), large_pdf())) {
     run <- fetch_agent(

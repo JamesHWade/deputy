@@ -1178,11 +1178,11 @@ Agent <- R6::R6Class(
     #' @return The stored R value. ellmer content objects saved during
     #'   compaction come back as text.
     resolve_tool_result = function(reference) {
-      read_tool_result_envelope(
+      saved_tool_value(read_tool_result_envelope(
         reference,
         self$context_policy,
         private$.session_id
-      )$value
+      ))
     },
 
     #' @description Put back what a tool returned, for a result recorded in
