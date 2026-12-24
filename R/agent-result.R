@@ -32,6 +32,10 @@ NULL
 #'   `tool_name`, `tool_input`.
 #' * `"tool_end"`: a tool call finished. `tool_call_id`, `tool_name`,
 #'   `tool_result`, `tool_error`.
+#' * `"provider_tool_call"`: the provider ran one web search or page fetch
+#'   itself. The event is recorded once the response is in, after the call
+#'   ran. `tool_name` (`"web_search"` or `"web_fetch"`), `query` or `url`,
+#'   `provider`, `request_number`.
 #' * `"turn"`: a turn finished. `turn`, `turn_number`.
 #' * `"permission"`, `"hook"`: a permission decision or hook result.
 #' * `"approval"`: a tool call is waiting for approval. `approval_id`, `path`,
@@ -440,6 +444,10 @@ S7::method(result_n_turns, AgentResult) <- function(result) {
 
 #' Get the tool calls from a result
 #'
+#' @description
+#' Web searches and page fetches that the provider ran itself aren't included.
+#' They are the `"provider_tool_call"` events in `result$events`.
+#'
 #' @param result An [AgentResult].
 #' @return A list of `"tool_start"` events.
 #' @export
@@ -521,6 +529,14 @@ S7::method(print, AgentResult) <- function(x, ...) {
     cli::cli_text("status: {x@stop_reason}")
     cli::cli_text("turns: {result_n_turns(x)}")
     cli::cli_text("tool_calls: {length(result_tool_calls(x))}")
+    provider_calls <- sum(vapply(
+      x@events,
+      function(event) identical(event$type, "provider_tool_call"),
+      logical(1)
+    ))
+    if (provider_calls > 0L) {
+      cli::cli_text("provider_tool_calls: {provider_calls}")
+    }
 
     if (!is.null(x@duration)) {
       cli::cli_text("duration: {round(x@duration, 2)} seconds")

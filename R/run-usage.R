@@ -17,6 +17,12 @@ NULL
 #' or tool call that is already under way, so a run can go over it by as long
 #' as that takes.
 #'
+#' Web searches and page fetches that the provider runs itself (see
+#' [tools_web()]) count as tool calls. The agent sees them only once the
+#' response arrives, so a run can go over `max_tool_calls` by the calls in one
+#' response. To cap them beforehand, set a limit on the tool, such as
+#' `ellmer::claude_tool_web_search(max_uses = 3)`.
+#'
 #' @section When a limit ends a run:
 #' By default a request, tool-call or time limit is a hard ceiling: the run
 #' stops and makes no further request. With `on_exceed = "wrap_up"`, a run that
@@ -69,7 +75,7 @@ NULL
 #'   compaction summaries, structured-output extraction and corrections.
 #'   ellmer's own HTTP retries don't count separately.
 #' @param max_tool_calls Maximum tool calls the model may request. Denied
-#'   calls count too.
+#'   calls and calls the provider runs count too.
 #' @param max_input_tokens Maximum input tokens.
 #' @param max_output_tokens Maximum output tokens.
 #' @param max_total_tokens Maximum input plus output tokens. Cached input
@@ -232,7 +238,8 @@ S7::method(print, UsageLimits) <- function(x, ...) {
 #' as a plain list, which is handy for logging.
 #'
 #' @param requests Number of model requests.
-#' @param tool_calls Number of tool calls requested, including denied calls.
+#' @param tool_calls Number of tool calls requested, including denied calls and
+#'   calls the provider ran.
 #' @param input_tokens Input tokens reported by the provider.
 #' @param output_tokens Output tokens reported by the provider.
 #' @param cached_tokens Cached input tokens reported by the provider. They
@@ -649,7 +656,7 @@ preserve_run_usage <- function(agent, usage) {
   private <- agent$.__enclos_env__$private
   private$current_external_usage <- AgentUsage(
     requests = usage@requests,
-    tool_calls = usage@tool_calls - private$current_tool_calls,
+    tool_calls = usage@tool_calls - run_tool_calls(private),
     input_tokens = usage@input_tokens,
     output_tokens = usage@output_tokens,
     cached_tokens = usage@cached_tokens,
@@ -886,7 +893,7 @@ deputy_agent_usage_methods <- function(self = NULL, private = NULL) {
       usage <- agent_usage_difference(
         current,
         baseline,
-        tool_calls = private$current_tool_calls,
+        tool_calls = run_tool_calls(private),
         requests = requests
       )
       agent_usage_add(

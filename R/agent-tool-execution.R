@@ -53,17 +53,8 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
           "Durable approvals require function tools; provider-native effects cannot be journaled."
         )
       }
-      tool_name <- tryCatch(tool@name, error = function(error) NULL)
-      tool_id <- normalize_native_tool_id(tool_name %||% "")
-      if (!tool_id %in% c("web_search", "web_fetch")) {
-        cli_abort(c(
-          "Unsupported provider-native tool: {.val {tool_name %||% '<unknown>'}}",
-          "x" = paste0(
-            "Deputy cannot interpose on provider-side execution for this ",
-            "tool."
-          )
-        ))
-      }
+      tool_id <- check_provider_tool(tool)
+      tool_name <- tool@name
       if (!isTRUE(self$permissions$web)) {
         cli_abort(c(
           "Provider-native web tool {.val {tool_name}} is not authorized.",

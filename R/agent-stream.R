@@ -404,6 +404,12 @@ governed_stream_record_chunk <- function(
     stream_state$structured_output <- chunk
   }
   stream_note_tool_content(stream_state, chunk)
+  if (is_provider_tool_call(chunk)) {
+    stream_state$request_provider_calls <- c(
+      stream_state$request_provider_calls,
+      list(chunk)
+    )
+  }
   if (inherits(chunk, "ellmer::ContentToolRequest")) {
     extracted <- private$extract_tool_request_data(chunk)
     private$record_run_event(private$tool_start_event(extracted))

@@ -37,6 +37,10 @@ retries are not separate requests.
 \code{tool_name}, \code{tool_input}.
 \item \code{"tool_end"}: a tool call finished. \code{tool_call_id}, \code{tool_name},
 \code{tool_result}, \code{tool_error}.
+\item \code{"provider_tool_call"}: the provider ran one web search or page fetch
+itself. The event is recorded once the response is in, after the call
+ran. \code{tool_name} (\code{"web_search"} or \code{"web_fetch"}), \code{query} or \code{url},
+\code{provider}, \code{request_number}.
 \item \code{"turn"}: a turn finished. \code{turn}, \code{turn_number}.
 \item \code{"permission"}, \code{"hook"}: a permission decision or hook result.
 \item \code{"approval"}: a tool call is waiting for approval. \code{approval_id}, \code{path},

@@ -80,6 +80,7 @@ deputy/
 │   ├── run-ending.R        # RunEnding values and the stop-reason mapping
 │   ├── run-usage.R         # Run accounting, usage enforcement and fail-closed limits
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
+│   ├── provider-tools.R    # Provider-run tools: accepted types, Chat field check, call records
 │   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling
 │   ├── wrap-up-results.R   # Offloaded results given in full to the wrap-up answer request
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up
@@ -684,6 +685,19 @@ the caller: `handle_tool_request()` records each request it allows, and a
 wrapped tool that is answering a model's request (`ellmer::tool_context()`)
 must claim one (`claim_allowed_request()`) or it doesn't run. A tool host code
 calls itself has no such request and runs as an ordinary function.
+### Provider-run tools
+
+`R/provider-tools.R` decides which tools may run on the provider's side.
+`check_provider_tool()` accepts a `ToolBuiltIn` by its JSON type, not its name
+(web search and fetch only; newer Claude types need `allowed_callers` to be
+`"direct"`). `validate_chat()` refuses a Chat whose `api_args` or `params()`
+carry `tools`, `mcp_servers`, `container` or another field in
+`provider_action_fields`, so call it wherever an Agent takes a Chat. Calls are
+known only from the response: `record_provider_tool_calls()` counts request
+contents toward `max_tool_calls` in `current_provider_tool_calls`, kept apart
+from `current_tool_calls` because no result callback follows, and records
+`provider_tool_call` events. Traces export the tool name, never the query or
+URL. See ADR-0031 and ADR-0011.
 
 ### AgentDefinition Routing
 

@@ -2,7 +2,8 @@
 
 Decision date: 2026-09-26. Replaces the callback override that ADR-0010
 retained; the rest of ADR-0010 stands. Amended 2026-09-27 (#227): readonly and
-plan modes also allow `delegation_tool()` and graph route tools.
+plan modes also allow `delegation_tool()` and graph route tools. Amended
+2026-12-23 (#326): which provider-native tools an agent accepts.
 
 ## Context
 
@@ -64,3 +65,33 @@ a graph every ancestor's (ADR-0025).
   and the callback can still block them. Continuing a specialist spends its
   budget and extends its history, which readonly mode does not prevent.
 - Provider-native tools remain incompatible with any callback.
+
+## Provider-native tools
+
+Amended for #326. A provider-native tool runs on the provider's servers, so
+none of the checks above see its calls. Registration checked only the tool's
+name, so code execution named `web_search` passed. Tools set on the Chat, in
+`api_args` or `ellmer::params()`, weren't checked at all; ellmer leaves them
+out while the agent has function tools and sends them again once Deputy takes
+those away, for example for a wrap-up answer.
+
+- Registration checks the type in the tool's JSON, which is what the provider
+  acts on. The list is in `R/provider-tools.R`: web search and web fetch for
+  Claude, OpenAI and Gemini. The name must match the type, because allowlists
+  use the name.
+- Search and fetch are the whole list because ellmer 0.5.2 can't read other
+  provider-run results: the run would end with an error after the tool ran.
+  Another type can join once ellmer reads its results, Deputy can report each
+  call, and `Permissions` has a flag that means it (`r_code` and `bash` are
+  about the host's machine).
+- Claude's search and fetch versions from 2026-02-09 on are callable from code
+  that Claude writes and runs unless `allowed_callers` is only `"direct"`, so
+  that setting is required. New versions are refused until added.
+- `validate_chat()` refuses a Chat whose request fields give the provider
+  tools or a place to run them (`provider_action_fields`). It covers every
+  Chat an Agent takes. The list names known fields, so a new one that acts
+  must be added; refusing every unknown field would break harmless settings.
+- Calls count toward `max_tool_calls` and are recorded as
+  `provider_tool_call` events once the response arrives (ADR-0011). That is a
+  report, not a check: `PreToolUse`, `PostToolUse` and `can_use_tool` still
+  don't apply.

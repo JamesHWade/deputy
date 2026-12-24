@@ -174,7 +174,8 @@ policy denies, for example after asking you.
 
 Tools that run on the provider's servers, such as Anthropic's web search,
 can't be checked per call. An agent whose policy has a callback refuses to
-register them.
+register them. See [Web tools](tools.html#web-tools) for what Deputy does
+check.
 
 `PermissionResultPending()` pauses the run until a person approves the call.
 [Human input and approvals](approvals.html) explains how to set that up.
@@ -213,7 +214,9 @@ conversation starts with a fresh budget.
 
 Request, tool-call and time limits are checked before each request or call.
 Token and cost limits can only be checked once a response reports its usage,
-so a run can overshoot them by one response. A time limit can be overshot by
+so a run can overshoot them by one response. The same goes for searches and
+fetches the provider runs itself: they count as tool calls once the response
+that made them arrives. A time limit can be overshot by
 a request or tool call that is under way when it is reached; time a hook
 spends waiting, for example for a person, counts towards it.
 

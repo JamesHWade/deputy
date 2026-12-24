@@ -17,7 +17,8 @@ AgentUsage(
 \arguments{
 \item{requests}{Number of model requests.}
 
-\item{tool_calls}{Number of tool calls requested, including denied calls.}
+\item{tool_calls}{Number of tool calls requested, including denied calls and
+calls the provider ran.}
 
 \item{input_tokens}{Input tokens reported by the provider.}
 

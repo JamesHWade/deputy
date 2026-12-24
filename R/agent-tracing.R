@@ -61,7 +61,8 @@ trace_governance_event <- function(span, event) {
           "structured_attempt",
           "hook",
           "compaction",
-          "delegation"
+          "delegation",
+          "provider_tool_call"
         )
   ) {
     return(invisible(NULL))
@@ -80,7 +81,9 @@ trace_governance_event <- function(span, event) {
       "hook",
       "attempt",
       "valid",
-      "fallback_index"
+      "fallback_index",
+      # One of two names here, never the query or URL.
+      if (identical(event$type, "provider_tool_call")) "tool_name"
     )
   )
   attributes <- Filter(
