@@ -153,8 +153,9 @@ _Avoid_: plugin, extension, module, capability pack
 **Background task**:
 A delegation to a retained agent that the owner's model starts and whose tool
 call returns before the delegation finishes. The model collects, follows up on
-or cancels it by task ID. It belongs to the run that started it and ends with
-that run; it is not a job and does not survive the process (ADR-0038).
+or cancels it by task ID. It belongs to the run that started it: a model that
+answers first is given its result and goes on, and no task outlives the run. It
+is not a job and does not survive the process (ADR-0038).
 _Avoid_: background job, async delegation, detached task
 
 **DelegationInput**:

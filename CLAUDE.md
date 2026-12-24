@@ -46,7 +46,7 @@ deputy/
 │   ├── agents-multi.R      # LeadAgent for multi-agent orchestration
 │   ├── agents-multi-helpers.R # LeadAgent internal prompt, child setup and policy helpers
 │   ├── owned-conversations.R # Retained specialist handles, leases and release
-│   ├── background-tasks.R  # Model-started tasks on retained agents and their run-end join
+│   ├── background-tasks.R  # Model-started tasks on retained agents, their hand-back and run-end join
 │   ├── chat-composition.R  # adopt_chat() and delegation_tool() composition
 │   ├── delegation-graph.R  # Atomic host-curated graph setup and release
 │   ├── delegation-tree-budget.R # Graph lifetime budgets and structural admission
@@ -793,12 +793,22 @@ ordinary retained continuation through `continue_conversation_queued()`; the
 only new behaviour is that the tool call returns before the delegation
 settles. There is no second run engine, scheduler or store: the file keeps the
 owner's private task registry (`.background`), decides when each tool call
-resolves, and joins the tasks when the owner's pass ends.
+resolves, and says what becomes of the tasks when the owner's pass ends.
 
-- Tasks belong to the owner run that started them. At pass end, for any
-  reason, `background_join()` cancels queued tasks, interrupts running ones
-  with `parent_completed` and waits for settlement before `Stop` and
-  `SessionEnd`, so no lease or reservation outlives the run. Task IDs are
+- When the owner's model answers with tasks it hasn't seen the end of,
+  `background_hand_back()` waits for them (`background_await()`, which records
+  the `background_wait` event and notification) and starts another pass with
+  every result in one `"background_tasks"` instruction (#331). Failed and
+  rejected tasks count; ones the model cancelled (`task$dropped`) don't. An
+  interrupt, wrap-up or limit ends the wait. Reservations don't:
+  `background_next_status()` ignores them, because a waiting owner makes no
+  request. A structured run with one request left puts the results in its
+  extraction request. A new pass needs a task not yet handed back, so
+  `max_tasks` bounds them.
+- Tasks belong to the owner run that started them. When it goes no further,
+  `background_join()` cancels queued tasks, interrupts running ones and waits
+  for settlement before `Stop` and `SessionEnd`, so no lease or reservation
+  outlives the run. Task IDs are
   locators in the current run's registry and carry no authority; settled rows
   stay readable through `Agent$background_tasks()` until the next run.
 - One lease per retained agent: starts and follow-ups for a busy agent wait in

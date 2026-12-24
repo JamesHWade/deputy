@@ -522,8 +522,9 @@ none is going. \code{state} is \code{"queued"}, \code{"running"}, \code{"cancell
 \code{"completed"}, \code{"failed"}, \code{"cancelled"}, \code{"stopped"} (a limit or a
 hook ended it) or \code{"rejected"} (refused when its turn came, with the
 reason in \code{error}). \code{"completed"} means the agent finished normally,
-not that it did the task well. \code{collected} says whether the model read
-the result with \code{task_wait}. A task the model cancelled has the
+not that it did the task well. \code{collected} says whether the model has
+been given the result, by \code{task_wait} or in a message after it answered.
+A task the model cancelled has the
 \code{stop_reason} \code{"cancelled"} and the model's own reason, if it gave one,
 in \code{cancel_note}. Pass \code{delegation_id} to
 \verb{$inspect_subagents()} or \verb{$read_subagent_result()} for the task's
@@ -2172,7 +2173,9 @@ left of one for the request, ends without an answer, and with
 \code{on_exceed = "error"} it signals the error as usual. The same goes for a
 delegation graph's shared budget, structured-output runs and runs
 waiting for an approval. If the model has already answered, the run
-ends as it would have. Call it from anywhere, such as a timer or a
+ends as it would have, unless it is waiting for background tasks: then
+they wrap up and the model answers from what they have. Call it from
+anywhere, such as a timer or a
 Shiny observer, while the run streams.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}

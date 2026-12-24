@@ -50,6 +50,9 @@ what it has: a request, tool-call or time limit or a tool
 loop was reached in the middle of a run with \code{on_exceed = "wrap_up"}, or
 \verb{$request_wrap_up()} was called. \code{reason} is the run's stop reason, and
 \code{request_number}.
+\item \code{"background_wait"}: the model has answered, and the run waits for the
+background tasks it started (see \code{\link[=background_tools]{background_tools()}}). \code{task_ids},
+\code{agents}.
 \item \code{"fallback"}: a fallback Chat took over after a transient error.
 \code{fallback_index}, \code{condition}, \code{usage}.
 \item \code{"structured_attempt"}: one attempt at structured output, with the

@@ -57,20 +57,31 @@ against the owner's current permissions and tool hooks, and its work can be
 followed with \code{owner$observe_subagents()} and \code{owner$inspect_subagents()}.
 An agent runs one task at a time, so a task for a busy agent waits its turn.
 
-Tasks belong to the run that started them. When the owner's model stops,
-tasks that are still waiting or running are cancelled and the run waits for
-them to stop, so its usage includes theirs. The exception is an owner run
-that stops to answer with what it has, because \code{owner$request_wrap_up()} was
-called or a limit with \code{on_exceed = "wrap_up"} was reached: its running
-tasks are asked to wrap up too, and the run waits up to a minute
-(\code{options(deputy.wrap_up_grace = )}, in seconds) for their answers, which it passes to the model with every other task it had not
-collected. Tasks still running after that are cancelled, and tasks still
-waiting for their agent never start. Use \code{owner$background_tasks()}
-to see every task of the latest run, including ones the model never
-collected.
+Tasks belong to the run that started them. When the owner's model answers
+before it has read the result of every task, the run waits for the tasks
+still open, sends the model all the results it has not read in one message,
+and lets it go on, with its tools. The result's \code{response} is its last
+answer. A task that failed is reported too; a task the model cancelled is
+not waited for. While the run waits it records a \code{"background_wait"}
+\link{AgentEvent} and calls \code{Notification} hooks. This makes a run longer, and
+costs a request that includes the whole conversation.
 
-Use \code{\link[=delegation_tool]{delegation_tool()}} instead when the model should simply wait for the
-agent's answer, and a \link{LeadAgent}'s \verb{$parallel_delegate()} for one reply
+A run that ends in another way (a limit, an error, \code{owner$interrupt()}, a
+hook that stops it) cancels its open tasks and waits for them to stop, so its
+usage includes theirs. A limit ends the wait too, and a run with no request
+left for another answer ends on that limit without waiting. Use
+\code{owner$background_tasks()} to see every task of the latest run.
+
+A run that stops to answer with what it has, because
+\code{owner$request_wrap_up()} was called or a limit with
+\code{on_exceed = "wrap_up"} was reached, asks its running tasks to wrap up as
+well. It waits up to a minute (\code{options(deputy.wrap_up_grace = )}, in
+seconds) for their answers and passes them to the model. Tasks still running
+after that are cancelled, and tasks still waiting for their agent never
+start.
+
+Use \code{\link[=delegation_tool]{delegation_tool()}} instead when the model needs the agent's answer
+before it can go on, and a \link{LeadAgent}'s \verb{$parallel_delegate()} for one reply
 each from several subagents with no tools. See
 \code{vignette("background-tasks")}.
 }

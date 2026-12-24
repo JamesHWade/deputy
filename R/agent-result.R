@@ -45,6 +45,9 @@ NULL
 #'   loop was reached in the middle of a run with `on_exceed = "wrap_up"`, or
 #'   `$request_wrap_up()` was called. `reason` is the run's stop reason, and
 #'   `request_number`.
+#' * `"background_wait"`: the model has answered, and the run waits for the
+#'   background tasks it started (see [background_tools()]). `task_ids`,
+#'   `agents`.
 #' * `"fallback"`: a fallback Chat took over after a transient error.
 #'   `fallback_index`, `condition`, `usage`.
 #' * `"structured_attempt"`: one attempt at structured output, with the

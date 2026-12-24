@@ -3,7 +3,8 @@
 A script in which a lead agent runs two specialists in the background: it
 starts an analyst and a reviewer, looks something up itself while they work,
 collects the analyst's result, asks the analyst a follow-up question, cancels
-the reviewer, and writes its answer. The script then prints what your code
+the reviewer, and stops. The run waits for the follow-up and gives the lead its
+result, and the lead writes its answer. The script then prints what your code
 can see of all that.
 
 ```r
@@ -26,15 +27,17 @@ reviewer with `retain_agent()` and gets the five task tools from
 3. `task_wait`, which returns when the analyst finishes.
 4. `task_follow_up` on the analyst's task. The analyst answers from the
    measurements it loaded for the first task, without loading them again.
-5. `task_cancel` on the reviewer's task, then `task_wait` with
-   `until = "all"`, which returns the follow-up's answer and the cancelled
-   review together.
-6. Its answer.
+5. `task_cancel` on the reviewer's task.
+
+It then answers without having read the follow-up. The run waits for that task,
+though not for the review the lead cancelled, and sends the lead its result in a
+message. The lead answers again, and that second answer is the run's result.
 
 ## What the script prints
 
 - `lead$background_tasks()`: one row per task. The reviewer's task is
-  `cancelled`, and the follow-up records the task it follows.
+  `cancelled` and not `collected`, because the lead gave it up, and the
+  follow-up records the task it follows.
 - `lead$list_subagents()`: the same three tasks as delegations, with the brief
   each was given.
 - Tool activity from `lead$observe_subagents()`. The reviewer's `read_draft`

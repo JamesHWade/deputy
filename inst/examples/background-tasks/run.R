@@ -1,7 +1,7 @@
 # Background tasks: a lead starts two specialists, keeps working while they
 # run, collects the first result, follows up with that specialist, cancels the
-# other, and answers. A local server stands in for the models, so this needs
-# no API key.
+# other, and answers once the follow-up is back. A local server stands in for
+# the models, so this needs no API key.
 #
 #   Rscript -e 'source(system.file("examples/background-tasks/run.R", package = "deputy"))'
 library(deputy)

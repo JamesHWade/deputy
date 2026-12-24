@@ -312,7 +312,7 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
   private <- agent$.__enclos_env__$private
   status <- private$last_limit_status
   turns <- private$.chat$get_turns()
-  background <- background_wrap_up_message(agent)
+  background <- background_results(agent)
   if (length(turns) <= state$turns_before) {
     # Asked before the model had answered anything: it answers the task from
     # what it knows.
@@ -349,8 +349,9 @@ limit_wrap_up_plan <- function(agent, state, structured, extraction) {
       logical(1),
       what = "ellmer::ContentToolRequest"
     ))
-  # A model that has answered has nothing left to say.
-  if (!pending_results && !dangling_calls) {
+  # A model that has answered has nothing left to say, unless tasks it started
+  # have ended since.
+  if (!pending_results && !dangling_calls && !length(background$tasks)) {
     return(NULL)
   }
   # Pending results stay in the conversation as their own turn, ahead of the
@@ -594,7 +595,7 @@ limit_wrap_up_start <- function(
   set_wrap_up_pending(state, plan$status)
   tryCatch(
     {
-      background_wrap_up_collected(plan$background)
+      background_mark_collected(plan$background)
       if (!is.null(plan$full)) {
         chat$set_turns(plan$full$turns)
       }

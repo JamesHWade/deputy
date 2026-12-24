@@ -70,7 +70,7 @@ NULL
 #'   turns are summarised.
 #' * `PostCompact(result, context)`: after compaction.
 #' * `Notification(message, context)`: when the agent reports something, such
-#'   as a denied call.
+#'   as a denied call or a wait for background tasks.
 #' * `ConfigChange(key, old_value, new_value, context)`: when
 #'   `set_permission_mode()` changes the mode.
 #'
@@ -145,7 +145,8 @@ NULL
 #' * `child_agent_id`, `child_run_id`, `status` (SubagentStart, SubagentStop):
 #'   the subagent's identifiers and status.
 #' * `level`, `code` (Notification): a severity such as `"info"` or
-#'   `"warning"`, and a notification code when there is one.
+#'   `"warning"`, and a notification code when there is one. The code
+#'   `"background_wait"` comes with `task_ids`, the tasks waited for.
 #' * `permissions`, `provider`, `tools_count` (SessionStart): the agent's
 #'   [Permissions], a list with the provider `name` and `model`, and the
 #'   number of registered tools.
