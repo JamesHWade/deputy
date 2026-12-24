@@ -162,8 +162,9 @@ its answer. See \code{vignette("multi-agent")}.
       \item{\code{chat}}{An ellmer \code{Chat} for the lead.}
       \item{\code{sub_agents}}{A list of \code{\link[=agent_definition]{agent_definition()}} objects.}
       \item{\code{tools}}{Tools for the lead, in addition to \code{delegate_to_agent}.}
-      \item{\code{system_prompt}}{System prompt for the lead; a list of the
-subagents is appended.}
+      \item{\code{system_prompt}}{Optional system prompt for the lead. Replaces the
+Chat's system prompt when supplied. A list of the subagents is appended
+to either.}
       \item{\code{permissions}}{\link{Permissions} for the lead and, by default, its
 subagents. A definition can only narrow them.}
       \item{\code{usage_limits}}{\link{UsageLimits} for each lead run, shared with the

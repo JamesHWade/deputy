@@ -1,5 +1,10 @@
 # deputy (development version)
 
+* `LeadAgent$new()` without `system_prompt` keeps the system prompt of its Chat
+  and adds the list of subagents to it, as `Agent$new()` keeps it. The Chat's
+  prompt was dropped without a warning. A lead with no prompt and no subagents
+  no longer sends an empty system prompt (#376).
+
 * `subagent_chat_history()` compresses the subagent records it saves, so they
   take much less of the chat's history. `max_bytes` still counts them before
   compression. Records saved earlier still open, and are compressed the next
