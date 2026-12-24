@@ -33,6 +33,11 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
             saved_at = Sys.time(),
             deputy_version = as.character(utils::packageVersion("deputy")),
             provider = self$provider(),
+            provider_identity = session_provider_identity(
+              private$.chat,
+              include_account = turns_have_thinking(snapshot$turns) ||
+                turns_have_uploads(c(snapshot$turns, snapshot$compacted_turns))
+            ),
             session_id = private$.session_id,
             agent_id = private$.agent_id,
             agent_name = private$.agent_name
@@ -152,6 +157,57 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       # Checked against the turns being restored, before anything changes.
       restored_activity <- activity_session_overlay(session, source)
       restored_notes <- note_session_overlay(session, source)
+
+      # A session saved on another provider or account (such as after a
+      # fallback) can carry reasoning or uploaded-file references the current
+      # chat cannot read. Strip those the same way fallback and $set_chat() do.
+      provider_match <- session_provider_match(
+        metadata,
+        prepared$turns,
+        prepared$retained_turns,
+        private$.chat
+      )
+      if (!isTRUE(provider_match$same_provider)) {
+        offset <- length(prepared$retained_turns) -
+          as.integer(
+            !is.null(prepared$summary) &&
+              length(prepared$turns) > 0L &&
+              is_compaction_head(prepared$turns[[1L]])
+          )
+        portable <- portable_turns(prepared$turns)
+        kept <- attr(portable, "kept")
+        attr(portable, "kept") <- NULL
+        if (length(kept) < length(prepared$turns)) {
+          prepared$originals <- remap_cleared_tool_results(
+            prepared$originals,
+            kept,
+            offset
+          )
+          prepared$thinking <- remap_signed_thinking(
+            prepared$thinking,
+            kept,
+            offset
+          )
+          restored_activity <- overlay_remap(
+            restored_activity,
+            kept,
+            offset = offset
+          )
+          restored_notes <- overlay_remap(
+            restored_notes,
+            kept,
+            offset = offset
+          )
+        }
+        prepared$turns <- portable
+      }
+      if (!isTRUE(provider_match$same_account)) {
+        prepared$turns <- replace_uploads(prepared$turns)
+        prepared$retained_turns <- replace_uploads(prepared$retained_turns)
+        if (!is.null(prepared$head)) {
+          prepared$head <- replace_uploads(list(prepared$head))[[1L]]
+        }
+      }
       # Validate recoverable filesystem state before mutating any conversation
       # state so a rejected cross-root or oversized journal leaves the receiver
       # unchanged.
@@ -229,6 +285,155 @@ deputy_agent_session_methods <- function(self = NULL, private = NULL) {
       activity_reset(self)
     }
   )
+}
+
+# Session provider and account identity for safe cross-provider restore (#381).
+turns_have_thinking <- function(turns) {
+  any(vapply(
+    turns,
+    function(turn) {
+      inherits(turn, "ellmer::AssistantTurn") &&
+        any(vapply(
+          turn@contents,
+          inherits,
+          logical(1),
+          what = "ellmer::ContentThinking"
+        ))
+    },
+    logical(1)
+  ))
+}
+
+turns_have_uploads <- function(turns) {
+  length(each_upload(turns, attached_file_key)) > 0L
+}
+
+session_provider_identity <- function(chat, include_account = FALSE) {
+  provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+  if (!inherits(provider, "ellmer::Provider")) {
+    return(NULL)
+  }
+  identity <- list(
+    name = provider@name,
+    class = class(provider),
+    base_url = provider@base_url
+  )
+  if (isTRUE(include_account)) {
+    creds <- tryCatch(
+      if (is.function(provider@credentials)) {
+        provider@credentials()
+      } else {
+        provider@credentials
+      },
+      error = function(e) NULL
+    )
+    if (!is.null(creds)) {
+      identity$account_hash <- digest::digest(
+        list(
+          class = class(provider),
+          base_url = provider@base_url,
+          credentials = creds
+        ),
+        algo = "sha256"
+      )
+    }
+  }
+  identity
+}
+
+thinking_foreign_to_provider <- function(content, provider) {
+  extra <- tryCatch(content@extra, error = function(e) list())
+  if (!is.list(extra)) {
+    extra <- list()
+  }
+  if (inherits(provider, "ellmer::ProviderOpenAI")) {
+    return(!identical(extra[["type"]], "reasoning"))
+  }
+  if (
+    inherits(
+      provider,
+      c("ellmer::ProviderAnthropic", "ellmer::ProviderAWSBedrock")
+    )
+  ) {
+    return(
+      !is_nonempty_string(extra[["signature"]]) &&
+        is.null(extra[["redacted_data"]])
+    )
+  }
+  if (inherits(provider, "ellmer::ProviderGoogleInteractions")) {
+    return(!identical(extra[["type"]], "thought"))
+  }
+  !is.null(extra[["signature"]]) ||
+    !is.null(extra[["redacted_data"]]) ||
+    identical(extra[["type"]], "reasoning") ||
+    identical(extra[["type"]], "thought")
+}
+
+turns_have_foreign_thinking <- function(turns, provider) {
+  for (turn in turns) {
+    if (!inherits(turn, "ellmer::AssistantTurn")) {
+      next
+    }
+    for (content in turn@contents) {
+      if (
+        inherits(content, "ellmer::ContentThinking") &&
+          thinking_foreign_to_provider(content, provider)
+      ) {
+        return(TRUE)
+      }
+    }
+  }
+  FALSE
+}
+
+session_provider_match <- function(metadata, turns, retained_turns, chat) {
+  current_provider <- tryCatch(chat$get_provider(), error = function(e) NULL)
+  if (!inherits(current_provider, "ellmer::Provider")) {
+    return(list(same_provider = TRUE, same_account = TRUE))
+  }
+  has_thinking <- turns_have_thinking(turns)
+  has_uploads <- turns_have_uploads(c(turns, retained_turns))
+  saved <- metadata$provider_identity
+  if (
+    is.list(saved) &&
+      is_nonempty_string(saved$name) &&
+      is.character(saved$class)
+  ) {
+    same_api <- identical(saved$name, current_provider@name) &&
+      identical(saved$class, class(current_provider))
+    same_endpoint <- identical(saved$base_url, current_provider@base_url)
+    if (!same_api || !same_endpoint) {
+      return(list(same_provider = FALSE, same_account = FALSE))
+    }
+    if (!has_thinking && !has_uploads) {
+      return(list(same_provider = TRUE, same_account = TRUE))
+    }
+    current <- session_provider_identity(chat, include_account = TRUE)
+    if (!is.null(saved$account_hash) && !is.null(current$account_hash)) {
+      same_acct <- identical(saved$account_hash, current$account_hash)
+      return(list(same_provider = same_acct, same_account = same_acct))
+    }
+    # Without verifiable account hashes, fail closed for uploads (as
+    # shares_uploads() does) and inspect thinking for foreign markers.
+    same_provider <- !turns_have_foreign_thinking(turns, current_provider)
+    return(list(
+      same_provider = same_provider,
+      same_account = !has_uploads && same_provider
+    ))
+  }
+
+  # Legacy session without provider_identity metadata.
+  saved_name <- if (is.list(metadata$provider)) metadata$provider$name else NULL
+  if (
+    is_nonempty_string(saved_name) &&
+      !identical(saved_name, current_provider@name)
+  ) {
+    return(list(same_provider = FALSE, same_account = FALSE))
+  }
+  if (has_thinking && turns_have_foreign_thinking(turns, current_provider)) {
+    return(list(same_provider = FALSE, same_account = FALSE))
+  }
+  list(same_provider = TRUE, same_account = !has_uploads)
 }
 
 # Executable ToolDefs can close over processes and host resources. Saved turns
