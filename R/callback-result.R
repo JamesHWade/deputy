@@ -57,8 +57,13 @@ register_dollar_prop(PermissionResult, missing_null = TRUE)
 #' @param permission Either `"allow"` or `"deny"`.
 #' @param reason Why the call was denied. The model sees it.
 #' @param continue `TRUE` or `FALSE`. `FALSE` stops the run.
-#' @param additional_context Optional text to add to the agent's system prompt.
-#'   It stays there for later turns; the same text is only added once.
+#' @param additional_context Optional text for the model. It follows the tool
+#'   results of the round, marked as coming from the application, as a
+#'   [ContentRunInstruction()] of kind `"hook_context"`. If the run stops
+#'   first, it goes with the next message. While the model can still read the
+#'   text, the same text is not sent again. Return it only when there is
+#'   something new to say: with text after every tool result, a model may stop
+#'   early.
 #' @param stop_reason Optional stop reason used when `continue = FALSE`.
 #'   Defaults to `"hook_requested_stop"`.
 #' @seealso [CallbackResult] for reading result fields.
@@ -130,8 +135,13 @@ HookResultPreToolUse <- S7::new_class(
 #'   event.
 #' @param updated_tool_output Optional value to report in the `tool_end` event
 #'   instead of the tool's result.
-#' @param additional_context Optional text to add to the agent's system prompt.
-#'   It stays there for later turns; the same text is only added once.
+#' @param additional_context Optional text for the model. It follows the tool
+#'   results of the round, marked as coming from the application, as a
+#'   [ContentRunInstruction()] of kind `"hook_context"`. If the run stops
+#'   first, it goes with the next message. While the model can still read the
+#'   text, the same text is not sent again. Return it only when there is
+#'   something new to say: with text after every tool result, a model may stop
+#'   early.
 #' @param stop_reason Optional stop reason used when `continue = FALSE`.
 #'   Defaults to `"hook_requested_stop"`.
 #' @seealso [CallbackResult] for reading result fields.

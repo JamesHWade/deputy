@@ -264,9 +264,6 @@ figure allowed.
 With `UsageLimits(on_exceed = "error")`, it signals an error instead, and
 `agent$last_run()` still holds the partial result.
 
-Deputy also stops a run with `"tool_loop"` when the model makes the same tool
-call three times in a row and gets the same result each time.
-
 Subagents get the lead agent's remaining budget, further limited by their own
 definition, and at most the lead's remaining time. See
 [Subagents](multi-agent.html).
@@ -274,9 +271,9 @@ definition, and at most the lead's remaining time. See
 ### Answer with what it has
 
 When a run reaches its request, tool-call or time limit, the model gets one
-more request, without tools, telling it to answer now with what it has
-gathered and to say what it could not check. The stop reason is still the
-limit's, and `result$ending$wrapped_up` is `TRUE`:
+more request, telling it to answer now with what it has gathered and to say
+what it could not check. The stop reason is still the limit's, and
+`result$ending$wrapped_up` is `TRUE`:
 
 ```{r}
 result <- agent$run_sync(
@@ -287,8 +284,12 @@ result$stop_reason        # "time_limit"
 result$ending$wrapped_up  # TRUE: result$response is the model's answer
 ```
 
-That request comes on top of `max_requests`, so a run limited to 10 requests
-can make 11. For a hard stop, set `on_exceed = "stop"`: the result then has no
+No tool runs for that answer. If the model asks for one anyway, the call is
+refused and the model is asked once more; if it asks again, it gets a last
+request without tools. These requests come on top of `max_requests`, so a run
+limited to 10 requests usually makes at most 11, and never more than 13. Tools
+the provider runs itself, such as its own web search, can still run. For a hard
+stop, set `on_exceed = "stop"`: the result then has no
 answer, only the text that had streamed and, in `gathered`, the run's notes
 and tool results. `on_exceed = "error"` stops the same way and signals an
 error; `agent$last_run()` still holds the partial result.
@@ -334,11 +335,10 @@ Each poll is still a model request and a tool call, so the run's limits bound
 it. A tool that waits for the job to finish and then returns costs less.
 
 ### End the work yourself
-
 To decide yourself when the work should end, call `agent$request_wrap_up()`
 while the run streams, for example from a timer or after asking the user.
 Tool calls that are running finish, the calls the model asks for next are
-refused, and the model then answers without tools. The reason you give is
+refused, and the model then answers. The reason you give is
 passed to the model so it can say why the answer is incomplete. Subagents
 working for the run wrap up the same way, and the lead answers from their
 partial answers. This works whatever `on_exceed` is, and the run ends with

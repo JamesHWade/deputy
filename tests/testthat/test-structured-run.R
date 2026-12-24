@@ -65,7 +65,7 @@ test_that("tool work, extraction, and corrections share one run without replay",
   expect_identical(starts, 1L)
   expect_identical(result$usage$requests, 4L)
   requests <- lapply(server$requests(), `[[`, "body")
-  expect_length(requests[[1]]$tools, 1L)
+  expect_length(requests[[1]]$tools, 2L)
   expect_null(requests[[3]]$tools)
   expect_null(requests[[4]]$tools)
   attempts <- runtime_events(agent, "structured_attempt")

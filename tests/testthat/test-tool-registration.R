@@ -31,7 +31,10 @@ test_that("registration requires explicit replacement and uses tool names", {
   expect_identical(agent$register_tool(replacement, replace = TRUE), agent)
   expect_identical(agent$get_tools()$lookup(), "replacement")
   agent$register_tools(list(ignored_alias = registration_tool("second")))
-  expect_named(agent$get_tools(), c("lookup", "second"))
+  expect_named(
+    agent$get_tools(),
+    c("lookup", "second", "deputy_read_tool_result")
+  )
 })
 
 test_that("whole batches are checked before changing a real Chat registry", {
@@ -65,7 +68,7 @@ test_that("whole batches are checked before changing a real Chat registry", {
   )
   expect_identical(agent$get_tools(), before)
   agent$set_tools(list(registration_tool("new")))
-  expect_named(agent$get_tools(), "new")
+  expect_named(agent$get_tools(), c("new", "deputy_read_tool_result"))
   agent$set_tools(list())
   expect_length(agent$get_tools(), 0)
 })
@@ -107,7 +110,10 @@ test_that("constructor failures preserve tools on the supplied Chat", {
   expect_error(Agent$new(chat = chat, tools = list(42)), "position 1")
   expect_identical(chat$get_tools(), before)
   agent <- Agent$new(chat = chat, tools = list(registration_tool("second")))
-  expect_named(agent$get_tools(), c("lookup", "second"))
+  expect_named(
+    agent$get_tools(),
+    c("lookup", "second", "deputy_read_tool_result")
+  )
   expect_true(all(vapply(
     agent$get_tools(),
     function(tool) {
@@ -232,7 +238,7 @@ test_that("child definitions can share parent tools without inheriting the regis
     tools = list(shared, registration_tool("parent_only"))
   )
   child <- local_test_subagent(lead, definition)
-  expect_named(child$get_tools(), "shared")
+  expect_named(child$get_tools(), c("shared", "deputy_read_tool_result"))
   expect_identical(child$get_tools()$shared(), "original")
   expect_true(all(
     c("shared", "parent_only", "delegate_to_agent") %in% names(lead$get_tools())
@@ -256,7 +262,7 @@ test_that("tools with ignored arguments keep their schema and defaults", {
   chat <- registration_chat()
   chat$set_tools(list(scoped))
   agent <- Agent$new(chat = chat)
-  expect_named(agent$get_tools(), "scoped_lookup")
+  expect_named(agent$get_tools(), c("scoped_lookup", "deputy_read_tool_result"))
   expect_named(agent$get_tools()$scoped_lookup@arguments@properties, "query")
   expect_named(formals(agent$get_tools()$scoped_lookup), c("query", "source"))
   agent$register_tool(scoped, replace = TRUE)

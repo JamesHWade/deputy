@@ -376,7 +376,11 @@ fixture_server_main <- function(directory, token) {
     file.rename(partial, file.path(fixture$directory, name))
     responses <- fixture$responses
     response <- if (is.function(responses)) {
-      responses(request, count)
+      if (length(formals(responses)) > 2L) {
+        responses(request, count, path)
+      } else {
+        responses(request, count)
+      }
     } else {
       responses[[min(count, length(responses))]]
     }

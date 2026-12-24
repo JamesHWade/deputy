@@ -39,11 +39,11 @@ prices".}
 \item{on_exceed}{What happens when a limit is reached. Each choice returns
 an \link{AgentResult} whose \code{stop_reason} names the limit, such as
 \code{"request_limit"}, \code{"tool_call_limit"} or \code{"cost_limit"}. \code{"wrap_up"} (the
-default) first makes one more request, without tools, so the model can
-answer with what it has. \code{"stop"} makes no further request. \code{"error"}
-stops too, then signals an error that inherits from \code{deputy_budget} (see
-\link{deputy-errors}) instead of returning the result, which is still
-available from \verb{$last_run()}.}
+default) first makes one more request, so the model can answer with what
+it has. \code{"stop"} makes no further request. \code{"error"} stops too, then
+signals an error that inherits from \code{deputy_budget} (see \link{deputy-errors})
+instead of returning the result, which is still available from
+\verb{$last_run()}.}
 
 \item{on_unknown_cost}{What happens when \code{max_cost_usd} is set and the model
 has no price, or the cost of a response is unknown. \code{"stop"} (the default)
@@ -71,7 +71,7 @@ zero, so earlier turns in the conversation, or in a loaded session, don't
 count against it. A \code{NULL} field sets no limit.
 
 When a run reaches a request, tool-call or time limit, the model gets one
-more request, without tools, to answer with what it has. Set
+more request to answer with what it has. Set
 \code{on_exceed = "stop"} for a hard stop.
 }
 \section{Cost limits and prices}{
@@ -127,10 +127,17 @@ runs are also capped by what is left of the lead's budget.
 With \code{on_exceed = "wrap_up"}, the default, a run that reaches
 \code{max_requests}, \code{max_tool_calls} or \code{max_seconds} before the model has
 answered starts no more tool calls and lets the ones that are running
-finish. The model then gets one more request, with no tools, and a short
-instruction to answer now with what it has and say what it could not check.
-Its answer becomes the result's \code{response}. The \code{stop_reason} still names
-the limit, and \code{ending$wrapped_up} is \code{TRUE}.
+finish. The model then gets one more request, with a short instruction to
+answer now with what it has and say what it could not check. Its answer
+becomes the result's \code{response}. The \code{stop_reason} still names the limit,
+and \code{ending$wrapped_up} is \code{TRUE}.
+
+The model still sees its tools in that request, because changing them would
+cost its reasoning and the prompt cache, but its calls are not run. A call
+it makes anyway is refused and it is asked once more to answer. If it asks
+for tools again, it gets a last request without any. Tools the provider runs
+itself, such as its own web search, are not Deputy's to refuse and may still
+run in those requests.
 
 Some runs end without that request:
 \itemize{
@@ -145,7 +152,7 @@ what those limits are there to prevent.
 \item a run that has answered, or that was stopped for another reason.
 }
 
-If the extra request fails, the run still ends on the limit.
+If the model gives no answer, the run still ends on the limit.
 
 \code{Agent$request_wrap_up()} asks for the same answer at a time the host
 chooses, whatever \code{on_exceed} is. It wins over request, tool-call and time
@@ -158,9 +165,10 @@ and cost limits stay hard.
 
 \itemize{
 \item \code{max_requests}: by one request with \code{"wrap_up"}, so a run limited to 5 may
-make 6. With \code{"stop"} or \code{"error"}, not at all. All of them count in the
-run's usage. Subagents and background tasks don't add to this: a lead
-and everything it delegates stay within the lead's limit plus one.
+make 6, and by up to three when its model goes on asking for tools. With
+\code{"stop"} or \code{"error"}, not at all. All of them count in the run's usage. A
+lead and everything it delegates stay within the lead's limit plus one,
+or a few more when a model goes on asking for tools.
 \item \code{max_tool_calls}: no call past the limit runs in R. A refused call still
 counts in \code{usage$tool_calls}. Web searches and page fetches that the
 provider runs itself (see \code{\link[=tools_web]{tools_web()}}) count too, but the agent sees

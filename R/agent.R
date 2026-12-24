@@ -267,10 +267,7 @@ Agent <- R6::R6Class(
       ) {
         cli_abort("{.arg enable_file_checkpointing} must be TRUE or FALSE")
       }
-      backend_tools <- validate_tool_batch(
-        chat$get_tools(),
-        preserve_reader = TRUE
-      )
+      backend_tools <- validate_tool_batch(chat$get_tools())
       tools <- validate_tool_batch(tools, existing = backend_tools)
 
       # Set only when $initialize() is called again on an existing Agent.
@@ -291,6 +288,7 @@ Agent <- R6::R6Class(
       if (switching) {
         private$.activity_overlay <- list()
         private$.note_overlay <- list()
+        private$.hook_context <- character()
         # Usage the new Chat's turns report is its own, as for a new Agent.
         private$.usage_stale_turns <- 0L
         unmark_chat_owner(previous_chat, self)
@@ -337,7 +335,7 @@ Agent <- R6::R6Class(
           check_on_request_tools(c(backend_tools, tools))
           private$check_trusted_tools(c(backend_tools, tools))
           wrapped <- lapply(c(backend_tools, tools), private$adapt_tool)
-          private$.chat$set_tools(wrapped)
+          private$install_tools(wrapped)
 
           # Wire up ellmer's callbacks for permission/hook enforcement
           unregister <- list(
@@ -1444,6 +1442,10 @@ Agent <- R6::R6Class(
         private$.chat,
         on_request_restore_turns(notes$turns, private$.chat$get_tools())
       )
+      # The conversation may be the first to cite saved results, or the last.
+      private$install_tools(private$.chat$get_tools())
+      # Text a hook gave about the conversation just replaced.
+      private$.hook_context <- character()
       # An emptied conversation is a new one: shinychat's "new chat" and
       # deleting the open conversation both end here, and neither tells the
       # host's callbacks. Keeping the old ID would file subagents started
@@ -1505,15 +1507,16 @@ Agent <- R6::R6Class(
         )
       }
       private$.conversation_state$set_prompt(private$.chat, prompt)
-      private$appended_hook_context_hashes <- character()
       invisible(self)
     },
 
     #' @description
-    #' Get the registered tools, as ellmer's `$get_tools()` does. Calling one
-    #' of them from your own code runs it without the agent's permissions,
-    #' hooks or limits. If you give them to another Chat, the calls its model
-    #' makes are refused, because the agent can't check them.
+    #' Get the registered tools, as ellmer's `$get_tools()` does. The list ends
+    #' with Deputy's `deputy_read_tool_result` when the model can need it to
+    #' read a large tool result (see [ContextPolicy]). Calling a tool from your
+    #' own code runs it without the agent's permissions, hooks or limits. If
+    #' you give the tools to another Chat, the calls its model makes are
+    #' refused, because the agent can't check them.
     #' @return A named list of ellmer tool definitions.
     get_tools = function() {
       private$.chat$get_tools()
@@ -1525,16 +1528,10 @@ Agent <- R6::R6Class(
     #' @return The agent, invisibly.
     set_tools = function(tools) {
       check_conversation_lease(self, NULL)
-      had_result_reader <- isTRUE(private$.tool_result_reader_registered)
-      tools <- validate_tool_batch(tools, preserve_reader = TRUE)
+      tools <- validate_tool_batch(tools)
       check_on_request_tools(tools)
       private$check_trusted_tools(tools)
-      wrapped <- lapply(tools, private$adapt_tool)
-      if (had_result_reader) {
-        wrapped[["deputy_read_tool_result"]] <-
-          private$.chat$get_tools()[["deputy_read_tool_result"]]
-      }
-      private$.chat$set_tools(wrapped)
+      private$install_tools(lapply(tools, private$adapt_tool))
       invisible(self)
     },
 
@@ -1677,7 +1674,7 @@ Agent <- R6::R6Class(
       private$check_trusted_tools(merged)
       wrapped <- lapply(tools, private$adapt_tool)
       existing[names(wrapped)] <- wrapped
-      private$.chat$set_tools(existing)
+      private$install_tools(existing)
       warn_offered_skill_providers(self, tools)
       invisible(self)
     },
@@ -1877,14 +1874,16 @@ Agent <- R6::R6Class(
     #' hook is still waiting, for example for a person, is refused at once
     #' and the hook's later answer is ignored; the hook can learn of this
     #' through `context$on_wrap_up` (see [HookEvent]). Then, in place of its
-    #' next request, the model gets one more request, without tools, telling
-    #' it to answer now with what it has gathered and to say what it could not
-    #' check or finish. That answer is the result's `response`. The run ends
+    #' next request, the model gets one more request, telling it to answer now
+    #' with what it has gathered and to say what it could not check or finish.
+    #' It still sees its tools, but a call it makes is refused and it is asked
+    #' once more; if it asks for tools again, it gets a last request without
+    #' any. Its answer is the result's `response`. The run ends
     #' with `stop_reason` `"wrap_up_requested"` and a [RunEndingLimit]
     #' `ending` whose `wrapped_up` is `TRUE`. A run asked before the model's
     #' first response, or a stream made but not yet read, makes that one
-    #' request in place of its first: the model gets the task with no tools
-    #' and is told it was asked to answer before gathering anything.
+    #' request in place of its first: the model gets the task and is told it
+    #' was asked to answer before gathering anything.
     #'
     #' Subagents that are working for the run wrap up the same way, at the
     #' same time, and the lead gets their partial answers, marked as wrapped
@@ -1907,15 +1906,16 @@ Agent <- R6::R6Class(
     #' collected, with its answer. Tasks still running after that, and tasks
     #' still waiting for their turn, are stopped.
     #'
-    #' The answer request has no tools, so the model cannot read the tool
-    #' results a [ContextPolicy] keeps outside the conversation. For that
-    #' request, the run's results the model has not read in full are given in
-    #' full in their place, the latest first, up to four times the policy's
-    #' `max_tool_result_bytes` (at least 64 KiB) and within its `max_tokens`;
-    #' the model is told which ones were shortened. The conversation keeps
-    #' the references afterwards. The instruction to answer is a
-    #' [ContentRunInstruction], so a host can leave it out of the person's own
-    #' messages.
+    #' No tool runs for the answer, so the model cannot read the tool results
+    #' a [ContextPolicy] keeps outside the conversation. The run's results the
+    #' model has not read in full are given to it instead, the latest first,
+    #' up to four times the policy's `max_tool_result_bytes` (at least 64 KiB)
+    #' and within its `max_tokens`; the model is told which ones were
+    #' shortened. Results of the last round are filled in where they are;
+    #' those of earlier rounds follow as messages at the end, each naming its
+    #' call. They stay in the conversation, so later requests are larger. These
+    #' messages and the instruction to answer are [ContentRunInstruction]
+    #' values, so a host can leave them out of the person's own messages.
     #'
     #' The host's request wins over request, tool-call and time limits,
     #' whatever the run's `on_exceed`: the answer request is made even when it
@@ -1932,8 +1932,8 @@ Agent <- R6::R6Class(
     #'
     #' @param reason Optional text for the model, saying why it should stop,
     #'   for example `"The time limit for this answer was reached."`. It is
-    #'   given with the instruction to answer and with each refused tool call,
-    #'   so the model can explain why its answer is incomplete.
+    #'   given with the instruction to answer and with the calls refused before
+    #'   it, so the model can explain why its answer is incomplete.
     #' @return `TRUE`, invisibly, if a run, or a stream waiting to start, was
     #'   there to ask; `FALSE` if not, or if the run had already stopped or
     #'   begun its answer. Asking again does nothing more: the first `reason`
@@ -2680,7 +2680,8 @@ Agent <- R6::R6Class(
       .frame_snapshots = list(),
       .compaction_catalog_registry = NULL,
       .compaction_artifacts = NULL,
-      .tool_result_reader_registered = FALSE,
+      # The `deputy_read_tool_result` tool bound to this Agent, once made.
+      .tool_result_reader = NULL,
       .tool_request_observers = list(),
       .tool_result_observers = list(),
       .tool_observer_id = 0L,
@@ -2851,9 +2852,9 @@ Agent <- R6::R6Class(
         invisible(event)
       },
 
-      # Track hashes of hook-supplied additional_context chunks already appended
-      # to the system prompt so repeated hook returns don't grow it unboundedly.
-      appended_hook_context_hashes = character(),
+      # Text from hooks' `additional_context` that no request has carried yet
+      # (hook-context.R).
+      .hook_context = character(),
 
       notify = function(message, level = "info", code = NULL, ...) {
         hook_unawaited(private$fire_hook(
@@ -2942,44 +2943,6 @@ Agent <- R6::R6Class(
           context[[field]] <- correlation[[field]]
         }
         context
-      },
-
-      append_hook_context = function(additional_context) {
-        if (is.null(additional_context)) {
-          return(invisible(NULL))
-        }
-
-        context_text <- paste(as.character(additional_context), collapse = "\n")
-        if (!nzchar(trimws(context_text))) {
-          return(invisible(NULL))
-        }
-
-        # De-duplicate by content hash. A hook that fires on every tool call
-        # with the same context would otherwise grow the system prompt without
-        # bound and inflate every subsequent persisted session payload.
-        chunk_hash <- digest::digest(context_text, algo = "sha1")
-        if (chunk_hash %in% private$appended_hook_context_hashes) {
-          return(invisible(NULL))
-        }
-        private$appended_hook_context_hashes <- c(
-          private$appended_hook_context_hashes,
-          chunk_hash
-        )
-
-        current_prompt <- private$.chat$get_system_prompt() %||% ""
-        private$.conversation_state$set_prompt(
-          private$.chat,
-          paste(
-            current_prompt,
-            "",
-            "# Hook Additional Context",
-            context_text,
-            sep = "\n"
-          ),
-          reconcile = FALSE
-        )
-
-        invisible(NULL)
       },
 
       get_last_response = function() {

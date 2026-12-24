@@ -716,7 +716,7 @@ test_that("replacing a definition with the same one keeps the lead's prompt", {
       sub_agents = list(helper()),
       system_prompt = base
     )
-    lead$.__enclos_env__$private$append_hook_context("Hook context")
+    lead$load_skill(skill_create("house", prompt = "House style"))
     original <- lead$get_system_prompt()
 
     lead$register_sub_agent(helper(), replace = TRUE)
@@ -728,7 +728,7 @@ test_that("replacing a definition with the same one keeps the lead's prompt", {
       lead$register_sub_agent(helper(), replace = TRUE)
     }
     expect_identical(lead$get_system_prompt(), original)
-    expect_match(original, "Hook context", fixed = TRUE)
+    expect_match(original, "House style", fixed = TRUE)
   }
 })
 
@@ -749,7 +749,7 @@ test_that("register_sub_agent preserves prompt content outside routing", {
     system_prompt = "Base prompt"
   )
   lead$compact(keep_last = 1L, summary = "Retained lead summary")
-  lead$.__enclos_env__$private$append_hook_context("Retained hook context")
+  lead$load_skill(skill_create("house", prompt = "Retained house style"))
 
   lead$register_sub_agent(agent_definition(
     name = "second",
@@ -759,7 +759,7 @@ test_that("register_sub_agent preserves prompt content outside routing", {
 
   prompt <- lead$get_system_prompt()
   expect_match(prompt, "Retained lead summary", fixed = TRUE)
-  expect_match(prompt, "Retained hook context", fixed = TRUE)
+  expect_match(prompt, "Retained house style", fixed = TRUE)
   expect_match(prompt, "second", fixed = TRUE)
   expect_length(
     gregexpr("# Available Sub-Agents", prompt, fixed = TRUE)[[1L]],

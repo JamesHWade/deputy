@@ -133,6 +133,7 @@ Collate:
     'file-checkpoint-paths.R'
     'file-checkpoint-validation.R'
     'file-checkpoints.R'
+    'hook-context.R'
     'hook-presets.R'
     'hook-validation.R'
     'hooks.R'

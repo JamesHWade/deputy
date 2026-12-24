@@ -22,8 +22,13 @@ event.}
 \item{updated_tool_output}{Optional value to report in the \code{tool_end} event
 instead of the tool's result.}
 
-\item{additional_context}{Optional text to add to the agent's system prompt.
-It stays there for later turns; the same text is only added once.}
+\item{additional_context}{Optional text for the model. It follows the tool
+results of the round, marked as coming from the application, as a
+\code{\link[=ContentRunInstruction]{ContentRunInstruction()}} of kind \code{"hook_context"}. If the run stops
+first, it goes with the next message. While the model can still read the
+text, the same text is not sent again. Return it only when there is
+something new to say: with text after every tool result, a model may stop
+early.}
 
 \item{stop_reason}{Optional stop reason used when \code{continue = FALSE}.
 Defaults to \code{"hook_requested_stop"}.}

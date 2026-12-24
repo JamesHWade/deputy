@@ -151,9 +151,9 @@ ending_optional_text <- function(value, arg) {
 #' * `RunEndingLimit`: the run reached a limit. `reason` names it, and `field`,
 #'   `actual` and `limit` give the [UsageLimits] field, the figure reached and
 #'   the figure allowed, when the limit has them. `wrapped_up` is `TRUE` when
-#'   the model was given one more request, without tools, to answer with what
-#'   it had, and the result's `response` is that answer (see [UsageLimits]).
-#'   A run ended by `$request_wrap_up()` has the reason `"wrap_up_requested"`.
+#'   the model was given one more request to answer with what it had, and the
+#'   result's `response` is that answer (see [UsageLimits]). A run ended by
+#'   `$request_wrap_up()` has the reason `"wrap_up_requested"`.
 #' * `RunEndingCutOff`: the provider ended the response before the answer was
 #'   finished: it reached a length limit, was refused, paused or broke off.
 #'   `finish_reason` says why, and `refusal` is what was said with a refusal.

@@ -101,7 +101,7 @@ test_that("reinitializing an Agent starts with the supplied configuration", {
 
   expect_identical(agent$skills(), list())
   expect_identical(agent$get_system_prompt(), "Fresh prompt.")
-  expect_named(agent$get_tools(), "skill_tool")
+  expect_named(agent$get_tools(), c("skill_tool", "deputy_read_tool_result"))
   expect_equal(agent$hooks$count(), 0L)
 
   agent$set_system_prompt("Replacement prompt.")
@@ -114,7 +114,10 @@ test_that("reinitializing an Agent starts with the supplied configuration", {
 
   expect_identical(agent$skills(), list())
   expect_identical(agent$get_system_prompt(), "Supplied Chat prompt.")
-  expect_named(agent$get_tools(), "supplied_chat_tool")
+  expect_named(
+    agent$get_tools(),
+    c("supplied_chat_tool", "deputy_read_tool_result")
+  )
 })
 
 test_that("failed reinitialization restores skills and conversation state", {
@@ -366,7 +369,6 @@ test_that("Agent save_session creates file", {
       "compaction_summary",
       "tool_result_envelopes",
       "run_context",
-      "appended_hook_context_hashes",
       "file_checkpoint_state",
       "metadata"
     )
@@ -464,7 +466,7 @@ test_that("Agent load_session validates payload before mutating conversation", {
       compaction_summary = NULL,
       tool_result_envelopes = list(),
       run_context = list(),
-      appended_hook_context_hashes = new.env(parent = emptyenv()),
+      hook_context = new.env(parent = emptyenv()),
       file_checkpoint_state = NULL,
       metadata = list(session_id = "malformed-session")
     ),
@@ -484,7 +486,6 @@ test_that("Agent load_session validates payload before mutating conversation", {
       turns = list(create_mock_user_turn("unsafe session")),
       system_prompt = "unsafe prompt",
       run_context = list(),
-      appended_hook_context_hashes = character(),
       file_checkpoint_state = NULL,
       metadata = list()
     ),
@@ -679,7 +680,7 @@ test_that("compaction summary clone is isolated, callback-free, and silent", {
   expect_identical(probe$summary_call$provider, provider)
   expect_equal(mock_chat$get_system_prompt(), "KEEP ME")
   expect_identical(mock_chat$get_turns(), original_turns)
-  expect_named(mock_chat$get_tools(), "read_file")
+  expect_named(mock_chat$get_tools(), c("read_file", "deputy_read_tool_result"))
   expect_equal(mock_chat$callback_counts(), original_callback_counts)
   expect_identical(agent$run_context, original_run_context)
   expect_identical(agent$agent_id, original_agent_id)

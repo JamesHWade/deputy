@@ -403,6 +403,37 @@
   It used to drop the summary unless the new prompt contained it. Pass
   `keep_summary = FALSE` to drop it.
 
+* The `additional_context` of a `PreToolUse` or `PostToolUse` hook now goes to
+  the model as a message after the tool results. It used to be added to the
+  system prompt. Current Claude and GPT models tie their reasoning to the
+  system prompt, so changing it during a task could fail the request or lose
+  the reasoning, and it always lost the prompt cache. The message is a
+  `ContentRunInstruction()` of kind `"hook_context"`. The same text is sent
+  once, and again if compaction removed it. Text from a hook that stopped the
+  run goes with the next message, also after `$save_session()` and
+  `$load_session()`. Sessions saved by this version don't load in earlier
+  ones (#319).
+
+* An agent with tools now has the `deputy_read_tool_result` tool from the start,
+  and `$get_tools()` lists it last. It used to appear after the first large tool
+  result, which changed the tools in the middle of a task and could fail the
+  request or lose the model's reasoning. It costs about 200 tokens per request.
+  Agents without tools don't have it, nor do agents whose `ContextPolicy()` sets
+  `max_tool_result_bytes`, `max_tool_result_image_bytes` and
+  `max_tool_result_images` to `NULL`. You can pass one agent's `$get_tools()` to
+  another, which gets a reader for its own results (#319).
+
+* A run that wraps up, with `on_exceed = "wrap_up"` or `$request_wrap_up()`,
+  asks for its answer without taking the model's tools away. Taking them away
+  could fail the request, and lost the model's reasoning and the prompt cache.
+  A tool call the model still makes is refused and it is asked once more; if it
+  asks again, it gets a last request without tools. So a run can now make up to
+  three requests more than `max_requests`, though one is usual. A provider's
+  own tools, such as web search, may run in those requests. Large tool results
+  given in full for the answer now stay in the conversation; those of earlier
+  rounds come at its end, as `ContentRunInstruction` messages of the new kind
+  `"full_results"` (#319).
+
 * `subagent_activity_info()` says which subagent call a tool card shown by
   `subagent_chat_activity()` is, including `root_tool_call_id`, the lead's
   tool call that delegated the work. `tool_result_reference()` finds a tool

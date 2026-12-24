@@ -336,7 +336,7 @@ graph_route_install <- function(tree, source_name, source, route_name, spec) {
   tools[[route_name]] <- adapted
   check_on_request_tools(tools)
   private$check_trusted_tools(tools)
-  private$.chat$set_tools(tools)
+  private$install_tools(tools)
   tree$route_names[[source_name]] <- c(
     tree$route_names[[source_name]] %||% character(),
     route_name
@@ -345,23 +345,7 @@ graph_route_install <- function(tree, source_name, source, route_name, spec) {
 }
 
 graph_restore_tools <- function(private, base_tools) {
-  current <- private$.chat$get_tools()
-  reader <- current[["deputy_read_tool_result"]]
-  restored <- base_tools %||% list()
-  if (
-    !is.null(reader) &&
-      identical(
-        attr(runtime_source_tool(reader), "deputy_internal_tool", exact = TRUE),
-        deputy_tool_result_reader_marker
-      )
-  ) {
-    restored[["deputy_read_tool_result"]] <- reader
-  }
-  private$.chat$set_tools(restored)
-  private$.tool_result_reader_registered <- !is.null(
-    restored[["deputy_read_tool_result"]]
-  )
-  invisible(NULL)
+  private$install_tools(base_tools %||% list())
 }
 
 graph_restore_member_tools <- function(tree, node_name) {
@@ -395,7 +379,7 @@ graph_remove_root_routes <- function(tree, root = NULL) {
       tools[[route_name]] <- NULL
     }
   }
-  private$.chat$set_tools(tools)
+  private$install_tools(tools)
   invisible(NULL)
 }
 
@@ -555,7 +539,9 @@ retain_agent_graph <- function(
   # whole and a failure still sets up nothing.
   for (source_name in names(routes)) {
     source <- graph_route_source(tree, source_name)
-    agent_private(source)$check_trusted_tools(source$get_tools())
+    private <- agent_private(source)
+    private$check_trusted_tools(source$get_tools())
+    private$install_tools(source$get_tools())
   }
 
   root_private <- agent_private(owner)

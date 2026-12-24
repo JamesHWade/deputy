@@ -273,6 +273,8 @@ retain_conversation <- function(
   cp$.conversation_owner <- entry$token
   hook_registry_set_locked(cp$.hooks, TRUE)
   op$owned_conversations[[handle]] <- entry
+  # Its reports may cite results the owner's model has to be able to read.
+  op$install_tools(op$.chat$get_tools())
   committed <- TRUE
   handle
 }
@@ -836,9 +838,7 @@ conversation_remove_routes <- function(owner, handle) {
     },
     logical(1)
   )
-  if (any(dead)) {
-    op$.chat$set_tools(tools[!dead])
-  }
+  op$install_tools(tools[!dead])
   invisible(NULL)
 }
 

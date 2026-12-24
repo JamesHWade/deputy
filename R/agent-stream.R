@@ -10,6 +10,8 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
       structured = NULL,
       stream_type = NULL
     ) {
+      # What hooks said and no request has carried goes ahead of the message.
+      messages <- c(waiting_hook_context(self), messages)
       if (!is.null(structured)) {
         return(governed_structured_request(self, messages, structured))
       }
@@ -553,7 +555,9 @@ governed_run_stream <- coro::async_generator(function(
     )
   }
   tryCatch(
-    coro::await(private$maybe_auto_compact(messages)),
+    coro::await(private$maybe_auto_compact(
+      c(waiting_hook_context(agent), messages)
+    )),
     error = function(error) {
       if (!private$should_stop) {
         stream_state$reason <- "error"
@@ -611,6 +615,20 @@ governed_run_stream <- coro::async_generator(function(
       }
 
       if (!is.null(stream_error)) {
+        # The round's results are kept; the run goes on with what hooks said
+        # about its calls.
+        if (take_hook_context_due(stream_state) && !private$should_stop) {
+          stream <- governed_stream_start_pass(
+            private,
+            messages = list(),
+            tool_mode = tool_mode,
+            stream_mode = stream_mode,
+            structured = NULL,
+            stream_type = stream_type
+          )
+          is_generator <- inherits(stream, "coro_generator_instance")
+          next
+        }
         # A failed answer request leaves the run on the limit that asked it.
         if (isTRUE(stream_state$wrap_up_active)) {
           break
@@ -722,7 +740,7 @@ governed_run_stream <- coro::async_generator(function(
         ))
       }
     }
-    # A run about to answer without tools lets its background tasks wrap up
+    # A run about to answer with what it has lets its background tasks wrap up
     # first, so their answers reach its own.
     if (limit_wrap_up_due(agent, stream_state, structured, extraction)) {
       joined <- background_wrap_up_join(agent, private$last_limit_status)
@@ -771,7 +789,7 @@ governed_run_stream <- coro::async_generator(function(
       stream_state$structured_output <- extracted_output
     }
     # A request or tool-call limit that ended the run in the middle of its
-    # work leaves the model one request, without tools, to answer.
+    # work leaves the model one more request to answer.
     answer <- limit_wrap_up_start(
       agent,
       stream_state,

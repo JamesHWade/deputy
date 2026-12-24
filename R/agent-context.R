@@ -247,6 +247,16 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         return(FALSE)
       }
       contents <- tryCatch(turn@contents, error = function(e) list())
+      # Hook context belongs to the round of tool calls it follows.
+      from_hook <- vapply(
+        contents,
+        is_run_instruction,
+        logical(1),
+        kind = "hook_context"
+      )
+      if (length(contents) && all(from_hook)) {
+        return(FALSE)
+      }
       !any(vapply(
         contents,
         inherits,
@@ -496,16 +506,14 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
       old_prompt <- private$.chat$get_system_prompt()
       old_turns <- private$.chat$get_turns()
       old_tools <- if (needs_reader) private$.chat$get_tools()
-      had_reader <- private$.tool_result_reader_registered
       install <- function() {
         if (!needs_reader) {
           return(invisible(NULL))
         }
         tryCatch(
-          private$ensure_tool_result_reader(),
+          private$install_tools(old_tools),
           error = function(error) {
             try(private$.chat$set_tools(old_tools), silent = TRUE)
-            private$.tool_result_reader_registered <- had_reader
             rlang::cnd_signal(error)
           }
         )
@@ -844,5 +852,6 @@ replace_context_policy <- function(agent, policy) {
     ))
   }
   private$.context_policy <- policy
+  private$install_tools(private$.chat$get_tools())
   invisible(agent)
 }

@@ -5,8 +5,10 @@
 run_instruction_kinds <- c(
   "wrap_up",
   "background_tasks",
+  "full_results",
   "shortened_results",
   "stop_hook",
+  "hook_context",
   "structured_correction",
   "structured_extraction"
 )
@@ -15,8 +17,8 @@ run_instruction_kinds <- c(
 #'
 #' @description
 #' Some user messages in an agent's conversation are written by Deputy, not
-#' by a person: the instruction to answer without tools when a run wraps up,
-#' a Stop hook's request to go on, and the like. Deputy sends them as
+#' by a person: the instruction to answer now when a run wraps up, a Stop
+#' hook's request to go on, and the like. Deputy sends them as
 #' `ContentRunInstruction` values. The class extends
 #' [ellmer::ContentText], so every provider sends exactly the same text to
 #' the model as for plain text, and recorded conversations replay it. A host
@@ -25,13 +27,17 @@ run_instruction_kinds <- c(
 #'
 #' @param text The text the model reads.
 #' @param kind What the instruction is for. Deputy uses:
-#'   * `"wrap_up"`: the instruction to answer now, without tools, after a
-#'     limit or `Agent$request_wrap_up()`.
+#'   * `"wrap_up"`: the instruction to answer now, after a limit or
+#'     `Agent$request_wrap_up()`.
 #'   * `"background_tasks"`: the background tasks the model had not
 #'     collected, given with that instruction.
+#'   * `"full_results"`: the text of a large tool result the model had been
+#'     given in part, for that answer. It is the tool's output.
 #'   * `"shortened_results"`: which large tool results were shortened for
 #'     that answer.
 #'   * `"stop_hook"`: the message of a [HookResultStop()] that sends a run on.
+#'   * `"hook_context"`: the `additional_context` of a [HookResultPreToolUse()]
+#'     or [HookResultPostToolUse()], after the tool results it came with.
 #'   * `"structured_correction"`: validation feedback asking for a corrected
 #'     structured result.
 #'   * `"structured_extraction"`: the request for a structured result at the
@@ -43,7 +49,7 @@ run_instruction_kinds <- c(
 #' @export
 #' @examples
 #' instruction <- ContentRunInstruction(
-#'   "No more tools are available. Answer now.",
+#'   "Tool calls are no longer run. Answer now.",
 #'   kind = "wrap_up"
 #' )
 #' S7::S7_inherits(instruction, ellmer::ContentText)

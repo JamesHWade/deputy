@@ -65,6 +65,16 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         refuse_not_run_call(run_state, request, reason)
       }
       reject_while_wrapping_up <- function() {
+        # Checked before the limits, which the answer request is past already.
+        if (isTRUE(run_state$wrap_up_active)) {
+          refuse_not_run(
+            if (isTRUE(private$should_stop)) {
+              "The run was stopped."
+            } else {
+              limit_wrap_up_refusal
+            }
+          )
+        }
         pending <- run_state$wrap_up_pending
         if (!is.null(pending) && !isTRUE(private$should_stop)) {
           refuse_not_run(usage_limit_message(pending))
@@ -250,9 +260,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       after_pre_tool <- function(hook_result) {
         # Check hook result
         if (S7::S7_inherits(hook_result, HookResultPreToolUse)) {
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           # Check continue field - signal to stop after this tool
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$request_stream_stop(
@@ -513,9 +521,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
             suppress_output = hook_result$suppress_output,
             updated_tool_output = hook_result$updated_tool_output
           )
-          if (!is.null(hook_result$additional_context)) {
-            private$append_hook_context(hook_result$additional_context)
-          }
+          add_hook_context(self, hook_result$additional_context)
           if (!is.null(hook_result$continue) && !hook_result$continue) {
             private$should_stop <- TRUE
             private$stop_reason <- hook_result$stop_reason %||%

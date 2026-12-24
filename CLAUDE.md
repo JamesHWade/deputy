@@ -89,6 +89,7 @@ deputy/
 │   ├── wrap-up-bound.R     # Bounded wait for calls already running when a run wraps up
 │   ├── wrap-up-handback.R  # What a run stopped before it answered hands back
 │   ├── run-instruction.R   # ContentRunInstruction: user messages Deputy writes itself
+│   ├── hook-context.R      # Tool hooks' additional_context, sent after the round's results
 │   ├── stall-detection.R   # Repeated tool results: the note to the model, then the stop
 │   ├── permissions.R       # S7 permission configuration and public evaluation
 │   ├── permission-evaluation.R # Internal tool gating and capability evaluation
@@ -523,6 +524,24 @@ observed-limit semantics, and the boundary with future background agents.
 Tests use httpuv (Suggests) in a separate local R process for a real ellmer
 streaming fixture; no external API or credentials are required.
 
+Once a conversation has started, Deputy only adds to its end (ADR-0039):
+current models tie reasoning to the exact system prompt, tools and turns before
+it. Never change those from inside a run; put what Deputy has to say in a
+`ContentRunInstruction` at the end. A tool hook's `additional_context` waits in
+`.hook_context` and goes after the round's results: `request_start_async()`
+ends ellmer's stream before the request and `governed_run_stream()` goes on in
+a new one. `install_tools()` is the only way to set an Agent's tools: it adds
+`deputy_read_tool_result` last when the tools and policy, a retained agent or
+the conversation call for it, so no tool call adds it. A wrap-up's answer
+request keeps the tools: `handle_tool_request()` refuses its calls first of
+all, and only a third request (`limit_wrap_up_ask()`) goes without them. Large
+results are filled in only in the turn not yet sent; the others follow as
+`"full_results"` instructions. Test such paths with `local_wire_model()` and
+`expect_only_grows()`
+(`tests/testthat/helper-wire-history.R`), which compare whole request bodies in
+the Claude and OpenAI Responses formats. Compaction, structured extraction and
+host-made changes are the exceptions.
+
 Automatic compaction runs after SessionStart/UserPromptSubmit and between tool
 rounds at ellmer's request-start boundary. Its isolated summary streams share
 the run's budget and cancellation controller. ContextPolicy's explicit summary
@@ -831,7 +850,8 @@ resolves, and joins the tasks when the owner's pass ends.
 - Accounting: a task's allocation is reserved in full before `task_start`
   returns, and the owner's own limit checks subtract unsettled reservations
   (`background_limit_status()`), so requests and tool calls are exact across
-  owner plus tasks. `background_admission()` refuses a start that would leave
+  owner plus tasks, but for up to two requests of a task that wraps up while
+  its model goes on asking for tools. `background_admission()` refuses a start that would leave
   the owner nothing in a limited dimension. Token and cost limits stay
   observed, one response of overshoot per concurrent producer.
 - Governance is unchanged and checked per subagent tool call: the agent's

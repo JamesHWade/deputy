@@ -1256,7 +1256,7 @@ test_that("a lead asked to wrap up lets its running task wrap up and answers fro
   expect_identical(sum(arrivals == "analyst"), 2L)
   expect_identical(sum(arrivals == "lead"), 3L)
   answer <- lead_request_text(setup, 3L)
-  expect_null(answer$tools)
+  expect_identical(answer$tools, lead_request_text(setup, 2L)$tools)
   expect_match(answer$text, "the mean of half the data is 4.2", fixed = TRUE)
   expect_match(answer$text, "Time is up.", fixed = TRUE)
   expect_identical(result$usage$requests, length(arrivals))
@@ -1279,7 +1279,7 @@ test_that("a task that does not wrap up in time is stopped and the lead still an
   tasks <- lead$background_tasks()
   expect_identical(tasks$state, c("cancelled", "cancelled"))
   expect_identical(sum(setup$server$arrivals_by_model() == "analyst"), 1L)
-  expect_null(lead_request_text(setup, 3L)$tools)
+  expect_match(lead_request_text(setup, 3L)$text, "Time is up.", fixed = TRUE)
   expect_background_idle(setup)
 })
 

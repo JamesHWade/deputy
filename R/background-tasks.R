@@ -29,7 +29,7 @@ background_abort <- function(message, ...) {
 #' Tasks belong to the run that started them. When the owner's model stops,
 #' tasks that are still waiting or running are cancelled and the run waits for
 #' them to stop, so its usage includes theirs. The exception is an owner run
-#' that stops to answer without tools, at a limit or because
+#' that stops to answer with what it has, at a limit or because
 #' `owner$request_wrap_up()` was called: its running tasks are asked to wrap up
 #' too, and the run waits up to a minute
 #' (`options(deputy.wrap_up_grace = )`, in seconds) for their answers, which it passes to the model with every other task it had not
@@ -850,8 +850,8 @@ background_wrap_up_grace <- function() {
   wrap_up_grace()
 }
 
-# The owner's pass ended on a wrap-up, so it is about to answer without
-# tools. Its running tasks are asked to wrap up too and are waited for, at
+# The owner's pass ended on a wrap-up, so it is about to answer with what it
+# has. Its running tasks are asked to wrap up too and are waited for, at
 # most background_wrap_up_grace() seconds, so their answers reach the owner's
 # answer. Tasks still waiting for their turn never start. Returns a promise,
 # or NULL when there is nothing to wait for; what is still running after the

@@ -171,9 +171,6 @@ test_that("cyclic graph routes record their actual callers and release atomicall
     composition_tool_owner(right$get_tools()[["to_left_again"]]),
     right
   )
-  left_private <- left$.__enclos_env__$private
-  left_private$ensure_tool_result_reader()
-  expect_true(isTRUE(left_private$.tool_result_reader_registered))
   expect_error(
     left$release_agent(handles[["left"]]),
     class = "deputy_conversation"
@@ -190,7 +187,6 @@ test_that("cyclic graph routes record their actual callers and release atomicall
   graph_test_expect_unowned(root, list(left, right))
   expect_true("borrowed" %in% names(left$get_tools()))
   expect_true("deputy_read_tool_result" %in% names(left$get_tools()))
-  expect_true(isTRUE(left_private$.tool_result_reader_registered))
   expect_true(all(c("base", "late") %in% names(root$get_tools())))
   expect_false(any(c("to_left", "to_left_again") %in% names(root$get_tools())))
   expect_identical(left$run_sync("released")$response, "answer")
@@ -297,5 +293,4 @@ test_that("graph routes cannot impersonate the reserved result reader", {
   )
   graph_test_expect_unowned(root, list(left, right))
   expect_length(left$get_tools(), 0L)
-  expect_false(left$.__enclos_env__$private$.tool_result_reader_registered)
 })

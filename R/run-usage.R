@@ -12,7 +12,7 @@ NULL
 #' count against it. A `NULL` field sets no limit.
 #'
 #' When a run reaches a request, tool-call or time limit, the model gets one
-#' more request, without tools, to answer with what it has. Set
+#' more request to answer with what it has. Set
 #' `on_exceed = "stop"` for a hard stop.
 #'
 #' @section Cost limits and prices:
@@ -62,10 +62,17 @@ NULL
 #' With `on_exceed = "wrap_up"`, the default, a run that reaches
 #' `max_requests`, `max_tool_calls` or `max_seconds` before the model has
 #' answered starts no more tool calls and lets the ones that are running
-#' finish. The model then gets one more request, with no tools, and a short
-#' instruction to answer now with what it has and say what it could not check.
-#' Its answer becomes the result's `response`. The `stop_reason` still names
-#' the limit, and `ending$wrapped_up` is `TRUE`.
+#' finish. The model then gets one more request, with a short instruction to
+#' answer now with what it has and say what it could not check. Its answer
+#' becomes the result's `response`. The `stop_reason` still names the limit,
+#' and `ending$wrapped_up` is `TRUE`.
+#'
+#' The model still sees its tools in that request, because changing them would
+#' cost its reasoning and the prompt cache, but its calls are not run. A call
+#' it makes anyway is refused and it is asked once more to answer. If it asks
+#' for tools again, it gets a last request without any. Tools the provider runs
+#' itself, such as its own web search, are not Deputy's to refuse and may still
+#' run in those requests.
 #'
 #' Some runs end without that request:
 #'
@@ -79,7 +86,7 @@ NULL
 #'   `approval_dir`, which pauses for approval when it can.
 #' * a run that has answered, or that was stopped for another reason.
 #'
-#' If the extra request fails, the run still ends on the limit.
+#' If the model gives no answer, the run still ends on the limit.
 #'
 #' `Agent$request_wrap_up()` asks for the same answer at a time the host
 #' chooses, whatever `on_exceed` is. It wins over request, tool-call and time
@@ -89,9 +96,10 @@ NULL
 #'
 #' @section How far a run can go past a limit:
 #' * `max_requests`: by one request with `"wrap_up"`, so a run limited to 5 may
-#'   make 6. With `"stop"` or `"error"`, not at all. All of them count in the
-#'   run's usage. Subagents and background tasks don't add to this: a lead
-#'   and everything it delegates stay within the lead's limit plus one.
+#'   make 6, and by up to three when its model goes on asking for tools. With
+#'   `"stop"` or `"error"`, not at all. All of them count in the run's usage. A
+#'   lead and everything it delegates stay within the lead's limit plus one,
+#'   or a few more when a model goes on asking for tools.
 #' * `max_tool_calls`: no call past the limit runs in R. A refused call still
 #'   counts in `usage$tool_calls`. Web searches and page fetches that the
 #'   provider runs itself (see [tools_web()]) count too, but the agent sees
@@ -160,11 +168,11 @@ NULL
 #' @param on_exceed What happens when a limit is reached. Each choice returns
 #'   an [AgentResult] whose `stop_reason` names the limit, such as
 #'   `"request_limit"`, `"tool_call_limit"` or `"cost_limit"`. `"wrap_up"` (the
-#'   default) first makes one more request, without tools, so the model can
-#'   answer with what it has. `"stop"` makes no further request. `"error"`
-#'   stops too, then signals an error that inherits from `deputy_budget` (see
-#'   [deputy-errors]) instead of returning the result, which is still
-#'   available from `$last_run()`.
+#'   default) first makes one more request, so the model can answer with what
+#'   it has. `"stop"` makes no further request. `"error"` stops too, then
+#'   signals an error that inherits from `deputy_budget` (see [deputy-errors])
+#'   instead of returning the result, which is still available from
+#'   `$last_run()`.
 #' @param on_unknown_cost What happens when `max_cost_usd` is set and the model
 #'   has no price, or the cost of a response is unknown. `"stop"` (the default)
 #'   ends the run with `"cost_unavailable"`. `"continue"` lets the run go on.

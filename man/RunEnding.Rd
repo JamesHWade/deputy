@@ -75,9 +75,9 @@ and \code{reason} is the reason they gave.
 \item \code{RunEndingLimit}: the run reached a limit. \code{reason} names it, and \code{field},
 \code{actual} and \code{limit} give the \link{UsageLimits} field, the figure reached and
 the figure allowed, when the limit has them. \code{wrapped_up} is \code{TRUE} when
-the model was given one more request, without tools, to answer with what
-it had, and the result's \code{response} is that answer (see \link{UsageLimits}).
-A run ended by \verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
+the model was given one more request to answer with what it had, and the
+result's \code{response} is that answer (see \link{UsageLimits}). A run ended by
+\verb{$request_wrap_up()} has the reason \code{"wrap_up_requested"}.
 \item \code{RunEndingCutOff}: the provider ended the response before the answer was
 finished: it reached a length limit, was refused, paused or broke off.
 \code{finish_reason} says why, and \code{refusal} is what was said with a refusal.

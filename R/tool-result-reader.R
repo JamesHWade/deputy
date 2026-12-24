@@ -287,6 +287,47 @@ read_tool_result_chunk <- function(
   )
 }
 
+# Whether a call to one of `tools` can leave `agent`'s model a reference to a
+# saved result. Deputy sees the results of function tools only, not those of
+# the provider's own. The policy that saves one is the agent's, or that of an
+# agent it sends tasks to, whose report can cite what it saved.
+saves_tool_results <- function(agent, tools) {
+  own <- function(agent, tools) {
+    tools[["deputy_read_tool_result"]] <- NULL
+    provided <- vapply(tools, inherits, logical(1), "ellmer::ToolBuiltIn")
+    !all(provided) && policy_saves_tool_results(agent$context_policy)
+  }
+  private <- agent$.__enclos_env__$private
+  retained <- lapply(private$owned_conversations, function(entry) entry$agent)
+  routed <- do.call(
+    c,
+    lapply(unname(tools), function(tool) {
+      attr(tool, "deputy_graph_route_tree", exact = TRUE)$agents
+    })
+  )
+  own(agent, tools) ||
+    any(vapply(
+      c(retained, routed),
+      function(agent) own(agent, agent$get_tools()),
+      logical(1)
+    ))
+}
+
+# Whether the model works from a reference to a saved result.
+cites_tool_results <- function(chat) {
+  length(compaction_tool_result_references(chat$get_system_prompt())) > 0L ||
+    length(compaction_embedded_references(
+      lapply(chat$get_turns(), function(turn) turn@contents)
+    )) >
+      0L
+}
+
+policy_saves_tool_results <- function(policy) {
+  !is.null(policy$max_tool_result_bytes) ||
+    !is.null(policy$max_tool_result_image_bytes) ||
+    !is.null(policy$max_tool_result_images)
+}
+
 tool_result_reader_tool <- function(read_chunk) {
   tool <- ellmer::tool(
     fun = function(reference, offset = 0L, max_chars = 8192L) {

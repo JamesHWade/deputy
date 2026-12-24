@@ -13,8 +13,9 @@
 # `list(delay = , reply = )`, `reply` a streamed fixture reply such as
 # runtime_reply(); `body` is the request's JSON body and `n` the model's
 # request count. paced_chat(name) is a chat for the script `name`. The
-# returned log has one row per request: the model, its count, whether it had
-# tools, and when it started and ended, in seconds since the helper was made.
+# returned log has one row per request: the model, its count, whether it asked
+# for the answer a wrap-up leaves, and when it started and ended, in seconds
+# since the helper was made.
 local_paced_models <- function(scripts, .local_envir = parent.frame()) {
   log <- new.env(parent = emptyenv())
   log$origin <- run_clock()
@@ -38,7 +39,7 @@ local_paced_models <- function(scripts, .local_envir = parent.frame()) {
       log$requests[[index]] <- list(
         model = model,
         n = n,
-        tools = length(body$tools) > 0L,
+        answer = asks_for_answer(body),
         started = run_clock() - log$origin,
         ended = NA_real_,
         cancelled = FALSE
@@ -61,6 +62,15 @@ local_paced_models <- function(scripts, .local_envir = parent.frame()) {
     .env = .local_envir
   )
   log
+}
+
+# Whether a request carries the instruction to answer now, as a wrap-up's does.
+asks_for_answer <- function(body) {
+  grepl(
+    "Answer now with what you have gathered",
+    jsonlite::toJSON(body$messages, auto_unbox = TRUE),
+    fixed = TRUE
+  )
 }
 
 paced_chat <- function(name) {

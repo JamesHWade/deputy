@@ -144,9 +144,9 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         )
       }
       expected <- private$.approval_tools[[request@name]]
-      # Offloading a newly approved result can install this session-bound
-      # reader after suspension. Only Deputy's private producer marker admits
-      # it into the saved registry; ordinary newly registered tools stay out.
+      # The reader follows from this Agent's tools and policy, so the saved
+      # registry may not have it. Only Deputy's private producer marker admits
+      # it; ordinary newly registered tools stay out.
       registered <- private$.chat$get_tools()[[request@name]]
       if (
         is.null(expected) &&

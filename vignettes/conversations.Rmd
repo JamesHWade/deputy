@@ -132,6 +132,11 @@ MiB in total and four images for each result. The model sees those within the
 limits, however long the text beside them is. When something is over a limit,
 the whole result is saved and a note tells the model what was left out.
 
+An agent with tools has `deputy_read_tool_result` from the start, and you see it
+in `agent$get_tools()`: adding it later would change what the model has already
+seen. It costs about 200 tokens. A `ContextPolicy()` that saves no results leaves
+it out.
+
 Your code gets the full value back with `resolve_tool_result()`:
 
 ```{r}

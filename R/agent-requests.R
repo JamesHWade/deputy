@@ -114,30 +114,44 @@ request_start_async <- function(agent, private, turns) {
     rlang::cnd_signal(error)
   }
   run_after_hooks <- function() {
+    state <- private$current_run_state
+    pending <- utils::tail(turns, 1L)[[1L]]
+    # A round's results go on with what hooks said about its calls.
+    context <- if (!is.null(state) && has_tool_results(pending)) {
+      waiting_hook_context(agent)
+    }
+    start_request <- function(ignored = NULL) {
+      if (length(context)) {
+        hand_over_hook_context(agent, pending@contents)
+      }
+      begin_model_request(agent, pending@contents)
+    }
     # All tool results have settled; ellmer has not stored or dispatched
     # the pending user turn yet. Count its contents without appending it.
     # Compaction rewrites the system prompt and the turns the model is
     # working from, so inside a run it waits for the next run unless the
     # context has passed the policy's in-run ceiling. A run waiting to wrap
-    # up stops at this request, so there is nothing to compact for.
-    state <- private$current_run_state
+    # up stops at this request, so there is nothing to compact for. A request
+    # that follows a round's results with hook context was prepared with them.
+    prepared <- isTRUE(state$hook_context_prepared)
+    if (prepared) {
+      state$hook_context_prepared <- FALSE
+    }
     if (
-      state$task_requests > 0L &&
+      !prepared &&
+        state$task_requests > 0L &&
         !isTRUE(state$wrap_up_active) &&
         is.null(state$wrap_up_pending)
     ) {
-      pending <- utils::tail(turns, 1L)[[1L]]
       compacted <- private$maybe_auto_compact(
-        messages = pending@contents,
+        messages = c(pending@contents, context),
         mid_run = TRUE
       )
       if (promises::is.promising(compacted)) {
-        return(promises::then(compacted, function(ignored) {
-          begin_model_request(agent)
-        }))
+        return(promises::then(compacted, start_request))
       }
     }
-    begin_model_request(agent)
+    start_request()
   }
   tryCatch(
     {
@@ -167,17 +181,29 @@ request_start_async <- function(agent, private, turns) {
   )
 }
 
+has_tool_results <- function(turn) {
+  inherits(turn, "ellmer::UserTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolResult"
+    ))
+}
+
+has_tool_requests <- function(turn) {
+  inherits(turn, "ellmer::AssistantTurn") &&
+    any(vapply(
+      turn@contents,
+      inherits,
+      logical(1),
+      what = "ellmer::ContentToolRequest"
+    ))
+}
+
 retain_pending_tool_results <- function(agent, request_turns) {
   pending <- utils::tail(request_turns, 1L)[[1L]]
-  if (
-    !inherits(pending, "ellmer::UserTurn") ||
-      !any(vapply(
-        pending@contents,
-        inherits,
-        logical(1),
-        what = "ellmer::ContentToolResult"
-      ))
-  ) {
+  if (!has_tool_results(pending)) {
     return(invisible(NULL))
   }
   private <- agent$.__enclos_env__$private
@@ -239,20 +265,15 @@ clone_governed_chat <- function(chat) {
   cloned
 }
 
-begin_model_request <- function(agent) {
+# Stops a run that may not make its next model request. `pending` holds the
+# contents of the user turn the request adds, which ellmer has yet to store.
+check_model_request <- function(agent, pending = list()) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
-  if (is.null(state)) {
-    return(invisible(NULL))
-  }
-  # The round before this request has its results stored; only the next
-  # round's can be left behind (retain_settled_tool_results()).
-  state$settled_results <- NULL
   if (isTRUE(state$wrap_up_active)) {
-    # The one request the limit leaves for an answer; it is not checked
-    # against the limit that allowed it. Recheck the shared budget now that
-    # any pending hooks have settled.
-    if (state$wrap_up_requests >= 1L || !is.null(tree_usage_status(agent))) {
+    # A request the limit leaves for an answer; it is not checked against the
+    # limit that allowed it. Checked now that any pending hooks have settled.
+    if (!limit_wrap_up_may_ask(agent, state, pending)) {
       cli_abort(
         "The governed run has stopped",
         class = c("deputy_run_stopped", "deputy_error")
@@ -279,13 +300,21 @@ begin_model_request <- function(agent) {
       class = c("deputy_run_stopped", "deputy_error")
     )
   }
+  invisible(NULL)
+}
+
+begin_model_request <- function(agent, pending = list()) {
+  private <- agent$.__enclos_env__$private
+  state <- private$current_run_state
+  if (is.null(state)) {
+    return(invisible(NULL))
+  }
+  # The round before this request has its results stored; only the next
+  # round's can be left behind (retain_settled_tool_results()).
+  state$settled_results <- NULL
+  check_model_request(agent, pending)
   if (isTRUE(state$wrap_up_active)) {
-    state$wrap_up_requests <- state$wrap_up_requests + 1L
-    private$record_run_event(private$agent_event(
-      "limit_wrap_up",
-      reason = state$wrap_up_reason,
-      request_number = state$request_number
-    ))
+    limit_wrap_up_ask(agent, state)
   }
   private$current_outer_requests <- private$current_outer_requests + 1L
   state$request_number <- state$request_number + 1L
@@ -312,11 +341,14 @@ end_model_request <- function(agent, turn) {
   }
   state$response_seen <- TRUE
   record_charges_left_out(agent, state, private$.chat, turn)
+  settle_hook_context(agent)
   # ellmer ends a request that was stopped part way with the partial turn:
-  # an answer cut off is not the answer, and the run hands back instead.
+  # an answer cut off is not the answer, and the run hands back instead. Nor
+  # is a turn that asks for more tools.
   if (
     isTRUE(state$wrap_up_active) &&
-      !inherits(turn, "ellmer::AssistantPartialTurn")
+      !inherits(turn, "ellmer::AssistantPartialTurn") &&
+      !has_tool_requests(turn)
   ) {
     state$wrap_up_answered <- TRUE
   }
@@ -715,9 +747,9 @@ replace_agent_chat <- function(agent, chat) {
   kept <- attr(moved_turns, "kept")
   attr(moved_turns, "kept") <- NULL
   # The old Chat is untouched until the move succeeds; only the observer
-  # removers and reader state are rebound, so keep them to restore.
+  # removers and the result reader are rebound, so keep them to restore.
   removers <- private$.tool_observer_removers
-  reader_registered <- private$.tool_result_reader_registered
+  reader <- private$.tool_result_reader
   moved <- tryCatch(
     {
       private$.conversation_state$set_prompt(
@@ -736,7 +768,7 @@ replace_agent_chat <- function(agent, chat) {
   if (!is.null(moved)) {
     private$.chat <- old
     private$.tool_observer_removers <- removers
-    private$.tool_result_reader_registered <- reader_registered
+    private$.tool_result_reader <- reader
     # Tool callbacks on the destination are cleared on success too (see
     # set_chat()); here they may be Deputy's own, half installed.
     try(clear_chat_tool_callbacks(chat), silent = TRUE)

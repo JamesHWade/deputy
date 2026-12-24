@@ -85,7 +85,7 @@ test_that("registry changes cannot detach an active MCP call from interruption",
     if (mutation == "remove") {
       expect_length(agent$get_tools(), 0L)
     } else {
-      expect_named(agent$get_tools(), "state")
+      expect_named(agent$get_tools(), c("state", "deputy_read_tool_result"))
     }
     connection$close()
   }

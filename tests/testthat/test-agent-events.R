@@ -700,7 +700,15 @@ test_that("pre-tool effects are applied before a real hook rejection", {
     agent$.__enclos_env__$private$stop_reason,
     "hook_policy_stop"
   )
-  expect_match(mock$chat$get_system_prompt(), "Persist this hook context")
+  # The text waits for the next message; the system prompt stays as it was.
+  expect_no_match(
+    paste(mock$chat$get_system_prompt(), collapse = ""),
+    "Persist this hook context"
+  )
+  expect_match(
+    waiting_hook_context(agent)[[1]]@text,
+    "Persist this hook context"
+  )
 })
 
 test_that("malformed tool identity is rejected before permission checks", {
