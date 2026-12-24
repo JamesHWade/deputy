@@ -464,11 +464,11 @@ live:</p>
 <span>  <span class="va">saved</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/subagent_chat_history.html">subagent_chat_history</a></span><span class="op">(</span><span class="va">chat</span>, <span class="va">lead</span>, requester <span class="op">=</span> <span class="va">user</span><span class="op">)</span></span>
 <span>  <span class="fu"><a href="../reference/subagent_chat_ui.html">subagent_chat_server</a></span><span class="op">(</span><span class="st">"subagents"</span>, <span class="va">lead</span>, requester <span class="op">=</span> <span class="va">user</span>, conversation <span class="op">=</span> <span class="va">saved</span><span class="op">)</span></span>
 <span><span class="op">}</span></span></code></pre></div>
-<p>Each conversation’s subagents are saved as one piece of JSON text, up
-to <code>max_bytes</code> (16 MiB by default) and within what your
-<code>delegation_disclosure</code> lets one reader see. A subagent that
-doesn’t fit is saved without its conversation, or not at all, and
-<code>saved$status()</code> says how many. Your
+<p>Each conversation’s subagents are saved as one compressed text, up to
+<code>max_bytes</code> (16 MiB by default, measured before compression)
+and within what your <code>delegation_disclosure</code> lets one reader
+see. A subagent that doesn’t fit is saved without its conversation, or
+not at all, and <code>saved$status()</code> says how many. Your
 <code>delegation_disclosure</code> is checked when records are saved and
 whenever they are read back; reading back, <code>authorize</code> gets a
 <code>scope</code> with the lead’s <code>delegation_scope</code> and the

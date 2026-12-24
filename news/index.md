@@ -3,6 +3,14 @@
 ## deputy (development version)
 
 - [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
+  compresses the subagent records it saves, so they take much less of
+  the chat’s history. `max_bytes` still counts them before compression.
+  Records saved earlier still open, and are compressed the next time
+  their conversation is saved. An older version of deputy keeps
+  compressed records but can’t show them
+  ([\#303](https://github.com/JamesHWade/deputy/issues/303)).
+
+- [`subagent_chat_history()`](https://jameshwade.github.io/deputy/reference/subagent_chat_history.md)
   now needs `chat`, the value returned by
   [`shinychat::chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html),
   and saves subagent records only in the history that chat keeps. Its

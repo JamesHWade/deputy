@@ -42,10 +42,11 @@ subagent_chat_history(chat, lead, requester, max_bytes = 16 * 1024^2)
 
 - max_bytes:
 
-  Most bytes of records to save per conversation. Children that don't
-  fit, here or in the `max_bytes` of the lead's `delegation_disclosure`,
-  keep their outcome without their conversation, or are left out, and
-  `status()` counts them. Defaults to 16 MiB.
+  Most bytes of records to save per conversation, measured before they
+  are compressed. Children that don't fit, here or in the `max_bytes` of
+  the lead's `delegation_disclosure`, keep their outcome without their
+  conversation, or are left out, and `status()` counts them. Defaults to
+  16 MiB.
 
 ## Value
 
@@ -74,9 +75,9 @@ Invisibly, a list of functions:
 ## Details
 
 Records are saved through the chat's history callbacks each time
-shinychat saves the conversation, as one JSON text, so any history store
-can hold them. A subagent still running at that point is saved the next
-time. Access is checked with the lead's
+shinychat saves the conversation, as one compressed text, so any history
+store can hold them. A subagent still running at that point is saved the
+next time. Access is checked with the lead's
 [DelegationDisclosure](https://jameshwade.github.io/deputy/reference/DelegationDisclosure.md)
 when records are saved and every time they are read. A save adds the
 lead's subagents only when `requester` may also inspect them on the
