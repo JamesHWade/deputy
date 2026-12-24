@@ -314,21 +314,40 @@ estimate_tool_result_tokens <- function(content) {
     ))
   }
   value <- content@value
-  if (inherits(value, "ellmer::Content") || is_native_content_list(value)) {
+  if (is_native_content(value)) {
     return(estimate_content_tokens(value))
   }
+  if (!is.null(provider_block_kinds(value))) {
+    return(sum(vapply(value, estimate_provider_block_tokens, numeric(1))))
+  }
   estimate_text_tokens(public_tool_value_text(project_tool_content(value)))
+}
+
+# A provider's own block in a tool result: its base64 data is an image or a
+# document to the model, not text.
+estimate_provider_block_tokens <- function(block) {
+  media <- provider_block_media(block)
+  if (is.null(media)) {
+    estimate_text_tokens(public_json_text(block))
+  } else if (identical(media$kind, "image")) {
+    estimate_image_data_tokens(media$data)
+  } else {
+    estimate_document_tokens(media$data, "application/pdf")
+  }
 }
 
 # An inline PNG or JPEG counts by its size when its header gives one; any
 # other image, or one given by URL, counts the fixed allowance.
 estimate_image_tokens <- function(content) {
-  size <- if (inherits(content, "ellmer::ContentImageInline")) {
+  estimate_image_data_tokens(
+    if (inherits(content, "ellmer::ContentImageInline")) content@data
+  )
+}
+
+estimate_image_data_tokens <- function(data) {
+  size <- if (length(data)) {
     tryCatch(
-      image_dimensions(jsonlite::base64_dec(paste(
-        content@data,
-        collapse = ""
-      ))),
+      image_dimensions(jsonlite::base64_dec(paste(data, collapse = ""))),
       error = function(error) NULL
     )
   }

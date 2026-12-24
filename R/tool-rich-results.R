@@ -48,6 +48,13 @@ is_native_content_list <- function(value) {
     all(vapply(value, inherits, logical(1), what = "ellmer::Content"))
 }
 
+# Whether ellmer sends a tool value as content rather than as text: one
+# content object, or a list of them, whose names it drops.
+is_native_content <- function(value) {
+  inherits(value, "ellmer::Content") ||
+    (is.list(value) && is_native_content_list(unname(value)))
+}
+
 # JSON text of public evidence, with Content objects projected by `formatter`.
 public_json_text <- function(value, formatter = public_content_text) {
   as.character(jsonlite::toJSON(
@@ -66,6 +73,16 @@ public_tool_value_text <- function(projected, native = FALSE) {
     return(paste(projected, collapse = "\n"))
   }
   public_json_text(projected)
+}
+
+# What the model can read back of a saved result: the text of its content
+# objects in order, or the value with any content inside it described.
+saved_content_text <- function(value) {
+  projected <- project_tool_content(value)
+  if (is_native_content(value)) {
+    return(unlist(projected, use.names = FALSE))
+  }
+  projected
 }
 
 # Native evidence identities contain public properties and type tags, never the
@@ -103,6 +120,154 @@ rich_content_bytes <- function(content) {
   length(serialize(S7::props(content), NULL, version = 3L))
 }
 
+# What a content object counts as: an image, a PDF or another file, which
+# share the image size limit, or text. A text document reaches the model as
+# text, so it counts as text.
+tool_content_kind <- function(content) {
+  if (inherits(content, "ellmer::ContentImage")) {
+    "image"
+  } else if (inherits(content, "ellmer::ContentPDF")) {
+    "PDF"
+  } else if (
+    inherits(content, "ellmer::ContentDocument") &&
+      !grepl("^text/|^application/(json|xml)$", content@mime_type)
+  ) {
+    "file"
+  } else {
+    "text"
+  }
+}
+
+# The image or PDF in a content block written the way a provider's API takes
+# it, which ellmer passes on unchanged inside a ContentToolResult: Claude
+# (`source`), OpenAI (`input_image`, `input_file`) or Gemini (`data`). NULL for
+# any other block, including one that gives only a URL or a file ID.
+provider_block_media <- function(block) {
+  if (!is.list(block) || !is_nonempty_string(block[["type"]])) {
+    return(NULL)
+  }
+  source <- if (is.list(block[["source"]])) block[["source"]] else block
+  data <- switch(
+    block[["type"]],
+    image = ,
+    document = source[["data"]],
+    input_image = block[["image_url"]],
+    input_file = block[["file_data"]]
+  )
+  if (!is_nonempty_string(data)) {
+    return(NULL)
+  }
+  mime_type <- source[["media_type"]] %||% source[["mime_type"]]
+  if (startsWith(data, "data:")) {
+    mime_type <- sub("^data:([^;,]*).*", "\\1", substr(data, 1L, 200L))
+    data <- substring(data, regexpr(",", data, fixed = TRUE) + 1L)
+  }
+  if (!is_nonempty_string(mime_type)) {
+    return(NULL)
+  }
+  if (startsWith(mime_type, "image/")) {
+    list(kind = "image", data = data)
+  } else if (identical(mime_type, "application/pdf")) {
+    list(kind = "PDF", data = data)
+  }
+}
+
+# What each block of a list of provider blocks counts as, or NULL when none of
+# them is an image or a PDF.
+provider_block_kinds <- function(value) {
+  if (!is.list(value) || is.object(value) || !is.null(names(value))) {
+    return(NULL)
+  }
+  kinds <- vapply(
+    value,
+    function(block) provider_block_media(block)$kind %||% "text",
+    character(1)
+  )
+  if (all(kinds == "text")) NULL else kinds
+}
+
+# Which items of a tool result stay in the model context, in order. Text has
+# its own size limit; images, PDFs and other files share theirs, and images
+# also have a number.
+kept_tool_contents <- function(kinds, bytes, policy) {
+  within <- function(used, limit) is.null(limit) || used <= limit
+  keep <- logical(length(kinds))
+  text_bytes <- 0
+  image_bytes <- 0
+  images <- 0L
+  for (index in seq_along(kinds)) {
+    if (identical(kinds[[index]], "text")) {
+      used <- text_bytes + bytes[[index]]
+      keep[[index]] <- within(used, policy$max_tool_result_bytes)
+      if (keep[[index]]) {
+        text_bytes <- used
+      }
+      next
+    }
+    used <- image_bytes + bytes[[index]]
+    count <- images + identical(kinds[[index]], "image")
+    keep[[index]] <- within(used, policy$max_tool_result_image_bytes) &&
+      (count == images || within(count, policy$max_tool_result_images))
+    if (keep[[index]]) {
+      image_bytes <- used
+      images <- count
+    }
+  }
+  keep
+}
+
+# The note that stands in for consecutive items left out of the model context.
+# The model can read the text back but not the rest, so it is told what the
+# limits are instead of where to look.
+omitted_content_note <- function(kinds, policy) {
+  counted <- vapply(
+    unique(kinds),
+    function(kind) {
+      count <- sum(kinds == kind)
+      name <- if (identical(kind, "text")) "text item" else kind
+      paste0(count, " ", name, if (count != 1L) "s")
+    },
+    character(1)
+  )
+  limits <- c(
+    if (!is.null(policy$max_tool_result_images)) {
+      paste("images:", policy$max_tool_result_images)
+    },
+    if (!is.null(policy$max_tool_result_image_bytes)) {
+      paste(
+        "total size of images and files:",
+        format(
+          structure(policy$max_tool_result_image_bytes, class = "object_size"),
+          units = "auto",
+          standard = "IEC"
+        )
+      )
+    }
+  )
+  paste0(
+    "[Left out here because this tool result is over its limits: ",
+    paste(counted, collapse = ", "),
+    ".",
+    if ("text" %in% kinds) {
+      " Read the text with the reference at the end of this result."
+    },
+    if (any(kinds != "text")) {
+      paste0(
+        " You can't view the images or files that were left out, and ",
+        "deputy_read_tool_result returns only text. If you need them, get ",
+        "fewer or smaller ones (limits for one result: ",
+        paste(limits, collapse = "; "),
+        ")."
+      )
+    },
+    "]"
+  )
+}
+
+# Bounds a result that carries ellmer content, however the tool returned it:
+# a content object, a list of them, or either inside a ContentToolResult.
+# Returns NULL when nothing is moved out of the model context, or the result
+# to use, in the shape the tool returned it, and the saved record.
 bound_rich_tool_result <- function(
   value,
   tool_name,
@@ -110,77 +275,25 @@ bound_rich_tool_result <- function(
   session_id,
   agent_id
 ) {
-  if (!inherits(value, "ellmer::ContentToolResult")) {
+  wrapped <- inherits(value, "ellmer::ContentToolResult")
+  if (!wrapped && !is_native_content(value)) {
     return(NULL)
   }
-  payload <- value@value
-  error <- value@error
-  if (inherits(payload, "ellmer::ContentImage")) {
-    payload <- list(payload)
-  }
-  native <- is.list(payload) &&
-    is.null(names(payload)) &&
-    all(vapply(payload, inherits, logical(1), what = "ellmer::Content"))
-  keep <- rep(TRUE, length(payload))
-  if (!is.null(error)) {
-    evidence <- list(
-      error = if (inherits(error, "condition")) {
-        conditionMessage(error)
-      } else {
-        error
-      }
+  payload <- if (wrapped) value@value else value
+  error <- if (wrapped) value@error
+  if (is.null(error) && is_native_content(payload)) {
+    items <- if (is.list(payload)) unname(payload) else list(payload)
+    kinds <- vapply(items, tool_content_kind, character(1))
+    keep <- kept_tool_contents(
+      kinds,
+      vapply(items, rich_content_bytes, numeric(1)),
+      policy
     )
-    record <- offload_tool_result(
-      evidence,
-      tool_name,
-      policy,
-      session_id,
-      agent_id,
-      force = compaction_evidence_exceeds_limit(
-        evidence,
-        policy$max_tool_result_bytes
-      )
-    )
-  } else if (!native) {
-    evidence <- project_tool_content(payload)
-    record <- offload_tool_result(
-      evidence,
-      tool_name,
-      policy,
-      session_id,
-      agent_id,
-      force = compaction_evidence_exceeds_limit(
-        evidence,
-        policy$max_tool_result_bytes
-      )
-    )
-  } else {
-    text_bytes <- 0
-    image_bytes <- 0
-    images <- 0L
-    for (index in seq_along(payload)) {
-      content <- payload[[index]]
-      bytes <- rich_content_bytes(content)
-      if (inherits(content, "ellmer::ContentImage")) {
-        keep[[index]] <- (is.null(policy$max_tool_result_images) ||
-          images < policy$max_tool_result_images) &&
-          (is.null(policy$max_tool_result_image_bytes) ||
-            image_bytes + bytes <= policy$max_tool_result_image_bytes)
-        if (keep[[index]]) {
-          images <- images + 1L
-          image_bytes <- image_bytes + bytes
-        }
-      } else {
-        keep[[index]] <- is.null(policy$max_tool_result_bytes) ||
-          text_bytes + bytes <= policy$max_tool_result_bytes
-        if (keep[[index]]) text_bytes <- text_bytes + bytes
-      }
-    }
     if (all(keep)) {
       return(NULL)
     }
     record <- offload_tool_result(
-      list(kind = "deputy_native_content", content = payload),
+      payload,
       tool_name,
       policy,
       session_id,
@@ -188,43 +301,75 @@ bound_rich_tool_result <- function(
       force = TRUE,
       public_content = TRUE
     )
+    reference <- tool_result_reference_text(record)
+    bounded <- if (!any(keep) && all(kinds == "text")) {
+      # Nothing else is left to go with the text: the reference says it all.
+      reference
+    } else {
+      groups <- cumsum(c(TRUE, diff(keep) != 0))
+      parts <- lapply(split(seq_along(items), groups), function(members) {
+        if (keep[[members[[1L]]]]) {
+          return(items[members])
+        }
+        list(ellmer::ContentText(omitted_content_note(kinds[members], policy)))
+      })
+      c(
+        unlist(parts, recursive = FALSE, use.names = FALSE),
+        list(ellmer::ContentText(reference))
+      )
+    }
+    if (wrapped) {
+      value@value <- bounded
+    } else {
+      value <- bounded
+    }
+    return(list(result = value, record = record))
   }
+
+  evidence <- if (is.null(error)) {
+    project_tool_content(payload)
+  } else {
+    list(
+      error = if (inherits(error, "condition")) {
+        conditionMessage(error)
+      } else {
+        error
+      }
+    )
+  }
+  # A provider's own blocks can't be mixed with Deputy's notes, so they stay
+  # or go together.
+  blocks <- if (is.null(error)) provider_block_kinds(payload)
+  force <- if (is.null(blocks)) {
+    compaction_evidence_exceeds_limit(evidence, policy$max_tool_result_bytes)
+  } else {
+    bytes <- vapply(
+      payload,
+      function(block) length(serialize(block, NULL, version = 3L)),
+      numeric(1)
+    )
+    if (all(kept_tool_contents(blocks, bytes, policy))) {
+      return(NULL)
+    }
+    TRUE
+  }
+  record <- offload_tool_result(
+    evidence,
+    tool_name,
+    policy,
+    session_id,
+    agent_id,
+    force = force
+  )
   if (is.null(record)) {
     return(NULL)
   }
   reference <- tool_result_reference_text(record)
-  if (!is.null(error)) {
-    result <- ellmer::ContentToolResult(
-      error = reference,
-      extra = value@extra,
-      request = value@request
-    )
-  } else if (native) {
-    bounded <- list()
-    omitted <- FALSE
-    for (index in seq_along(payload)) {
-      if (keep[[index]]) {
-        bounded[[length(bounded) + 1L]] <- payload[[index]]
-        omitted <- FALSE
-      } else if (!omitted) {
-        bounded[[length(bounded) + 1L]] <- ellmer::ContentText(
-          "[Output items were offloaded because they exceeded the model context allowance.]"
-        )
-        omitted <- TRUE
-      }
-    }
-    bounded[[length(bounded) + 1L]] <- ellmer::ContentText(reference)
-    result <- ellmer::ContentToolResult(
-      value = bounded,
-      extra = value@extra,
-      request = value@request
-    )
-  } else {
-    result <- ellmer::ContentToolResult(
-      value = reference,
-      extra = value@extra,
-      request = value@request
-    )
-  }
+  result <- ellmer::ContentToolResult(
+    value = if (is.null(error)) reference,
+    error = if (!is.null(error)) reference,
+    extra = value@extra,
+    request = value@request
+  )
   list(result = result, record = record)
 }

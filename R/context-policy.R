@@ -42,20 +42,22 @@ NULL
 #'   `"text"` uses a plain summary built from the start of each turn instead.
 #' @param max_tool_result_bytes Size, in bytes, above which a tool result is
 #'   saved to disk and replaced in the model context by a preview and a
-#'   reference. Compaction applies the same limit to tool results and tool
+#'   reference. Images and files in a result don't count here; they have the
+#'   limits below. Compaction applies the same limit to tool results and tool
 #'   call arguments in the turns it summarises, and a subagent answer longer
 #'   than 8 KiB is saved the same way. `NULL` turns this off. With it and both
 #'   image limits `NULL`, nothing is written to disk: use that when tool
 #'   results hold data that must not be stored, and the model gets long
 #'   subagent answers cut at 8 KiB.
-#' @param max_tool_result_image_bytes Maximum total size of the images kept in
-#'   one tool result's model context, 2 MiB by default. Inline images count
-#'   their encoded size; images given by URL count only the URL. Images over
-#'   the limit stay in the saved result. `NULL` removes the limit.
+#' @param max_tool_result_image_bytes Maximum total size of the images, PDFs
+#'   and other files kept in one tool result's model context, 2 MiB by
+#'   default. They count their encoded size, about a third more than the size
+#'   of the file; images given by URL count only the URL. Text files count as
+#'   text instead. Images and files over the limit stay in the saved result,
+#'   and a note tells the model what was left out. `NULL` removes the limit.
 #' @param max_tool_result_images Maximum number of images kept in one tool
 #'   result's model context, 4 by default. `0` moves all images out; `NULL`
-#'   removes the limit. Image limits are separate from
-#'   `max_tool_result_bytes`.
+#'   removes the limit. PDFs and other files don't count as images.
 #' @param offload_dir Directory for saved tool results; each session gets its
 #'   own subdirectory. A relative path is resolved against the R working
 #'   directory when the policy is created. `NULL` uses Deputy's user cache
@@ -77,6 +79,14 @@ NULL
 #' saved sessions. If summarising fails or is cancelled, the conversation is
 #' left as it was. [Agent]`$last_compaction()` describes the latest compaction,
 #' including every summary attempt.
+#'
+#' The limits on tool results are the same whether a tool returns an ellmer
+#' content object such as [ellmer::content_image_file()], a list of them, or an
+#' [ellmer::ContentToolResult]. When some items of a list are over a limit, the
+#' model still gets the others, and the whole list is saved. A
+#' `ContentToolResult` can also hold image or PDF blocks written in the
+#' provider's own format. They count toward the same limits, but the model gets
+#' either all of the blocks or only the reference.
 #'
 #' The `"compaction_start"` run event records `estimate_source`,
 #' `"provider"` or `"estimate"`. Usage reported before a compaction or a
