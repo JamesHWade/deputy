@@ -22,7 +22,7 @@ A text listing of matching paths, relative to \code{path}.
 \description{
 A tool that finds files and directories matching a glob pattern such as
 \code{"*.R"} or \code{"R/*.R"}. \code{*} and \verb{?} don't match \code{/}; \verb{**} matches across
-directories.
+directories. It shows up to 500 paths and says how many it left out.
 }
 \examples{
 directory <- tempfile()

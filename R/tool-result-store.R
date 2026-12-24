@@ -69,6 +69,9 @@ write_tool_result_text <- function(value, path, public_content = FALSE) {
   if (public_content) {
     value <- project_tool_content(value)
   }
+  if (is_tool_error_evidence(value)) {
+    value <- value$error
+  }
   if (is.character(value)) {
     connection <- file(path, open = "wb")
     on.exit(close(connection), add = TRUE)

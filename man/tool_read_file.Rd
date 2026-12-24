@@ -7,28 +7,38 @@
 A tool definition created with \code{ellmer::tool()}.
 }
 \usage{
-tool_read_file(path, pages = NULL)
+tool_read_file(path, start_line = NULL, max_lines = NULL, pages = NULL)
 }
 \arguments{
 \item{path}{Path to the file to read.}
 
-\item{pages}{Optional PDF page selection, such as \code{"1,3-5"}. Only valid for
-PDF files.}
+\item{start_line}{First line to read, counting from 1. Text files only.}
+
+\item{max_lines}{Number of lines to read, at most 2,000. Text files only.}
+
+\item{pages}{Optional PDF page selection, such as \code{"1,3-5"}. PDF files only.}
 }
 \value{
-The file contents as one string. When \code{pages} is given, a list with
-the page count and the text of each selected page.
+One string. Each line of a text file is its number, a tab and the
+line. Each page of a PDF follows a line such as \verb{--- page 3 of 12 ---}.
 }
 \description{
-A tool that reads a file and returns its contents as text. Reading PDFs
-needs the pdftools package (or the Python module pypdf through reticulate).
+A tool that reads a text file, or part of one, and returns its lines with
+their numbers. It also reads the text of a PDF, which needs the pdftools
+package (or the Python module pypdf through reticulate).
+
+One call returns up to 2,000 lines or 32 KB, whichever comes first. When
+that isn't the whole file, a note at the end says how many lines the file
+has and which line to read on from. Lines over 2,000 characters are cut.
+}
+\details{
+Text that isn't valid UTF-8 is read as Latin-1, and the result says so. A
+file with NUL bytes near its start is refused as not text.
 }
 \examples{
-\dontrun{
-agent <- Agent$new(
-  chat = ellmer::chat("openai/gpt-6.2-sol"),
-  tools = list(tool_read_file)
-)
-}
+path <- tempfile(fileext = ".txt")
+writeLines(letters, path)
+cat(tool_read_file(path, start_line = 10, max_lines = 3))
+unlink(path)
 
 }

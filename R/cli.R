@@ -434,8 +434,10 @@ cli_render_event <- function(
         }
       }
       if (!is.null(tool_error)) {
+        # A failed command's error holds its output, which can be long.
+        shown <- truncate_string(tool_error, 500)
         cli::cli_alert_danger(
-          "Tool {.fn {tool_name}} failed: {tool_error}"
+          "Tool {.fn {tool_name}} failed: {shown}"
         )
       } else if (verbose) {
         cli::cli_alert_success("Done: {.fn {tool_name}}")

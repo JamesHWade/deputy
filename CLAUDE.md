@@ -928,6 +928,12 @@ backlog stages.
 - `tools_preset("data")` - read_file, read_markdown, list_files, read_csv, run_r_code
 - `tools_preset("full")` - all built-in tools
 
+Built-in tools bound their own output, and a result that was cut says what is
+missing and how to continue. The limits are constants at the top of
+`R/tools-files.R` and `R/tools-execution.R`. A command that ran and failed or
+was stopped returns `ContentToolResult(error = <string>)`, which is offloaded
+like any long result; `tool_reject()` tells the model that nothing ran.
+
 Registration uses ellmer tool definitions for local functions, package exports,
 and service tools. Names must be unique; `register_tool(..., replace = TRUE)`
 and `register_tools(..., replace = TRUE)` explicitly replace existing names.

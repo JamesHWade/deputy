@@ -24,7 +24,7 @@ the agent's [permissions](permissions.html) decide whether each call runs.
 
 | Tool | What it does | Effects |
 |---|---|---|
-| `tool_read_file` | Read a text file, or pages of a PDF | read-only |
+| `tool_read_file` | Read a text file or part of one, or pages of a PDF | read-only |
 | `tool_read_markdown` | Convert a PDF, Word, PowerPoint or HTML file to Markdown (needs the Python `markitdown` module) | read-only |
 | `tool_list_files` | List a directory | read-only |
 | `tool_glob_files` | Find files by glob pattern | read-only |
@@ -41,8 +41,23 @@ the agent's [permissions](permissions.html) decide whether each call runs.
 
 `run_r_code` and `run_bash` are trusted-code tools: the code runs with your
 user account's access to files and the network. The default permissions deny
-both. [Running R code](code-execution.html) covers when to enable them and
-how to sandbox model-written code instead.
+both. [Running R code](code-execution.html) covers when to enable them, how
+long a call may run, and how to sandbox model-written code instead.
+
+The file tools limit what one call returns and tell the model how to get the
+rest. `read_file` returns up to 2,000 numbered lines or 32 KB, and the model can
+ask for any part of the file:
+
+```{r read-part, eval = TRUE}
+library(deputy)
+
+path <- tempfile(fileext = ".txt")
+writeLines(paste("Row", 1:5000), path)
+cat(tool_read_file(path, start_line = 2400, max_lines = 3))
+```
+
+Listings stop after 500 entries and `grep_files` after 100 matches, unless the
+model asks for more matches. Both say so.
 
 ## Bundles and presets
 

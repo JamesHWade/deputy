@@ -1,5 +1,208 @@
 # Native filesystem tools for deputy agents
 
+# One call to a file tool returns at most this many bytes of text. It is half
+# the size at which the default ContextPolicy saves a result to disk, so the
+# model reads on in the file itself, not in a saved copy of it.
+file_tool_max_bytes <- 32L * 1024L
+read_file_max_lines <- 2000L
+read_file_max_line_chars <- 2000L
+listing_max_entries <- 500L
+grep_max_line_chars <- 500L
+
+# How many of `lines` fit in one result, joined by newlines.
+fitting_lines <- function(lines, max_bytes = file_tool_max_bytes) {
+  sum(cumsum(nchar(lines, type = "bytes") + 1) <= max_bytes)
+}
+
+# Lines as UTF-8. A line that isn't valid UTF-8 is read as Latin-1, in which
+# every byte is a character: invalid text can't be sent to a provider.
+utf8_lines <- function(lines) {
+  invalid <- !validUTF8(lines)
+  lines[invalid] <- iconv(lines[invalid], "latin1", "UTF-8")
+  Encoding(lines) <- "UTF-8"
+  lines
+}
+
+# A NUL byte near the start marks a file as not text, as git and grep decide.
+is_binary_file <- function(path) {
+  any(readBin(path, "raw", n = 8000L) == as.raw(0L))
+}
+
+# A whole number of at least 1 from the model, or `default` when it sent none.
+tool_count <- function(value, argument, default, max) {
+  value <- validate_positive_int(value %||% default, argument, FALSE)
+  as.integer(min(value, max))
+}
+
+# Up to `count` lines from line `start`, and how many lines the file has. The
+# file is read in blocks, so a long one never sits in memory whole.
+read_line_range <- function(path, start, count) {
+  connection <- file(path, open = "rt")
+  on.exit(close(connection), add = TRUE)
+  block <- 10000L
+  skipped <- 0L
+  while (skipped < start - 1L) {
+    n <- min(block, start - 1L - skipped)
+    read <- length(readLines(connection, n = n, warn = FALSE))
+    if (read == 0L) {
+      break
+    }
+    skipped <- skipped + read
+  }
+  lines <- readLines(connection, n = count, warn = FALSE)
+  total <- skipped + length(lines)
+  repeat {
+    read <- length(readLines(connection, n = block, warn = FALSE))
+    if (read == 0L) {
+      break
+    }
+    total <- total + read
+  }
+  list(lines = lines, total = total)
+}
+
+# Numbered lines of a text file, as `<number><tab><line>`, then a note in
+# brackets when there is more to say: where to read on, or that the text had
+# to be converted.
+read_text_file <- function(path, start_line = NULL, max_lines = NULL) {
+  start <- validate_positive_int(start_line %||% 1L, "start_line", FALSE)
+  count <- tool_count(
+    max_lines,
+    "max_lines",
+    read_file_max_lines,
+    max = read_file_max_lines
+  )
+  if (is_binary_file(path)) {
+    cli_abort("This is not a text file: it contains NUL bytes.")
+  }
+  range <- read_line_range(path, start, count)
+  total <- range$total
+  if (total == 0L) {
+    return("[The file is empty.]")
+  }
+  if (start > total) {
+    cli_abort(
+      "{.arg start_line} is {start}, but the file has {total} line{?s}."
+    )
+  }
+
+  latin1 <- !all(validUTF8(range$lines))
+  lines <- utf8_lines(range$lines)
+  if (start == 1L) {
+    lines[[1L]] <- sub("^\ufeff", "", lines[[1L]])
+  }
+  chars <- nchar(lines, type = "chars")
+  long <- chars > read_file_max_line_chars
+  lines[long] <- sprintf(
+    "%s [... %s more characters in this line]",
+    substr(lines[long], 1L, read_file_max_line_chars),
+    chars[long] - read_file_max_line_chars
+  )
+  lines <- paste0(start + seq_along(lines) - 1L, "\t", lines)
+  lines <- lines[seq_len(fitting_lines(lines))]
+
+  end <- start + length(lines) - 1L
+  notes <- c(
+    if (end < total) {
+      sprintf(
+        "[Lines %d-%d of %d. To read on, set start_line to %d.]",
+        start,
+        end,
+        total,
+        end + 1L
+      )
+    } else if (start > 1L) {
+      sprintf("[Lines %d-%d of %d, the end of the file.]", start, end, total)
+    },
+    if (latin1) {
+      paste(
+        "[The file is not UTF-8 and is shown as Latin-1.",
+        "The edit tools can't match its accented characters.]"
+      )
+    }
+  )
+  paste(c(lines, notes), collapse = "\n")
+}
+
+# The text of a PDF's selected pages, each under a line naming the page.
+read_pdf_file <- function(path, pages = NULL) {
+  text <- read_pdf_text_pages(path)
+  total <- length(text)
+  selected <- parse_pdf_page_selector(pages, total)
+  blocks <- sprintf(
+    "--- page %d of %d ---\n%s",
+    selected,
+    total,
+    text[selected]
+  )
+  shown <- fitting_lines(blocks)
+  if (shown == length(blocks)) {
+    return(paste(blocks, collapse = "\n"))
+  }
+  if (shown == 0L) {
+    # One page over the limit: half the bytes always holds this many
+    # characters of ordinary text.
+    shown <- 1L
+    blocks[[1L]] <- paste0(
+      substr(blocks[[1L]], 1L, file_tool_max_bytes %/% 2L),
+      "\n[The rest of this page was left out.]"
+    )
+  }
+  paste(
+    c(
+      blocks[seq_len(shown)],
+      if (shown < length(blocks)) {
+        sprintf(
+          "[Stopped before page %d. To read on, ask for pages from there.]",
+          selected[[shown + 1L]]
+        )
+      }
+    ),
+    collapse = "\n"
+  )
+}
+
+# A heading, as many entries as one result holds, and a note when some were
+# left out.
+listing_text <- function(heading, label, entries, format = identity, narrow) {
+  total <- length(entries)
+  lines <- format(utils::head(entries, listing_max_entries))
+  lines <- lines[seq_len(fitting_lines(lines))]
+  cut <- total - length(lines)
+  paste(
+    c(
+      heading,
+      paste0(
+        label,
+        ": ",
+        total,
+        if (cut > 0L) sprintf(" (first %d shown)", length(lines))
+      ),
+      "",
+      lines,
+      if (cut > 0L) sprintf("[%d more not shown. %s]", cut, narrow)
+    ),
+    collapse = "\n"
+  )
+}
+
+# A matching line cut to a window around the match, so a minified file can't
+# fill the result.
+grep_line <- function(line, pattern, ignore_case) {
+  chars <- nchar(line, type = "chars")
+  if (chars <= grep_max_line_chars) {
+    return(line)
+  }
+  at <- regexpr(pattern, line, ignore.case = ignore_case, perl = TRUE)
+  from <- max(1L, min(at - 100L, chars - grep_max_line_chars + 1L))
+  to <- from + grep_max_line_chars - 1L
+  paste0(
+    if (from > 1L) "[...] ",
+    substr(line, from, to),
+    if (to < chars) " [...]"
+  )
+}
+
 # Edit tools replace exact text in a file's bytes and leave every other byte,
 # line ending and the final newline unchanged. Matching uses a view in which
 # each CRLF reads as LF, as readLines() and read_file present lines, and each
@@ -26,7 +229,12 @@ replace_fixed_bytes <- function(
     1L
   ]]
   if (identical(starts[[1L]], -1L)) {
-    cli_abort("{.arg old_text} was not found in the file.")
+    cli_abort(c(
+      "{.arg old_text} was not found in the file.",
+      "i" = if (grepl("^\\s*[0-9]+\t", old_text)) {
+        "Leave out the line numbers that read_file adds."
+      }
+    ))
   }
   if (!isTRUE(replace_all) && length(starts) > 1L) {
     cli_abort(c(
@@ -156,85 +364,87 @@ glob_relative_paths <- function(path = ".", pattern = "*", recursive = TRUE) {
 #' Read file contents
 #'
 #' @description
-#' A tool that reads a file and returns its contents as text. Reading PDFs
-#' needs the pdftools package (or the Python module pypdf through reticulate).
+#' A tool that reads a text file, or part of one, and returns its lines with
+#' their numbers. It also reads the text of a PDF, which needs the pdftools
+#' package (or the Python module pypdf through reticulate).
+#'
+#' One call returns up to 2,000 lines or 32 KB, whichever comes first. When
+#' that isn't the whole file, a note at the end says how many lines the file
+#' has and which line to read on from. Lines over 2,000 characters are cut.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
-#' @return The file contents as one string. When `pages` is given, a list with
-#'   the page count and the text of each selected page.
+#' @return One string. Each line of a text file is its number, a tab and the
+#'   line. Each page of a PDF follows a line such as `--- page 3 of 12 ---`.
 #'
 #' @param path Path to the file to read.
-#' @param pages Optional PDF page selection, such as `"1,3-5"`. Only valid for
-#'   PDF files.
+#' @param start_line First line to read, counting from 1. Text files only.
+#' @param max_lines Number of lines to read, at most 2,000. Text files only.
+#' @param pages Optional PDF page selection, such as `"1,3-5"`. PDF files only.
+#'
+#' @details
+#' Text that isn't valid UTF-8 is read as Latin-1, and the result says so. A
+#' file with NUL bytes near its start is refused as not text.
 #'
 #' @examples
-#' \dontrun{
-#' agent <- Agent$new(
-#'   chat = ellmer::chat("openai/gpt-6.2-sol"),
-#'   tools = list(tool_read_file)
-#' )
-#' }
+#' path <- tempfile(fileext = ".txt")
+#' writeLines(letters, path)
+#' cat(tool_read_file(path, start_line = 10, max_lines = 3))
+#' unlink(path)
 #'
 #' @export
 tool_read_file <- ellmer::tool(
-  fun = function(path, pages = NULL) {
+  fun = function(path, start_line = NULL, max_lines = NULL, pages = NULL) {
     if (!file.exists(path)) {
       ellmer::tool_reject(paste("File not found:", path))
     }
+    if (dir.exists(path)) {
+      ellmer::tool_reject(paste("This is a directory, not a file:", path))
+    }
 
     is_pdf <- tolower(tools::file_ext(path)) == "pdf"
-
-    if (!is_pdf && !is.null(pages) && !identical(pages, "")) {
+    if (identical(pages, "")) {
+      pages <- NULL
+    }
+    if (!is_pdf && !is.null(pages)) {
       ellmer::tool_reject(
         "The pages argument is only supported for PDF files."
       )
     }
+    if (is_pdf && !(is.null(start_line) && is.null(max_lines))) {
+      ellmer::tool_reject(
+        "start_line and max_lines are for text files. Use pages for a PDF."
+      )
+    }
 
     tool_reject_on_error(
-      {
-        if (!is_pdf) {
-          return(paste(readLines(path, warn = FALSE), collapse = "\n"))
-        }
-
-        page_text <- read_pdf_text_pages(path)
-        page_count <- length(page_text)
-        selected <- parse_pdf_page_selector(pages, page_count)
-
-        # Preserve historical behavior: plain string for full-file reads.
-        if (is.null(pages) || identical(pages, "")) {
-          combined <- paste(page_text, collapse = "\n\n--- page break ---\n\n")
-          return(combined)
-        }
-
-        selected_text <- unname(page_text[selected])
-        parts <- lapply(
-          seq_along(selected),
-          function(i) {
-            list(
-              page = as.integer(selected[[i]]),
-              text = selected_text[[i]]
-            )
-          }
-        )
-
-        list(
-          path = normalizePath(path, mustWork = FALSE),
-          type = "pdf",
-          page_count = as.integer(page_count),
-          pages = as.integer(selected),
-          parts = parts,
-          text = paste(selected_text, collapse = "\n\n--- page break ---\n\n")
-        )
+      if (is_pdf) {
+        read_pdf_file(path, pages)
+      } else {
+        read_text_file(path, start_line, max_lines)
       },
       "Error reading file:"
     )
   },
   name = "read_file",
-  description = "Read a file and return its contents as text. For PDF files, you can optionally select specific pages with the pages argument (e.g., '1,3-5').",
+  description = paste(
+    "Read a text file or the text of a PDF. Each line comes back as its",
+    "number, a tab and the text. One call returns up to 2000 lines or 32",
+    "KB; a note at the end says where to read on. In a long file, read only",
+    "the part you need with start_line and max_lines. Can't read images,",
+    "Office files or other binary files."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the file to read"),
+    path = ellmer::type_string("File to read"),
+    start_line = ellmer::type_integer(
+      "First line to read, counting from 1. Text files only.",
+      required = FALSE
+    ),
+    max_lines = ellmer::type_integer(
+      "Number of lines to read, at most 2000. Text files only.",
+      required = FALSE
+    ),
     pages = ellmer::type_string(
-      "Optional PDF page selector like '1,3-5'. Only valid for PDF files.",
+      "Pages to read, such as '1,3-5'. PDF files only.",
       required = FALSE
     )
   ),
@@ -289,12 +499,18 @@ tool_write_file <- ellmer::tool(
     )
   },
   name = "write_file",
-  description = "Write content to a file. Creates the file if it doesn't exist, or overwrites if it does. Use append=TRUE to add to existing content.",
+  description = paste(
+    "Write text to a file, creating it and any missing directories. This",
+    "replaces everything in an existing file; to change part of it, use an",
+    "edit tool if you have one."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the file to write"),
-    content = ellmer::type_string("Content to write to the file"),
+    path = ellmer::type_string("File to write"),
+    content = ellmer::type_string(
+      "Full text of the file. A final newline is added, except with append."
+    ),
     append = ellmer::type_boolean(
-      "If TRUE, append to existing file instead of overwriting. Default is FALSE.",
+      "Add content to the end of the file instead. Default false.",
       required = FALSE
     )
   ),
@@ -356,13 +572,22 @@ tool_edit_file <- ellmer::tool(
     )
   },
   name = "edit_file",
-  description = "Replace text in an existing file. By default the target text must appear exactly once.",
+  description = paste(
+    "Replace text in an existing file and leave the rest as it is. Fails if",
+    "old_text isn't in the file, or is there more than once without",
+    "replace_all; include neighboring lines to make it unique."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the file to edit"),
-    old_text = ellmer::type_string("Existing text to replace"),
+    path = ellmer::type_string("File to edit"),
+    old_text = ellmer::type_string(
+      paste(
+        "Text to replace, exactly as in the file, with its indentation and",
+        "without the line numbers that read_file adds"
+      )
+    ),
     new_text = ellmer::type_string("Replacement text"),
     replace_all = ellmer::type_boolean(
-      "If TRUE, replace every occurrence of old_text. Default is FALSE.",
+      "Replace every occurrence of old_text. Default false.",
       required = FALSE
     )
   ),
@@ -437,15 +662,21 @@ tool_multi_edit <- ellmer::tool(
     )
   },
   name = "multi_edit",
-  description = "Apply multiple exact-match text replacements to a file, in order.",
+  description = paste(
+    "Make several replacements in one file, in order; each sees the result",
+    "of those before it. If one fails, the file is left unchanged. Prefer",
+    "this to several single edits of one file."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the file to edit"),
+    path = ellmer::type_string("File to edit"),
     edits = ellmer::type_array(
       ellmer::type_object(
-        old_text = ellmer::type_string("Exact text to replace"),
+        old_text = ellmer::type_string(
+          "Exact text to replace, without read_file's line numbers"
+        ),
         new_text = ellmer::type_string("Replacement text"),
         replace_all = ellmer::type_boolean(
-          "Replace every occurrence instead of exactly one",
+          "Replace every occurrence. Otherwise old_text must appear once.",
           required = FALSE
         )
       ),
@@ -463,9 +694,10 @@ tool_multi_edit <- ellmer::tool(
 #'
 #' @description
 #' A tool that lists the files and directories in a directory, with sizes.
+#' It shows up to 500 entries and says how many it left out.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
-#' @return A text listing of names and sizes.
+#' @return A text listing of names and sizes in bytes.
 #'
 #' @param path Directory to list. Defaults to the working directory.
 #' @param pattern Optional regular expression to filter file names.
@@ -505,55 +737,48 @@ tool_list_files <- ellmer::tool(
           return("No files found")
         }
 
-        # Get file info for better context
-        file_paths <- if (full_names) files else file.path(path, files)
-        info <- file.info(file_paths)
-
-        result <- data.frame(
-          name = files,
-          size = info$size,
-          isdir = info$isdir,
-          stringsAsFactors = FALSE
-        )
-
-        # Format output
-        lines <- sprintf(
-          "%s %s %s",
-          ifelse(result$isdir, "[DIR]", "     "),
-          format(result$size, width = 10, justify = "right"),
-          result$name
-        )
-
-        paste(
-          c(
-            paste("Directory:", path),
-            paste("Files:", length(files)),
-            "",
-            lines
-          ),
-          collapse = "\n"
+        listing_text(
+          heading = paste("Directory:", path),
+          label = "Files",
+          entries = files,
+          format = function(files) {
+            info <- file.info(
+              if (full_names) files else file.path(path, files)
+            )
+            sprintf(
+              "%s %s %s",
+              ifelse(info$isdir, "[DIR]", "     "),
+              format(info$size, width = 10, justify = "right"),
+              files
+            )
+          },
+          narrow = "Set pattern, or list a subdirectory."
         )
       },
       "Error listing files:"
     )
   },
   name = "list_files",
-  description = "List files in a directory. Returns file names, sizes, and whether each is a directory.",
+  description = paste(
+    "List a directory: each entry's size in bytes and name, with [DIR]",
+    "before directories. Shows the first 500 entries and says how many were",
+    "left out."
+  ),
   arguments = list(
     path = ellmer::type_string(
-      "Directory path to list. Default is current directory.",
+      "Directory to list. Default is the working directory.",
       required = FALSE
     ),
     pattern = ellmer::type_string(
-      "Optional regex pattern to filter files",
+      "Show only names that match this regular expression, such as '[.]csv$'",
       required = FALSE
     ),
     recursive = ellmer::type_boolean(
-      "If TRUE, list files recursively. Default is FALSE.",
+      "List the files in all subdirectories too. Default false.",
       required = FALSE
     ),
     full_names = ellmer::type_boolean(
-      "If TRUE, return full paths. Default is FALSE.",
+      "Show each path with the directory in front. Default false.",
       required = FALSE
     )
   ),
@@ -568,7 +793,7 @@ tool_list_files <- ellmer::tool(
 #' @description
 #' A tool that finds files and directories matching a glob pattern such as
 #' `"*.R"` or `"R/*.R"`. `*` and `?` don't match `/`; `**` matches across
-#' directories.
+#' directories. It shows up to 500 paths and says how many it left out.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
 #' @return A text listing of matching paths, relative to `path`.
@@ -599,29 +824,35 @@ tool_glob_files <- ellmer::tool(
           return(paste("No files matched pattern", shQuote(pattern)))
         }
 
-        paste(
-          c(
-            paste("Base path:", path),
-            paste("Matches:", length(matches)),
-            "",
-            matches
-          ),
-          collapse = "\n"
+        listing_text(
+          heading = paste("Base path:", path),
+          label = "Matches",
+          entries = matches,
+          narrow = "Use a narrower pattern or path."
         )
       },
       "Error globbing files:"
     )
   },
   name = "glob_files",
-  description = "Find files matching a glob pattern under a base directory.",
+  description = paste(
+    "Find files and directories by name when you don't know where they are.",
+    "Returns the first 500 paths, relative to path, and says how many were",
+    "left out."
+  ),
   arguments = list(
-    pattern = ellmer::type_string("Glob pattern to match"),
+    pattern = ellmer::type_string(
+      paste(
+        "Glob such as '*.R' (any directory) or 'src/**/*.py'.",
+        "* stops at a slash; ** does not."
+      )
+    ),
     path = ellmer::type_string(
-      "Base directory to search. Default is current directory.",
+      "Directory to search. Default is the working directory.",
       required = FALSE
     ),
     recursive = ellmer::type_boolean(
-      "If TRUE, search recursively. Default is TRUE.",
+      "Search subdirectories. Default true.",
       required = FALSE
     )
   ),
@@ -634,18 +865,21 @@ tool_glob_files <- ellmer::tool(
 #' Search file contents with grep-like matching
 #'
 #' @description
-#' A tool that searches the lines of files under a directory with a
-#' Perl-compatible regular expression.
+#' A tool that searches the lines of one file, or of the files under a
+#' directory, with a Perl-compatible regular expression. Files with NUL bytes
+#' near their start are skipped as not text.
 #'
 #' @format A tool definition created with `ellmer::tool()`.
-#' @return Matching lines formatted as `file:line: text`.
+#' @return Matching lines formatted as `file:line: text`, and a note when the
+#'   search stopped before the last match. Lines over 500 characters are cut
+#'   to the part around the match.
 #'
 #' @param pattern Regular expression to search for.
-#' @param path Directory to search. Defaults to the working directory.
+#' @param path File or directory to search. Defaults to the working directory.
 #' @param recursive If `TRUE` (the default), search subdirectories.
 #' @param ignore_case If `TRUE`, ignore case.
 #' @param max_matches Maximum number of matching lines to return. Defaults to
-#'   100.
+#'   100. One call returns at most 32 KB.
 #'
 #' @examples
 #' directory <- tempfile()
@@ -665,24 +899,24 @@ tool_grep_files <- ellmer::tool(
   ) {
     tool_reject_on_error(
       {
-        rel_paths <- glob_relative_paths(
-          path = path,
-          pattern = if (isTRUE(recursive)) "**" else "*",
-          recursive = recursive
-        )
+        max_matches <- tool_count(max_matches, "max_matches", 100L, max = 1e6)
+        if (file.exists(path) && !dir.exists(path)) {
+          base <- dirname(path)
+          rel_paths <- basename(path)
+        } else {
+          rel_paths <- glob_relative_paths(
+            path = path,
+            pattern = if (isTRUE(recursive)) "**" else "*",
+            recursive = recursive
+          )
+          base <- normalizePath(path, mustWork = TRUE)
+        }
 
         if (length(rel_paths) == 0) {
           return("No files available to search")
         }
 
-        max_matches <- as.integer(max_matches %||% 100L)
-        if (is.na(max_matches) || max_matches < 1L) {
-          max_matches <- 100L
-        }
-
         hits <- character()
-        base <- normalizePath(path, mustWork = TRUE)
-
         for (rel_path in rel_paths) {
           full_path <- file.path(base, rel_path)
           if (isTRUE(file.info(full_path)$isdir)) {
@@ -690,33 +924,31 @@ tool_grep_files <- ellmer::tool(
           }
 
           lines <- tryCatch(
-            readLines(full_path, warn = FALSE),
+            if (!is_binary_file(full_path)) {
+              utf8_lines(readLines(full_path, warn = FALSE))
+            },
             error = function(e) NULL
           )
-          if (is.null(lines) || length(lines) == 0) {
-            next
-          }
-
           matched <- grep(
             pattern,
             lines,
             ignore.case = ignore_case,
             perl = TRUE
           )
-          if (length(matched) == 0) {
-            next
-          }
-
-          entries <- vapply(
-            matched,
-            function(i) {
-              sprintf("%s:%d: %s", rel_path, i, lines[[i]])
-            },
-            character(1)
+          # One more than asked for shows that there are more.
+          matched <- utils::head(matched, max_matches + 1L - length(hits))
+          hits <- c(
+            hits,
+            vapply(
+              matched,
+              function(i) {
+                line <- grep_line(lines[[i]], pattern, ignore_case)
+                sprintf("%s:%d: %s", rel_path, i, line)
+              },
+              character(1)
+            )
           )
-          hits <- c(hits, entries)
-          if (length(hits) >= max_matches) {
-            hits <- hits[seq_len(max_matches)]
+          if (length(hits) > max_matches) {
             break
           }
         }
@@ -725,12 +957,22 @@ tool_grep_files <- ellmer::tool(
           return(paste("No matches found for pattern", shQuote(pattern)))
         }
 
+        shown <- min(max_matches, fitting_lines(hits))
         paste(
           c(
             paste("Pattern:", pattern),
-            paste("Matches:", length(hits)),
+            paste("Matches:", shown),
             "",
-            hits
+            hits[seq_len(shown)],
+            if (shown < length(hits)) {
+              paste0(
+                "[Stopped after ",
+                shown,
+                " matches; there are more. Narrow pattern or path",
+                if (shown == max_matches) ", or raise max_matches",
+                ".]"
+              )
+            }
           ),
           collapse = "\n"
         )
@@ -739,23 +981,28 @@ tool_grep_files <- ellmer::tool(
     )
   },
   name = "grep_files",
-  description = "Search file contents with a regex pattern and return matching lines.",
+  description = paste(
+    "Search the text inside files. Returns each matching line as file:line:",
+    "text, with file relative to path, and says when it stopped before the",
+    "last match. Use it to find where something is defined or used, then",
+    "read around that line. Skips binary files."
+  ),
   arguments = list(
-    pattern = ellmer::type_string("Regex pattern to search for"),
+    pattern = ellmer::type_string("Perl-compatible regular expression"),
     path = ellmer::type_string(
-      "Base directory to search. Default is current directory.",
+      "File or directory to search. Default is the working directory.",
       required = FALSE
     ),
     recursive = ellmer::type_boolean(
-      "If TRUE, search recursively. Default is TRUE.",
+      "Search subdirectories. Default true.",
       required = FALSE
     ),
     ignore_case = ellmer::type_boolean(
-      "If TRUE, ignore case while matching. Default is FALSE.",
+      "Ignore case. Default false.",
       required = FALSE
     ),
     max_matches = ellmer::type_integer(
-      "Maximum matching lines to return. Default is 100.",
+      "Most matching lines to return. Default 100.",
       required = FALSE
     )
   ),
@@ -802,6 +1049,12 @@ tool_read_csv <- ellmer::tool(
           df <- utils::read.csv(path, nrows = n_max, stringsAsFactors = FALSE)
         }
 
+        first <- utils::head(df, show_head)
+        # A tibble of more than 20 rows prints only 10 unless told otherwise.
+        shown <- utils::capture.output(
+          if (inherits(first, "tbl_df")) print(first, n = Inf) else print(first)
+        )
+
         # Build summary
         summary_lines <- c(
           paste("File:", path),
@@ -823,7 +1076,7 @@ tool_read_csv <- ellmer::tool(
           },
           "",
           paste("First", min(show_head, nrow(df)), "rows:"),
-          utils::capture.output(print(utils::head(df, show_head)))
+          shown
         )
 
         paste(summary_lines, collapse = "\n")
@@ -832,15 +1085,19 @@ tool_read_csv <- ellmer::tool(
     )
   },
   name = "read_csv",
-  description = "Read a CSV file and return a summary with column types and first few rows.",
+  description = paste(
+    "Summarize a CSV file: its row and column counts, column types and",
+    "first rows. Use it to see what the data looks like before working with",
+    "it. It doesn't return all the rows, and counts them only up to n_max."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the CSV file"),
+    path = ellmer::type_string("CSV file to read"),
     n_max = ellmer::type_integer(
-      "Maximum rows to read. Default is 1000.",
+      "Most rows to read. Default 1000.",
       required = FALSE
     ),
     show_head = ellmer::type_integer(
-      "Number of rows to show in preview. Default is 10.",
+      "Rows to show. Default 10.",
       required = FALSE
     )
   ),

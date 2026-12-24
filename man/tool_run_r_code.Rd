@@ -7,19 +7,31 @@
 A tool definition created with \code{ellmer::tool()}.
 }
 \usage{
-tool_run_r_code(code)
+tool_run_r_code(code, timeout_seconds = NULL)
 }
 \arguments{
 \item{code}{R code to run.}
+
+\item{timeout_seconds}{Seconds before the code is stopped.}
 }
 \value{
-The captured output and the printed value as one string.
+One string: what the code printed, with its messages and warnings,
+then the printed value of its last expression. When the code was stopped
+or its R process crashed, an \link[ellmer:ContentToolResult]{ellmer::ContentToolResult} whose \code{error}
+says so and holds the output so far.
+
+In an agent, a long result is saved as its \link{ContextPolicy} says, and the
+model sees the beginning, the end and a reference to the rest. Otherwise
+the middle of an output over 32 KB is left out.
 }
 \description{
 A tool that runs model-written R code and returns its printed output and
 value. Each call starts a fresh R process, so nothing carries over between
-calls; for a persistent session, use \link{RSession}. Calls time out after 30
-seconds.
+calls; for a persistent session, use \link{RSession}.
+
+A call is stopped after 30 seconds, or after the time the model asks for, up
+to 10 minutes. Set your own limits with \code{\link[=tools_code]{tools_code()}}. Your R session waits
+while the code runs.
 
 The code runs with your user account's access to files and the network. The
 separate process protects your R session from crashes; it is not a sandbox.

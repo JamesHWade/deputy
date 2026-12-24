@@ -226,7 +226,12 @@ test_that("structured tool evidence keeps field names and relationships", {
 
 test_that("compaction offloads oversized explicit tool results before formatting", {
   withr::local_options(ellmer_max_tries = 1)
-  large_text <- paste0(strrep("evidence ", 500L), "SOURCE-END")
+  # The preview shows both ends, so the marker is in the part it leaves out.
+  large_text <- paste0(
+    strrep("evidence ", 250L),
+    "SOURCE-MIDDLE",
+    strrep(" evidence", 250L)
+  )
   cases <- list(
     list(value = large_text, evidence = large_text),
     list(
@@ -305,7 +310,7 @@ test_that("compaction offloads oversized explicit tool results before formatting
     )
     expect_lt(nchar(prompt), 10000L)
     expect_match(prompt, "Tool result offloaded by Deputy", fixed = TRUE)
-    expect_no_match(prompt, "SOURCE-END", fixed = TRUE)
+    expect_no_match(prompt, "SOURCE-MIDDLE", fixed = TRUE)
     expect_no_match(prompt, "HOST-ONLY-SECRET", fixed = TRUE)
     reference <- regmatches(
       prompt,
@@ -917,7 +922,11 @@ test_that("compaction keeps growing recovery sets behind a bounded catalog", {
 
 test_that("compaction bounds public error diagnostics", {
   withr::local_options(ellmer_max_tries = 1)
-  diagnostic <- paste0(strrep("diagnostic ", 1000L), "DIAGNOSTIC-END")
+  diagnostic <- paste0(
+    strrep("diagnostic ", 500L),
+    "DIAGNOSTIC-MIDDLE",
+    strrep(" diagnostic", 500L)
+  )
   check_error <- function(error, fallback) {
     server <- local_runtime_server(list(
       runtime_reply(tool = "source_read"),
@@ -965,7 +974,7 @@ test_that("compaction bounds public error diagnostics", {
     )
     expect_lt(nchar(prompt), 10000L)
     expect_match(prompt, "Error:", fixed = TRUE)
-    expect_no_match(prompt, "DIAGNOSTIC-END", fixed = TRUE)
+    expect_no_match(prompt, "DIAGNOSTIC-MIDDLE", fixed = TRUE)
     expect_no_match(prompt, "HOST-ONLY-SECRET", fixed = TRUE)
     reference <- compaction_tool_result_references(prompt)
     expect_length(reference, 1L)

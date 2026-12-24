@@ -4,7 +4,7 @@
 \alias{tools_code}
 \title{Get the code execution tools}
 \usage{
-tools_code(env = NULL)
+tools_code(env = NULL, timeout = min(30, max_timeout), max_timeout = 600)
 }
 \arguments{
 \item{env}{The names of other environment variables the code may read,
@@ -12,6 +12,12 @@ such as \code{c("HTTPS_PROXY", "NO_PROXY")} behind a proxy. Proxy settings
 match in either case, so \code{"HTTPS_PROXY"} passes \code{https_proxy} too.
 \code{"inherit"} passes your whole environment, including every key it
 holds.}
+
+\item{timeout}{Seconds before a call is stopped when the model doesn't say.}
+
+\item{max_timeout}{The most seconds the model can ask for. Your R session
+waits while a call runs, so choose a low limit in a Shiny app, or use
+\link{RSession}, which doesn't block.}
 }
 \value{
 A list of tools.

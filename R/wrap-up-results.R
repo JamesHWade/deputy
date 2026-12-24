@@ -1,7 +1,7 @@
 # Offloaded tool results in the answer request a wrap-up leaves.
 #
 # A result larger than the context policy's `max_tool_result_bytes` reaches
-# the model as a reference and a preview of its first 4000 characters; the
+# the model as a reference and a short preview of its beginning and end; the
 # model reads the rest with `deputy_read_tool_result`. The answer request has
 # no tools, so for that one request the run's offloaded results the model has
 # not read in full are put back in place, as far as a bound allows, and the

@@ -87,9 +87,9 @@ A \code{ContextPolicy} object.
 Sets when an \link{Agent} compacts its conversation and when large tool results
 are moved out of the model context. By default, the agent compacts before a
 request would exceed about 32,000 tokens and saves tool results larger than
-64 KiB to disk, leaving a short preview and a \verb{deputy://tool-result/...}
-reference in the context. The model can read the rest with the
-\code{deputy_read_tool_result} tool, and you can with
+64 KiB to disk, leaving a preview (the beginning and end of a text) and a
+\verb{deputy://tool-result/...} reference in the context. The model can read the
+rest with the \code{deputy_read_tool_result} tool, and you can with
 \link{Agent}\verb{$resolve_tool_result()}.
 }
 \details{

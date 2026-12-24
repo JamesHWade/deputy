@@ -258,6 +258,19 @@ test_that("the event walker consumes callable generators through stop", {
   expect_identical(stop_event, events[[3L]])
 })
 
+test_that("a failed command shows the start of its output, not all of it", {
+  event <- list(
+    type = "tool_end",
+    tool_name = "run_bash",
+    tool_error = paste0("The command exited with status 1.\n", strrep("x", 1e5))
+  )
+
+  shown <- cli::ansi_strip(cli::cli_fmt(cli_render_event(event)))
+
+  expect_match(paste(shown, collapse = " "), "exited with status 1")
+  expect_lt(sum(nchar(shown)), 700)
+})
+
 test_that("the event walker does not swallow generator failures", {
   agent <- list(
     run = function(task) {

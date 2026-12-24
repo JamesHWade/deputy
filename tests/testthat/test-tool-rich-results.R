@@ -153,7 +153,7 @@ test_that("inline image text recovery uses descriptors and retains native eviden
 })
 
 test_that("hooks receive original rich failures while model errors stay bounded", {
-  diagnostic <- strrep("original diagnostic ", 100L)
+  diagnostic <- strrep("original diagnostic ", 1000L)
   server <- local_runtime_server(list(
     runtime_reply(tool = "source_read"),
     runtime_reply("The tool failed.")

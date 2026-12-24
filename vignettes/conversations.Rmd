@@ -122,10 +122,10 @@ the original results.
 ## Large tool results
 
 A single tool result can be bigger than is sensible to send to the model. When
-one exceeds 64 KiB, Deputy saves it to disk and gives the model a preview and a
-`deputy://tool-result/...` reference instead. Deputy also gives the model a
-`deputy_read_tool_result` tool, so it can read the stored result a chunk at a
-time if it needs more.
+one exceeds 64 KiB, Deputy saves it to disk and gives the model a preview (its
+beginning and end) and a `deputy://tool-result/...` reference instead. Deputy
+also gives the model a `deputy_read_tool_result` tool, so it can read the
+stored result a chunk at a time if it needs more.
 
 Your code gets the full value back with `resolve_tool_result()`:
 
