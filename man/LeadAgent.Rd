@@ -152,7 +152,8 @@ its answer. See \code{vignette("multi-agent")}.
   delegation_observation = DelegationObservation(),
   approval_dir = NULL,
   trusted_results = NULL,
-  notes = NULL
+  notes = NULL,
+  prices = list()
 )}
     \if{html}{\out{</div>}}
   }
@@ -216,6 +217,8 @@ or a subagent, but must be the same tool everywhere. Subagents' trusted
 results are recorded in the lead's run and passed to its \code{on_result}.}
       \item{\code{notes}}{Optional function that recognizes the notes you add to
 turns with \verb{$add_note()}; see \link{Agent}.}
+      \item{\code{prices}}{Optional model prices, used for the lead and its subagents;
+see \link{Agent}.}
     }
     \if{html}{\out{</div>}}
   }

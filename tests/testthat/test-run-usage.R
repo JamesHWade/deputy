@@ -712,7 +712,6 @@ test_that("ellmer bundled pricing enforces max_cost_usd and unpriced models fail
   server <- local_runtime_server(list(
     runtime_reply("priced ok"),
     runtime_reply("over budget"),
-    runtime_reply("unpriced stop"),
     runtime_reply("unpriced continue")
   ))
 
@@ -756,17 +755,13 @@ test_that("ellmer bundled pricing enforces max_cost_usd and unpriced models fail
     ),
     usage_limits = UsageLimits(max_cost_usd = 1)
   )
-  stopped <- unpriced_agent$run_sync("hello")
-  expect_identical(stopped$stop_reason, "cost_unavailable")
-  expect_true(is.na(stopped$usage$cost_usd))
-  expect_match(
-    usage_limit_message(usage_limit_status(
-      stopped$usage,
-      UsageLimits(max_cost_usd = 1)
-    )),
+  expect_warning(
+    stopped <- unpriced_agent$run_sync("hello"),
     "models_update_prices",
     fixed = TRUE
   )
+  expect_identical(stopped$stop_reason, "cost_unavailable")
+  expect_length(server$requests(), 2L)
 
   continuing_agent <- Agent$new(
     chat = ellmer::chat_openai_compatible(

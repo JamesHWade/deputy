@@ -31,12 +31,10 @@ calls count too.}
 \item{max_total_tokens}{Maximum input plus output tokens. Cached input
 tokens are reported separately and aren't added again.}
 
-\item{max_cost_usd}{Maximum estimated cost in US dollars. Cost comes from
-ellmer's price table; for models newer than your installed ellmer's
-bundled table (such as \code{gpt-6.2-sol} or \code{gemini-4-neon} on ellmer 0.5.2),
-run \code{\link[ellmer:models_update_prices]{ellmer::models_update_prices()}} first. If the cost of a response is
-unknown, the run stops with \code{"cost_unavailable"} rather than guessing,
-unless \code{on_unknown_cost = "continue"}.}
+\item{max_cost_usd}{Maximum estimated cost in US dollars. The model needs a
+price: without one the run ends with \code{"cost_unavailable"} before its first
+request, unless \code{on_unknown_cost = "continue"}. See "Cost limits and
+prices".}
 
 \item{on_exceed}{What happens when a limit is reached. \code{"stop"} (the
 default) ends the run and returns an \link{AgentResult} whose \code{stop_reason}
@@ -48,11 +46,11 @@ the same way as \code{"stop"}, but first makes one more request, without tools,
 so the model can answer with what it has; see the section above. Delegates
 inherit this choice.}
 
-\item{on_unknown_cost}{What happens when \code{max_cost_usd} is set and the cost
-of a response is unknown. \code{"stop"} (the default) ends the run with
-\code{"cost_unavailable"}. \code{"continue"} lets the run go on. The limit is then
-checked against the cost that is known (\link{AgentUsage}'s \code{known_cost_usd}),
-and a subagent's budget is what that leaves.}
+\item{on_unknown_cost}{What happens when \code{max_cost_usd} is set and the model
+has no price, or the cost of a response is unknown. \code{"stop"} (the default)
+ends the run with \code{"cost_unavailable"}. \code{"continue"} lets the run go on.
+The limit is then checked against the cost that is known (\link{AgentUsage}'s
+\code{known_cost_usd}), and a subagent's budget is what that leaves.}
 
 \item{max_seconds}{Maximum seconds of elapsed time for one run, counted
 from the moment the run starts; the run stops with \code{"time_limit"}. All
@@ -118,6 +116,48 @@ past \code{max_requests}, and no error is signalled. Token and cost limits stay
 hard: a run that reaches one, before or after the host asks, ends on it
 without the answer request, and with \code{on_exceed = "error"} signals the
 error.
+}
+
+\section{Cost limits and prices}{
+
+Costs are estimates. Deputy has no prices of its own: it uses ellmer's, or
+the ones you give the agent with \code{prices} (see \link{Agent}).
+
+A cost limit needs a price. When ellmer can't price the model, the run ends
+with \code{"cost_unavailable"} and a warning before it sends a request. You can
+then:
+\itemize{
+\item run \code{\link[ellmer:models_update_prices]{ellmer::models_update_prices()}}, which downloads ellmer's current
+price table. It adds models that are newer than your installed ellmer, but
+the newest models may not be in it yet.
+\item give the price yourself, as in
+\code{Agent$new(chat, prices = list("claude-opus-5-6" = c(input = 4, output = 20)))}.
+\item set \code{on_unknown_cost = "continue"}, and rely on the other limits.
+}
+
+Deputy can check this in advance for Anthropic, DeepSeek, Google Gemini,
+Google Vertex, Groq, Mistral and OpenAI. With any other provider, the run
+stops after the first response if its cost is unknown.
+
+ellmer's price can also be too low, and then the run goes over
+\code{max_cost_usd} by what is missing. ellmer 0.5.2 leaves out:\tabular{ll}{
+   \strong{Charge} \tab \strong{Warning} \cr
+   Web searches the provider runs, which have a fee for each search \tab yes \cr
+   Claude's fast mode (\code{speed = "fast"}) \tab yes \cr
+   OpenAI's \code{"fast"} tier, and other faster tiers of some models \tab yes \cr
+   Claude's US-only inference (\code{inference_geo = "us"}) \tab yes \cr
+   Claude's one-hour cache writes, which are priced as five-minute ones \tab yes \cr
+   The higher price of long prompts, such as over 100,000 tokens on Claude Haiku 5.5 or 272,000 on GPT-6 \tab for models Deputy knows \cr
+   OpenAI's cache writes, which are priced as ordinary input \tab no \cr
+}
+
+
+A run with a cost limit warns once when it sees one of these, and says that
+it cost at least the reported amount. The reported cost leaves them out in
+every run. If one applies to all your requests, include it in \code{prices}.
+}
+
+\section{How limits combine}{
 
 Limits passed to \code{Agent$new()} apply to every run. Limits passed to a single
 run take any \code{NULL} field from the agent's limits, so they can't remove a

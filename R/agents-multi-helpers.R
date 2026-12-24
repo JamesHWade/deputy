@@ -344,6 +344,7 @@ lead_create_sub_agent <- function(
     usage_limits = usage_limits %||%
       private$derive_subagent_usage_limits(def),
     context_policy = self$context_policy,
+    prices = private$.prices,
     working_dir = self$working_dir,
     session_id = new_deputy_id("session_"),
     run_context = child_run_context,

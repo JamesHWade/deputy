@@ -21,8 +21,8 @@
 #'   - `deputy_budget`: a usage limit was reached. Only signalled when
 #'     [UsageLimits()] has `on_exceed = "error"`.
 #'     - `deputy_request_limit`: `max_requests` was reached.
-#'     - `deputy_cost_unavailable`: `max_cost_usd` is set but a response's cost
-#'       is unknown.
+#'     - `deputy_cost_unavailable`: `max_cost_usd` is set but the model has no
+#'       price, or a response's cost is unknown.
 #'     - `deputy_budget_exceeded`: a tool-call, token or cost limit was
 #'       reached. The error's `budget_type`, `actual` and `limit` fields say
 #'       which.

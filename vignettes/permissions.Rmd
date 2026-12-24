@@ -217,16 +217,40 @@ so a run can overshoot them by one response. A time limit can be overshot by
 a request or tool call that is under way when it is reached; time a hook
 spends waiting, for example for a person, counts towards it.
 
-Cost comes from ellmer's price table. For models newer than your installed
-ellmer's bundled table (such as `gpt-6.2-sol` or `gemini-4-neon` on ellmer
-0.5.2), run `ellmer::models_update_prices()` once to fetch current prices. If
-you set `max_cost_usd` and ellmer still can't price the model, the run stops
-with `"cost_unavailable"` rather than guess.
+A cost limit needs a price for the model. ellmer has a table of them, and
+`ellmer::models_update_prices()` downloads the current one, which you need for
+models newer than your installed ellmer (such as `gpt-6.2-sol` or
+`gemini-4-neon` on ellmer 0.5.2). For a model that isn't in it, or when you pay
+another price, give the agent the price in US dollars per million tokens:
+
+```r
+agent <- Agent$new(
+  ellmer::chat("anthropic/claude-opus-5-6"),
+  prices = list(
+    "claude-opus-5-6" = c(
+      input = 4,
+      output = 20,
+      cached_input = 0.2,
+      cache_write = 5
+    )
+  ),
+  usage_limits = UsageLimits(max_cost_usd = 2)
+)
+```
+
+Without a price, a run with `max_cost_usd` ends with `"cost_unavailable"`
+before it sends a request. For providers Deputy can't check in advance, it ends
+after the first response.
 Set `UsageLimits(on_unknown_cost = "continue")` to let such a run go on: the
 limit is then checked against the cost that is known. Likewise,
 `result$cost$total` is `NA` whenever any response couldn't be priced, and
 `result$cost$missing` counts those responses; `result$usage$known_cost_usd`
 is the cost of the ones that could.
+
+ellmer's price can also be too low. It leaves out search fees, faster service
+tiers and the higher price of long prompts, for example, so a run can go over
+its limit by that much. A run with a cost limit warns when it sees such a
+charge. `?UsageLimits` lists them.
 
 By default a limit returns an `AgentResult` with the reason in `stop_reason`
 and a `RunEndingLimit` in `ending`, which holds the figure reached and the

@@ -22,8 +22,8 @@ wasn't allowed.
 \code{\link[=UsageLimits]{UsageLimits()}} has \code{on_exceed = "error"}.
 \itemize{
 \item \code{deputy_request_limit}: \code{max_requests} was reached.
-\item \code{deputy_cost_unavailable}: \code{max_cost_usd} is set but a response's cost
-is unknown.
+\item \code{deputy_cost_unavailable}: \code{max_cost_usd} is set but the model has no
+price, or a response's cost is unknown.
 \item \code{deputy_budget_exceeded}: a tool-call, token or cost limit was
 reached. The error's \code{budget_type}, \code{actual} and \code{limit} fields say
 which.

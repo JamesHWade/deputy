@@ -79,6 +79,7 @@ deputy/
 │   ├── agent-result.R      # AgentResult and AgentEvent objects
 │   ├── run-ending.R        # RunEnding values and the stop-reason mapping
 │   ├── run-usage.R         # Run accounting, usage enforcement and fail-closed limits
+│   ├── model-prices.R      # Host prices, the price check before a request, charges ellmer leaves out
 │   ├── provider-usage.R    # Provider/ellmer token-table accounting and fallbacks
 │   ├── limit-wrap-up.R     # Opt-in limit wrap-up and cut-off answer handling
 │   ├── wrap-up-results.R   # Offloaded results given in full to the wrap-up answer request
