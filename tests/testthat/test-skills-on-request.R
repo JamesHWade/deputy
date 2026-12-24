@@ -119,7 +119,10 @@ test_that("loading a skill keeps the system prompt and the tools", {
       function(tool) tool$`function`$name,
       character(1)
     )
-    expect_identical(tool_names, c("load_skill", "eda_summary"))
+    expect_identical(
+      setdiff(tool_names, "deputy_read_tool_result"),
+      c("load_skill", "eda_summary")
+    )
     for (body in bodies[-1]) {
       expect_identical(body$tools, bodies[[1]]$tools)
       expect_identical(body$messages[[1]], bodies[[1]]$messages[[1]])
@@ -305,7 +308,10 @@ test_that("the model gets all of a skill longer than the result limit", {
   )
   fixture$agent$run_sync("Review this")
   expect_match(tool_messages(fixture$server), "LAST STEP", fixed = TRUE)
-  expect_named(fixture$agent$get_tools(), "load_skill")
+  expect_identical(
+    setdiff(names(fixture$agent$get_tools()), "deputy_read_tool_result"),
+    "load_skill"
+  )
 })
 
 test_that("a loaded skill names its other files and read_file can open them", {
