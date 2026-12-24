@@ -28,8 +28,9 @@ LeadAgent <- R6::R6Class(
     #' @param chat An ellmer `Chat` for the lead.
     #' @param sub_agents A list of [agent_definition()] objects.
     #' @param tools Tools for the lead, in addition to `delegate_to_agent`.
-    #' @param system_prompt System prompt for the lead; a list of the
-    #'   subagents is appended.
+    #' @param system_prompt Optional system prompt for the lead. Replaces the
+    #'   Chat's system prompt when supplied. A list of the subagents is appended
+    #'   to either.
     #' @param permissions [Permissions] for the lead and, by default, its
     #'   subagents. A definition can only narrow them.
     #' @param usage_limits [UsageLimits] for each lead run, shared with the
@@ -160,11 +161,12 @@ LeadAgent <- R6::R6Class(
         private$check_definition_chat(definition, chat, left = list())
       }
 
-      # Build enhanced system prompt
-      enhanced_prompt <- private$build_lead_prompt(
-        system_prompt,
-        private$.sub_agent_defs
-      )
+      enhanced_prompt <- if (is.null(system_prompt)) {
+        validate_chat(chat)
+        lead_keep_prompt(chat$get_system_prompt(), private$.sub_agent_defs)
+      } else {
+        private$build_lead_prompt(system_prompt, private$.sub_agent_defs)
+      }
 
       # Create the delegate tool
       delegate_tool <- private$create_delegate_tool()

@@ -101,6 +101,17 @@ lead_build_prompt <- function(base_prompt, sub_agents) {
   paste(lines, collapse = "\n")
 }
 
+# The prompt of a lead that was given none: its Chat's own, with this lead's
+# subagents in place of any that an earlier lead listed there. NULL leaves the
+# Chat's prompt, or its absence, as it is.
+lead_keep_prompt <- function(chat_prompt, sub_agents) {
+  listed <- is_nonempty_string(chat_prompt) &&
+    grepl(deputy_lead_routing_start_marker, chat_prompt, fixed = TRUE)
+  if (length(sub_agents) || listed) {
+    lead_replace_prompt(chat_prompt, sub_agents)
+  }
+}
+
 lead_replace_prompt <- function(full_prompt, sub_agents) {
   section <- lead_build_prompt(NULL, sub_agents)
   if (!is_nonempty_string(full_prompt)) {

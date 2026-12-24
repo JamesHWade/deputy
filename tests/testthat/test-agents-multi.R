@@ -504,6 +504,45 @@ test_that("LeadAgent registers additional tools", {
   expect_true("custom_tool" %in% names(tools))
 })
 
+test_that("a lead without a prompt of its own keeps its Chat's", {
+  reviewer <- agent_definition("reviewer", "Reviews code", "Review.")
+  writer <- agent_definition("writer", "Writes text", "Write.")
+  chat <- function(prompt = "Answer in French.") {
+    chat <- create_mock_chat()
+    chat$set_system_prompt(prompt)
+    chat
+  }
+
+  prompt_of <- function(...) {
+    lead <- LeadAgent$new(...)
+    lead$get_system_prompt()
+  }
+
+  prompt <- prompt_of(chat(), sub_agents = list(reviewer))
+  expect_match(prompt, "^Answer in French[.]")
+  expect_match(prompt, "## reviewer", fixed = TRUE)
+
+  # The subagents an earlier lead listed in the prompt make way.
+  later <- prompt_of(chat(prompt), sub_agents = list(writer))
+  expect_match(later, "^Answer in French[.]")
+  expect_match(later, "## writer", fixed = TRUE)
+  expect_no_match(later, "reviewer")
+  expect_no_match(prompt_of(chat(prompt)), "reviewer")
+
+  # Without subagents there is nothing to add.
+  expect_identical(prompt_of(chat()), "Answer in French.")
+  expect_null(prompt_of(chat(NULL)))
+
+  given <- prompt_of(
+    chat(),
+    sub_agents = list(reviewer),
+    system_prompt = "Be brief."
+  )
+  expect_match(given, "^Be brief[.]")
+  expect_no_match(given, "French")
+  expect_error(LeadAgent$new("not a chat"), "Expected an ellmer Chat object")
+})
+
 test_that("LeadAgent system prompt contains sub-agent info", {
   mock_chat <- create_mock_chat()
 
