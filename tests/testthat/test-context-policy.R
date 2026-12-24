@@ -18,7 +18,8 @@ token_counting_chat <- function(responses = list("done")) {
 test_that("ContextPolicy validates context and offload thresholds", {
   policy <- ContextPolicy()
   expect_s7_class(policy, ContextPolicy)
-  expect_identical(policy$max_tokens, 32000L)
+  expect_identical(policy$max_tokens, 75000L)
+  expect_identical(policy$compact_to, 0.2)
   expect_identical(policy$fallback, "error")
 
   expect_error(ContextPolicy(max_tokens = 0), "positive whole number")
@@ -1303,9 +1304,9 @@ test_that("ContextPolicy validates the in-run ceiling", {
   expect_error(ContextPolicy(max_tokens_in_run = 1.5), "positive whole number")
   expect_identical(
     normalize_context_policy(ContextPolicy(
-      max_tokens_in_run = 50000
+      max_tokens_in_run = 90000
     ))$max_tokens_in_run,
-    50000L
+    90000L
   )
   expect_match(
     paste(

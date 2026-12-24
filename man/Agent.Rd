@@ -240,7 +240,7 @@ prompt.}
 Defaults to 25 model requests per run. \code{UsageLimits()} sets no limits.}
       \item{\code{context_policy}}{A \link{ContextPolicy} controlling automatic compaction
 and where large tool results are stored. The default compacts the
-conversation once it passes about 32,000 tokens.}
+conversation once it passes about 75,000 tokens.}
       \item{\code{enable_file_checkpointing}}{If \code{TRUE}, record file changes so they
 can be undone with \verb{$rewind_files()}. See the "File checkpoints" section.}
       \item{\code{file_checkpoint_max_file_bytes}}{Largest file, in bytes, whose
@@ -2535,6 +2535,12 @@ Like compaction, this changes only what the model sees. \verb{$get_turns()},
 \verb{$last_turn()} and saved sessions keep the original results, so your
 app's conversation history is unchanged. \verb{$get_context_turns()} shows
 the markers.
+
+With current models, prefer \verb{$compact()}. Clearing a result changes the
+conversation from that point on, so the provider reads the rest again
+without its prompt cache. Claude also refuses the thinking that came
+after it, or ignores it, depending on the model, and nothing takes the
+place of what was cleared.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{Agent$microcompact(

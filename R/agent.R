@@ -70,7 +70,7 @@ Agent <- R6::R6Class(
     #'   Defaults to 25 model requests per run. `UsageLimits()` sets no limits.
     #' @param context_policy A [ContextPolicy] controlling automatic compaction
     #'   and where large tool results are stored. The default compacts the
-    #'   conversation once it passes about 32,000 tokens.
+    #'   conversation once it passes about 75,000 tokens.
     #' @param enable_file_checkpointing If `TRUE`, record file changes so they
     #'   can be undone with `$rewind_files()`. See the "File checkpoints" section.
     #' @param file_checkpoint_max_file_bytes Largest file, in bytes, whose
@@ -2217,6 +2217,12 @@ Agent <- R6::R6Class(
     #' `$last_turn()` and saved sessions keep the original results, so your
     #' app's conversation history is unchanged. `$get_context_turns()` shows
     #' the markers.
+    #'
+    #' With current models, prefer `$compact()`. Clearing a result changes the
+    #' conversation from that point on, so the provider reads the rest again
+    #' without its prompt cache. Claude also refuses the thinking that came
+    #' after it, or ignores it, depending on the model, and nothing takes the
+    #' place of what was cleared.
     #'
     #' @param keep_last Number of recent turns whose tool results are left as
     #'   they are. `Inf` keeps every turn.

@@ -73,7 +73,8 @@ what was said, not who is saying it. The host owns durable storage and branches.
 _Avoid_: session, session file, saved session, conversation state
 
 **Compaction**:
-Replacing older turns in model context with a summary to reduce input size.
+Replacing older turns in model context with one user message that holds a
+summary and the user's latest request from those turns, to reduce input size.
 The complete selected conversation remains available through `get_turns()`;
 `get_context_turns()` exposes only the current model context.
 _Avoid_: truncation, pruning, summarization
