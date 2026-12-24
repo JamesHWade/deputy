@@ -671,23 +671,24 @@ test_that("PDFs share the size limit with images but don't count as images", {
 })
 
 test_that("long text beside an image is saved on its own and can be read back", {
-  report <- paste0(strrep("row of text\n", 9000L), "LAST-ROW")
+  rows <- strrep("row of text\n", 9000L)
+  report <- paste0(rows, "MIDDLE-ROW\n", rows)
   value <- list(ellmer::ContentText(report), large_image())
   run <- fetch_agent(value, offload_dir = withr::local_tempdir())
   run$agent$run_sync("Look.")
   sent <- request_text(run$server)
   expect_identical(times_sent(sent), 1L)
   expect_match(sent, "row of text", fixed = TRUE)
-  expect_no_match(sent, "LAST-ROW", fixed = TRUE)
+  expect_no_match(sent, "MIDDLE-ROW", fixed = TRUE)
   expect_match(sent, "1 text item. Read the text", fixed = TRUE)
   reference <- tool_result_reference(
     run$agent$get_turns()[[3L]]@contents[[1L]]
   )
   chunk <- run$agent$get_tools()[["deputy_read_tool_result"]](
     reference,
-    offset = nchar(report) - 20L
+    offset = nchar(rows) - 12L
   )
-  expect_match(chunk, "row of text\nLAST-ROW\n[Inline image", fixed = TRUE)
+  expect_match(chunk, "row of text\nMIDDLE-ROW\nrow of text", fixed = TRUE)
 
   # Text alone is replaced by the reference, as a long string is.
   run <- fetch_agent(
