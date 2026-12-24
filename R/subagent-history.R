@@ -17,8 +17,8 @@ NULL
 # Stores may write `values` as JSON (shinychat's file store does), which loses
 # R's types, and the saved text comes back from storage Deputy doesn't
 # control. Records are therefore saved as one JSON string in a typed encoding
-# of the portable data inspection already allows, decoded without evaluating
-# anything, and checked like any other saved history.
+# of the portable data inspection already allows, compressed, decoded without
+# evaluating anything, and checked like any other saved history.
 
 host_conversation_id <- function(value) {
   if (is.null(value)) {
@@ -757,12 +757,12 @@ subagent_history_panel_child <- function(conversation, lead, live, id) {
 #' or read them with `restored()`.
 #'
 #' Records are saved through the chat's history callbacks each time shinychat
-#' saves the conversation, as one JSON text, so any history store can hold
-#' them. A subagent still running at that point is saved the next time. Access
-#' is checked with the lead's [DelegationDisclosure] when records are saved
-#' and every time they are read. A save adds the lead's subagents only when
-#' `requester` may also inspect them on the lead; otherwise it keeps the ones
-#' saved before. When reading them back, `authorize` gets a `scope` holding
+#' saves the conversation, as one compressed text, so any history store can
+#' hold them. A subagent still running at that point is saved the next time.
+#' Access is checked with the lead's [DelegationDisclosure] when records are
+#' saved and every time they are read. A save adds the lead's subagents only
+#' when `requester` may also inspect them on the lead; otherwise it keeps the
+#' ones saved before. When reading them back, `authorize` gets a `scope` holding
 #' the lead's `delegation_scope` and the conversation's ID as
 #' `chat_conversation_id`; records saved under another scope are not read.
 #' Large results that subagents saved to disk are kept as references, which
@@ -782,10 +782,11 @@ subagent_history_panel_child <- function(conversation, lead, live, id) {
 #'   client.
 #' @param requester A function returning the current user, as your
 #'   [DelegationDisclosure] expects it.
-#' @param max_bytes Most bytes of records to save per conversation. Children
-#'   that don't fit, here or in the `max_bytes` of the lead's
-#'   `delegation_disclosure`, keep their outcome without their conversation,
-#'   or are left out, and `status()` counts them. Defaults to 16 MiB.
+#' @param max_bytes Most bytes of records to save per conversation, measured
+#'   before they are compressed. Children that don't fit, here or in the
+#'   `max_bytes` of the lead's `delegation_disclosure`, keep their outcome
+#'   without their conversation, or are left out, and `status()` counts them.
+#'   Defaults to 16 MiB.
 #' @return Invisibly, a list of functions:
 #'   * `restored(transcript = TRUE, delegation_id = NULL)`: the subagents
 #'     saved with the open conversation, as [delegation_history()] returns

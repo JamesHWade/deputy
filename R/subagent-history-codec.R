@@ -4,6 +4,10 @@ history_codec_abort <- function() {
   cli::cli_abort("Saved subagent records are not in a readable form.")
 }
 
+history_base64 <- function(bytes) {
+  gsub("\n", "", jsonlite::base64_enc(bytes), fixed = TRUE)
+}
+
 history_encode_double <- function(value) {
   if (is.nan(value)) {
     return("NaN")
@@ -36,7 +40,7 @@ history_encode_text <- function(value) {
     }
   }
   list(
-    b = gsub("\n", "", jsonlite::base64_enc(charToRaw(value))),
+    b = history_base64(charToRaw(value)),
     e = mark
   )
 }
@@ -83,7 +87,7 @@ history_encode <- function(x, depth = 0L) {
   } else if (is.character(x)) {
     list(t = "chr", v = lapply(values, history_encode_text))
   } else if (is.raw(x)) {
-    list(t = "raw", v = list(gsub("\n", "", jsonlite::base64_enc(values))))
+    list(t = "raw", v = list(history_base64(values)))
   } else if (is.complex(x)) {
     list(
       t = "cplx",
@@ -303,17 +307,97 @@ history_parse <- function(text) {
   history_decode(jsonlite::parse_json(text, simplifyVector = FALSE))
 }
 
+# Compressed text -------------------------------------------------------------
+
+# The JSON text is saved as one gzip member in base64. The header names no
+# time or system, so the same record is saved as the same text and a history
+# store can tell that it hasn't changed.
+history_gzip_header <- as.raw(c(0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff))
+
+# A gzip member ends with the CRC-32 and the size of what it holds.
+history_gzip_trailer <- function(bytes) {
+  crc <- digest::digest(bytes, algo = "crc32", serialize = FALSE)
+  crc <- paste0(strrep("0", 8L - nchar(crc)), crc)
+  crc <- strtoi(substring(crc, seq(1L, 7L, 2L), seq(2L, 8L, 2L)), 16L)
+  c(rev(as.raw(crc)), writeBin(length(bytes), raw(), endian = "little"))
+}
+
+history_compress <- function(text) {
+  bytes <- charToRaw(text)
+  # memCompress() writes a zlib stream: the same deflate data between a
+  # two-byte header and a four-byte checksum.
+  stream <- memCompress(bytes, "gzip")
+  history_base64(c(
+    history_gzip_header,
+    stream[seq(3L, length(stream) - 4L)],
+    history_gzip_trailer(bytes)
+  ))
+}
+
+# A small saved text can expand a thousandfold and memDecompress() has no
+# limit, so it is read in pieces and given up on past `max_bytes`. A gzip
+# connection returns what it could read of a damaged member, so the result is
+# checked against the trailer.
+history_decompress <- function(text, max_bytes) {
+  member <- history_decode_raw(list(text))
+  header <- length(history_gzip_header)
+  if (
+    length(member) < header + 8L ||
+      !identical(member[seq_len(header)], history_gzip_header)
+  ) {
+    history_codec_abort()
+  }
+  connection <- gzcon(rawConnection(member))
+  on.exit(close(connection))
+  pieces <- list()
+  size <- 0
+  repeat {
+    piece <- tryCatch(
+      readBin(connection, raw(), n = 1024L^2),
+      error = function(error) history_codec_abort(),
+      warning = function(warning) history_codec_abort()
+    )
+    if (!length(piece)) {
+      break
+    }
+    size <- size + length(piece)
+    if (size > max_bytes) {
+      history_codec_abort()
+    }
+    pieces[[length(pieces) + 1L]] <- piece
+  }
+  bytes <- unlist(pieces) %||% raw()
+  if (
+    !identical(utils::tail(member, 8L), history_gzip_trailer(bytes)) ||
+      any(bytes == as.raw(0L))
+  ) {
+    history_codec_abort()
+  }
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  if (!validUTF8(text)) {
+    history_codec_abort()
+  }
+  text
+}
+
+# Envelope -------------------------------------------------------------------
+
 subagent_history_format <- "deputy_conversation_subagents"
-subagent_history_version <- 2L
-subagent_history_codec <- "deputy_portable_json"
+subagent_history_version <- 3L
+
+# Versions 1 and 2 saved the JSON text itself.
+subagent_history_codec <- function(version) {
+  if (version < 3L) "deputy_portable_json" else "deputy_portable_json_gzip"
+}
 
 subagent_history_envelope <- function(record) {
   list(
     format = subagent_history_format,
     version = subagent_history_version,
-    codec = subagent_history_codec,
+    codec = subagent_history_codec(subagent_history_version),
     conversation_id = record$conversation_id,
-    data = history_json(record)
+    data = history_compress(history_json(record))
   )
 }
 
@@ -335,15 +419,19 @@ subagent_history_read <- function(saved, lead, conversation_id, max_bytes) {
     !identical(scalar(saved$format), subagent_history_format) ||
       !is.numeric(version) ||
       length(version) != 1L ||
-      !isTRUE(version %in% c(1, subagent_history_version)) ||
-      !identical(scalar(saved$codec), subagent_history_codec) ||
+      !isTRUE(version %in% seq_len(subagent_history_version)) ||
+      !identical(scalar(saved$codec), subagent_history_codec(version)) ||
       !identical(scalar(saved$conversation_id), conversation_id) ||
       !text(saved$data) ||
       nchar(scalar(saved$data), type = "bytes") > 2 * max_bytes
   ) {
     history_codec_abort()
   }
-  record <- history_parse(scalar(saved$data))
+  json <- scalar(saved$data)
+  if (version >= 3L) {
+    json <- history_decompress(json, 2 * max_bytes)
+  }
+  record <- history_parse(json)
   inspection_portable(record)
   history <- record$history
   if (

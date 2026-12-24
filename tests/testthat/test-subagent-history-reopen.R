@@ -184,7 +184,7 @@ test_that("saved children are redacted again with the current policy", {
   lead <- history_settled_lead("conv-a", counter)
   lead$.__enclos_env__$private$.delegation_disclosure <- disclosure
   saved <- subagent_history_save(history_state(lead, "conv-a"), list())
-  record <- history_parse(saved$deputy_subagents$data)
+  record <- history_saved_record(saved$deputy_subagents)
   expect_match(record$history$children[[1L]]$outcome$answer, "60")
 
   # Reopened later under a stricter policy, with nothing live.
@@ -195,7 +195,7 @@ test_that("saved children are redacted again with the current policy", {
   subagent_history_restore(state, saved)
   expect_length(state$record$history$children, 1L)
   resaved <- subagent_history_save(state, list())$deputy_subagents
-  child <- history_parse(resaved$data)$history$children[[1L]]
+  child <- history_saved_record(resaved)$history$children[[1L]]
   expect_identical(child$outcome$answer, "[withheld]")
   expect_null(child$outcome$runtime$delegation_id)
   # Without an ID, the child still reads back and keeps its key.
@@ -222,7 +222,7 @@ test_that("a transcript the redactor removes is saved as omitted", {
     list(running = 0L, transcripts = transcripts, children = 0L)
   }
   child_of <- function(saved) {
-    history_parse(saved$deputy_subagents$data)$history$children[[1L]]
+    history_saved_record(saved$deputy_subagents)$history$children[[1L]]
   }
   lead <- history_settled_lead("conv-a", counter)
   lead$.__enclos_env__$private$.delegation_disclosure <- disclosure
@@ -294,7 +294,7 @@ test_that("children left out stay counted when another session saves", {
     counts(children = 1L)
   )
   # Counts that don't add up are not read.
-  record <- history_parse(again$deputy_subagents$data)
+  record <- history_saved_record(again$deputy_subagents)
   record$omitted$earlier <- 2L
   tampered <- subagent_history_envelope(record)
   state <- history_state(third, "conv-a")
@@ -359,8 +359,8 @@ test_that("saved children reach no one the conversation refuses", {
   resaved <- subagent_history_save(state, list())
   expect_identical(redacted, 0L)
   expect_identical(
-    history_parse(resaved$deputy_subagents$data),
-    history_parse(saved$deputy_subagents$data)
+    history_saved_record(resaved$deputy_subagents),
+    history_saved_record(saved$deputy_subagents)
   )
   expect_false(is.null(subagent_history_status(state)$error))
 })
@@ -399,7 +399,7 @@ test_that("saved children stay with the scope they were saved under", {
     scope = list(owner_id = "u2", conversation_id = "c2")
   )
   resaved <- subagent_history_save(state, list())$deputy_subagents
-  record <- history_parse(resaved$data)
+  record <- history_saved_record(resaved)
   expect_identical(redacted, 0L)
   expect_length(record$history$children, 0L)
   expect_identical(record$history$scope$owner_id, "u2")
@@ -466,7 +466,7 @@ test_that("a reopened conversation saves without access to live subagents", {
   subagent_history_restore(state, saved)
   resaved <- subagent_history_save(state, list())$deputy_subagents
   expect_null(subagent_history_status(state)$error)
-  child <- history_parse(resaved$data)$history$children[[1L]]
+  child <- history_saved_record(resaved)$history$children[[1L]]
   expect_identical(child$outcome$answer, "[withheld]")
 })
 
@@ -504,7 +504,7 @@ test_that("a resave redacts saved references as replay marks them", {
   state <- history_state(later, "conv-a")
   subagent_history_restore(state, saved)
   resaved <- subagent_history_save(state, list())$deputy_subagents
-  child <- history_parse(resaved$data)$history$children[[1L]]
+  child <- history_saved_record(resaved)$history$children[[1L]]
   reference <- child$outcome$references[[1L]]
   expect_identical(reference$availability, "unresolved")
   expect_null(reference$locator)

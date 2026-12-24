@@ -17,10 +17,11 @@ client.}
 \item{requester}{A function returning the current user, as your
 \link{DelegationDisclosure} expects it.}
 
-\item{max_bytes}{Most bytes of records to save per conversation. Children
-that don't fit, here or in the \code{max_bytes} of the lead's
-\code{delegation_disclosure}, keep their outcome without their conversation,
-or are left out, and \code{status()} counts them. Defaults to 16 MiB.}
+\item{max_bytes}{Most bytes of records to save per conversation, measured
+before they are compressed. Children that don't fit, here or in the
+\code{max_bytes} of the lead's \code{delegation_disclosure}, keep their outcome
+without their conversation, or are left out, and \code{status()} counts them.
+Defaults to 16 MiB.}
 }
 \value{
 Invisibly, a list of functions:
@@ -56,12 +57,12 @@ or read them with \code{restored()}.
 }
 \details{
 Records are saved through the chat's history callbacks each time shinychat
-saves the conversation, as one JSON text, so any history store can hold
-them. A subagent still running at that point is saved the next time. Access
-is checked with the lead's \link{DelegationDisclosure} when records are saved
-and every time they are read. A save adds the lead's subagents only when
-\code{requester} may also inspect them on the lead; otherwise it keeps the ones
-saved before. When reading them back, \code{authorize} gets a \code{scope} holding
+saves the conversation, as one compressed text, so any history store can
+hold them. A subagent still running at that point is saved the next time.
+Access is checked with the lead's \link{DelegationDisclosure} when records are
+saved and every time they are read. A save adds the lead's subagents only
+when \code{requester} may also inspect them on the lead; otherwise it keeps the
+ones saved before. When reading them back, \code{authorize} gets a \code{scope} holding
 the lead's \code{delegation_scope} and the conversation's ID as
 \code{chat_conversation_id}; records saved under another scope are not read.
 Large results that subagents saved to disk are kept as references, which

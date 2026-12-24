@@ -63,7 +63,8 @@ back from storage Deputy doesn't control.
   round trip is exact. Version 1 saved finite doubles as `%.17g` decimal
   text, which reads back exactly only where R parses numbers with extended
   precision: on arm64 macOS, 1e300 came back a different number. Version 2
-  saves the bits and still reads version 1. Decoding builds only those
+  saves the bits and still reads version 1; version 3 compresses the text (see
+  the last section). Decoding builds only those
   types; it never uses `unserialize()` or `jsonlite::unserializeJSON()`, which
   can load namespaces or construct closures from stored text.
 - **Restore validates everything and runs nothing.** The envelope, the decoded
@@ -187,7 +188,7 @@ again before the next reply.
 
 shinychat after 0.5.1 saves a conversation as a tree of exchanges, where
 editing or retrying a message starts a sibling. Deputy registers the same
-`chat$history` callbacks for either format, and the record format is unchanged:
+`chat$history` callbacks for either format, and saves the same record in both:
 
 - `on_save` runs when an exchange starts and when it settles. Its result is
   stored with that exchange when it differs from the parent's, so each version
@@ -201,4 +202,26 @@ editing or retrying a message starts a sibling. Deputy registers the same
   conversations once the history passes `history_options(max_store_mb = )`,
   100 MB by default. `on_restore` sees only one exchange's values, so Deputy
   can't store the differences instead. Hosts can raise that limit or lower
-  `max_bytes`; compressing the record would need a new record version.
+  `max_bytes`, and records are compressed (next section).
+
+## Compressed records
+
+Record version 3 saves the JSON text of version 2 as one gzip member in base64
+(codec `deputy_portable_json_gzip`). In a four-reply conversation where each
+reply ran a subagent, the records went from 342 KB to 29 KB. That test repeats
+one tool result; its first reply alone went from 19 KB to 5 KB.
+
+- **`max_bytes` counts the text before compression.** It bounds what Deputy
+  holds and decodes, and what is kept or left out doesn't depend on how well a
+  record compresses.
+- **The same record gives the same text.** shinychat stores an exchange's
+  values only when their JSON differs from the parent's, so the gzip header
+  carries no time or system.
+- **Decompression is bounded and checked.** Saved text comes from storage
+  Deputy doesn't control, and `memDecompress()` has no limit, so the member is
+  read through a connection and refused past twice `max_bytes`, the bound the
+  saved text already had. The result must match the member's size and CRC-32,
+  since a gzip connection returns what it could read of a damaged one.
+- **Versions 1 and 2 still read,** and are saved as version 3 the next time. An
+  earlier Deputy treats version 3 as a newer format: it keeps the record
+  unchanged and doesn't show it.
