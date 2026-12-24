@@ -165,9 +165,13 @@ tool_read_markdown <- ellmer::tool(
     )
   },
   name = "read_markdown",
-  description = "Convert a local file to markdown using MarkItDown. Useful for rich document formats.",
+  description = paste(
+    "Convert a document such as Word, PowerPoint, Excel, HTML or PDF to",
+    "Markdown. Use it for formats that aren't plain text, or when headings",
+    "and tables matter."
+  ),
   arguments = list(
-    path = ellmer::type_string("Path to the file to convert")
+    path = ellmer::type_string("File to convert")
   ),
   annotations = ellmer::tool_annotations(
     read_only_hint = TRUE,

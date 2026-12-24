@@ -7,21 +7,31 @@
 A tool definition created with \code{ellmer::tool()}.
 }
 \usage{
-tool_run_bash(command)
+tool_run_bash(command, timeout_seconds = NULL)
 }
 \arguments{
 \item{command}{The shell command to run.}
+
+\item{timeout_seconds}{Seconds before the command is stopped.}
 }
 \value{
 The command's output as one string, with standard error after a
-\verb{[stderr]} line. A command that exits with a non-zero status is reported
-to the model as a failed tool call, with its status and output.
+\verb{[stderr]} line. When the command exits with a non-zero status or is
+stopped, an \link[ellmer:ContentToolResult]{ellmer::ContentToolResult} whose \code{error} says so and holds
+the output so far; the model sees a failed tool call.
+
+In an agent, a long result is saved as its \link{ContextPolicy} says, and the
+model sees the beginning, the end and a reference to the rest. Otherwise
+the middle of an output over 32 KB is left out.
 }
 \description{
 A tool that runs a shell command and returns its output. The model can run
-any command your user account can, and nothing is sandboxed. Commands time
-out after 30 seconds. The default permissions deny this tool; allow it with
-\code{bash = TRUE} in \code{\link[=Permissions]{Permissions()}}.
+any command your user account can, and nothing is sandboxed. The default
+permissions deny this tool; allow it with \code{bash = TRUE} in \code{\link[=Permissions]{Permissions()}}.
+
+A command is stopped after 30 seconds, or after the time the model asks for,
+up to 10 minutes. Set your own limits with \code{\link[=tools_code]{tools_code()}}. Your R session
+waits while the command runs.
 
 The command doesn't inherit your environment variables. It gets the
 variables that locate programs, libraries, locales and temporary files. To

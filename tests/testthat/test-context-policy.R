@@ -331,7 +331,8 @@ test_that("post-tool hooks inspect original offloaded results", {
 test_that("tool-result previews render bounded slices", {
   character_value <- c(
     strrep("a", 1000),
-    rep("tail should not be rendered", 100000)
+    rep("middle should not be rendered", 100000),
+    strrep("z", 1000)
   )
   nested_value <- rep(
     list(list(payload = strrep("nested", 1000))),
@@ -344,18 +345,20 @@ test_that("tool-result previews render bounded slices", {
     class = "data.frame"
   )
 
-  character_preview <- tool_result_preview(character_value, max_chars = 64L)
+  character_preview <- tool_result_preview(character_value, max_chars = 400L)
   nested_preview <- tool_result_preview(nested_value, max_chars = 256L)
   frame_preview <- tool_result_preview(wide_frame, max_chars = 256L)
 
-  expect_match(character_preview, "^a+")
-  expect_no_match(
+  # The beginning, the end, and where to read on from.
+  expect_match(
     character_preview,
-    "tail should not be rendered",
-    fixed = TRUE
+    paste0(
+      "^a{150}\n\\[\\.\\.\\. 3001701 characters left out here, ",
+      "from offset 150 \\.\\.\\.\\]\nz{150}$"
+    )
   )
-  expect_match(character_preview, "[preview truncated]", fixed = TRUE)
-  expect_lte(nchar(character_preview), 84L)
+  expect_lte(nchar(character_preview), 400L)
+  expect_identical(tool_result_preview(c("a", NA, "b"), 10L), "a\nNA\nb")
   expect_lte(nchar(nested_preview), 276L)
   expect_lte(nchar(frame_preview), 276L)
 })
@@ -1244,6 +1247,37 @@ test_that("tool_result_reference() finds a result saved outside the context", {
   expect_null(tool_result_reference(ellmer::ContentToolResult("small")))
   expect_null(tool_result_reference(list(placeholder)))
   expect_null(tool_result_reference(NA_character_))
+})
+
+test_that("a saved result is found when its preview shows other references", {
+  other <- tool_result_uri(
+    paste0("result_", strrep("a", 64)),
+    strrep("b", 64)
+  )
+  tool <- ellmer::tool(
+    fun = function() paste(c(other, rep("row", 3000), other), collapse = "\n"),
+    name = "large_result",
+    description = "Return a large test value.",
+    annotations = ellmer::tool_annotations(
+      read_only_hint = TRUE,
+      open_world_hint = FALSE
+    )
+  )
+  agent <- Agent$new(
+    chat = create_mock_chat(),
+    tools = list(tool),
+    context_policy = ContextPolicy(
+      max_tokens = NULL,
+      max_tool_result_bytes = 32,
+      offload_dir = withr::local_tempdir()
+    )
+  )
+
+  placeholder <- agent$get_tools()$large_result()
+  reference <- tool_result_reference(placeholder)
+
+  expect_no_match(reference, other, fixed = TRUE)
+  expect_match(agent$resolve_tool_result(reference), "row\nrow", fixed = TRUE)
 })
 
 test_that("restore_tool_result() puts back an offloaded value, error or contents", {

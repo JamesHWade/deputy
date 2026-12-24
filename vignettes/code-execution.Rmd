@@ -51,9 +51,9 @@ the agent under an account that can't read them, or use a sandbox.
 
 ## One-off R code
 
-`tool_run_r_code` runs each snippet in a fresh R process started with callr,
-with a 30-second timeout, and returns the printed output and result. Enable
-it with `r_code = TRUE`:
+`tool_run_r_code` runs each snippet in a fresh R process and returns the
+printed output, messages, warnings and result. Enable it with
+`r_code = TRUE`:
 
 ```{r}
 library(deputy)
@@ -68,6 +68,14 @@ agent$run_sync("How many rows of mtcars have more than 4 cylinders?")
 
 `tool_run_bash` does the same for shell commands and needs `bash = TRUE`.
 Nothing carries over between calls, so the model has to reload data each time.
+
+A call is stopped after 30 seconds, and the model gets the output so far. It
+can ask for more time, up to 10 minutes. Your R session waits while the code
+runs, so set lower limits in an app other people use:
+
+```{r}
+tools_code(timeout = 10, max_timeout = 60)
+```
 
 ## A persistent R session
 

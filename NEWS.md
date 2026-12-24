@@ -419,6 +419,24 @@
   path or URL, so a model could make the tool read a local file or fetch a
   URL. The `RSession` tool bridge now reads its messages as JSON text only.
 
+* The built-in file and code tools say what they left out and how to get it.
+  `read_file` numbers lines, reads a range with `start_line` and `max_lines`,
+  returns at most 2,000 lines or 32 KB, and refuses binary files.
+  `list_files`, `glob_files` and `grep_files` say when they were cut and how to
+  narrow the call. `run_bash` and `run_r_code` let the model set
+  `timeout_seconds`, up to a `max_timeout` you choose in `tools_code()`,
+  `tools_all()` or `tools_preset()`; a stopped or failed call returns the
+  output so far, and `run_r_code` also returns messages and warnings. The
+  preview of a saved result shows its end as well as its beginning (#330).
+
+* Code that calls these tools directly needs changes. `tool_read_file()`
+  returns numbered lines, and one string for a PDF instead of a list.
+  `tool_run_bash()` and `tool_run_r_code()` return an
+  `ellmer::ContentToolResult` with an `error` when the code fails or is
+  stopped, instead of signaling an error. Settle pending approvals and queued
+  jobs that use built-in tools before you upgrade: the tools' definitions
+  changed, so saved ones no longer match (#330).
+
 * `AgentResult` has an `ending`: a `RunEnding` value that says how the run
   ended and holds only what that ending has. `RunEndingAnswered()`,
   `RunEndingStopped()` (who stopped it and the reason they gave),

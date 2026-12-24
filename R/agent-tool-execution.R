@@ -200,7 +200,18 @@ deputy_agent_tool_execution_methods <- function(self = NULL, private = NULL) {
         exact = TRUE
       )
       if (is.function(workspace_runner)) {
-        return(workspace_runner(arguments, private$.working_dir))
+        return(workspace_runner(
+          arguments,
+          private$.working_dir,
+          saves_results = !is.null(
+            private$.context_policy$max_tool_result_bytes
+          ),
+          seconds_left = run_seconds_left(
+            private,
+            private$current_usage_limits
+          ) %||%
+            Inf
+        ))
       }
       write_root <- private$execution_write_root(execution_id)
       if (!is.null(write_root)) {

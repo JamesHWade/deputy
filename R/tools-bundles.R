@@ -54,6 +54,10 @@ tools_file <- function() {
 #'   match in either case, so `"HTTPS_PROXY"` passes `https_proxy` too.
 #'   `"inherit"` passes your whole environment, including every key it
 #'   holds.
+#' @param timeout Seconds before a call is stopped when the model doesn't say.
+#' @param max_timeout The most seconds the model can ask for. Your R session
+#'   waits while a call runs, so choose a low limit in a Shiny app, or use
+#'   [RSession], which doesn't block.
 #'
 #' @return A list of tools.
 #'
@@ -68,14 +72,22 @@ tools_file <- function() {
 #'
 #' @seealso [tool_run_r_code], [tool_run_bash]
 #' @export
-tools_code <- function(env = NULL) {
-  if (is.null(env)) {
-    return(list(tool_run_r_code, tool_run_bash))
-  }
+tools_code <- function(
+  env = NULL,
+  timeout = min(30, max_timeout),
+  max_timeout = 600
+) {
   env <- check_subprocess_env(env)
+  max_timeout <- validate_positive_timeout(max_timeout, "max_timeout")
+  timeout <- validate_positive_timeout(timeout, "timeout")
+  if (timeout > max_timeout) {
+    abort_deputy(
+      "{.arg timeout} must not be more than {.arg max_timeout} ({max_timeout})."
+    )
+  }
   list(
-    new_tool_run_r_code(env),
-    new_tool_run_bash(env)
+    new_tool_run_r_code(env, timeout, max_timeout),
+    new_tool_run_bash(env, timeout, max_timeout)
   )
 }
 
@@ -250,8 +262,12 @@ get_provider_name <- function(chat) {
 #' }
 #'
 #' @export
-tools_all <- function(env = NULL) {
-  code <- tools_code(env)
+tools_all <- function(
+  env = NULL,
+  timeout = min(30, max_timeout),
+  max_timeout = 600
+) {
+  code <- tools_code(env, timeout, max_timeout)
   list(
     tool_read_file,
     tool_read_markdown,
@@ -309,25 +325,29 @@ ToolPresets <- c("minimal", "standard", "dev", "data", "full")
 #'   tools = tools_preset("standard")
 #' )
 #'
-#' # Data analysis with R code
+#' # Data analysis with R code that may take up to two minutes
 #' agent <- Agent$new(
 #'   chat = ellmer::chat("openai/gpt-6.2-sol"),
-#'   tools = tools_preset("data"),
+#'   tools = tools_preset("data", max_timeout = 120),
 #'   permissions = Permissions(r_code = TRUE)
 #' )
 #' }
 #'
 #' @seealso [tools_file()], [tools_code()], [tools_data()], [tools_all()]
 #' @export
-tools_preset <- function(name, env = NULL) {
+tools_preset <- function(
+  name,
+  env = NULL,
+  timeout = min(30, max_timeout),
+  max_timeout = 600
+) {
   if (!name %in% ToolPresets) {
     cli_abort(c(
       "Unknown tool preset: {.val {name}}",
       "i" = "Available presets: {.val {ToolPresets}}"
     ))
   }
-  # The code tools, started with `env` (see tools_code()).
-  code <- tools_code(env)
+  code <- tools_code(env, timeout, max_timeout)
   run_r_code <- code[[1]]
   run_bash <- code[[2]]
 
@@ -359,6 +379,6 @@ tools_preset <- function(name, env = NULL) {
       tool_read_csv,
       run_r_code
     ),
-    full = tools_all(env)
+    full = tools_all(env, timeout, max_timeout)
   )
 }
