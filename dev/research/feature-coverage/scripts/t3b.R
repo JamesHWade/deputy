@@ -1,0 +1,15 @@
+source(file.path(Sys.getenv("RR"),"helpers.R"))
+mkd <- function() tool(function(x) {hits <<- hits+1; "ran"}, "d", arguments=list(x=type_string()), name="danger", annotations=tool_annotations(destructive_hint=TRUE,read_only_hint=FALSE))
+hits <- 0
+u <- list(type="tool_use",id="t",name="danger",input=list(x="1"))
+sse <- mock(list(list(sse=cl_sse(list(u),"tool_use")), list(sse=cl_sse(list(list(type="text",text="ok"))))))
+h("control: run_sync on the same readonly agent")
+a <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=sse$url), tools=list(mkd()), permissions=permissions_readonly())
+r <- try_(a$run_sync("go")); cat("hits:",hits," stop:",r$stop_reason,"\n"); q <- sse$reqs(); j(q[[length(q)]]$json$messages[[3]],400); sse$stop()
+h("plan mode + PreToolUse deny hook, parallel_chat")
+js <- function(content,stop) list(json=list(id="m",type="message",role="assistant",model="claude-opus-5-5",stop_reason=stop,usage=list(input_tokens=10,output_tokens=5),content=content))
+s <- mock(list(js(list(u),"tool_use"), js(list(list(type="text",text="ok")),"end_turn")))
+hits <- 0; hk <- 0
+a <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=s$url), tools=list(mkd()), permissions=permissions_full())
+a$add_hook(HookMatcher("PreToolUse", callback=function(...) {hk <<- hk+1; HookResultPreToolUse(permission="deny",reason="no")}))
+x <- try_(parallel_chat(a, list("go"))); cat("hits:",hits," hook calls:",hk,"\n"); q <- s$reqs(); j(q[[2]]$json$messages[[3]],300); s$stop()

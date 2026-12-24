@@ -1,0 +1,18 @@
+source(file.path(Sys.getenv("RR"),"helpers.R"))
+up <- function(id,mt) ContentUploaded(uri=id, mime_type=mt)
+cit <- list(list(type="char_location",cited_text="abc",document_index=0,document_title="D",start_char_index=0,end_char_index=3))
+wcit <- list(list(type="web_search_result_location",url="https://e.x",title="T",encrypted_index="ENC",cited_text="abc"))
+h("Claude: uploads + PDF + document in; citations out; second turn")
+s <- mock(list(list(sse=cl_sse(list(list(type="server_tool_use",id="srv",name="web_search",input=list(query="q")), list(type="web_search_tool_result",tool_use_id="srv",content=list(list(type="web_search_result",url="https://e.x",title="T",encrypted_content="EC"))), list(type="text",text="cited web",citations=wcit), list(type="text",text="cited doc",citations=cit)))), list(sse=cl_sse(list(list(type="text",text="second"))))))
+a <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=s$url), tools=list(claude_tool_web_search()), permissions=Permissions(web=TRUE,tool_allowlist="web_search"))
+r <- try_(a$chat(up("file_abc","application/pdf"), up("file_img","image/png"), up("file_csv","text/csv"), ContentPDF(type="application/pdf",data="AAAA",filename="a.pdf"), "hi", echo="none"))
+cat("reply:",r,"\n"); print(vapply(a$last_turn()@contents, function(x) class(x)[1], ""))
+f <- tempfile(fileext=".rds"); try_(suppressMessages(a$save_session(f)))
+a2 <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=s$url), tools=list(claude_tool_web_search()), permissions=Permissions(web=TRUE,tool_allowlist="web_search")); try_(a2$load_session(f))
+print(vapply(a2$last_turn()@contents, function(x) class(x)[1], "")); 
+r <- try_(a2$run_sync("again")); q <- s$reqs(); q <- Filter(function(x) grepl("messages$",x$path), q); cat("requests:",length(q),"\n")
+cat("first user: "); j(q[[1]]$json$messages[[1]]$content, 900); cat("replayed after load: "); j(q[[2]]$json$messages[[1]]$content, 700); j(q[[2]]$json$messages[[2]]$content, 900)
+h("context fork of same turns"); fk <- try_(ContextFork(owner_id=a2$agent_id %||% "o",conversation_id="c",branch_id="b",revision="1",fork_point=2L,turns=a2$get_turns()[1:2]))
+if(!is.null(fk)) {print(fk$omissions); j(fk$projection,900)}
+h("context estimate of an upload"); e <- getFromNamespace("estimate_content_tokens","deputy"); print(try_(e(up("file_abc","application/pdf")))); print(try_(e(ContentPDF(type="application/pdf",data=strrep("A",4e5),filename="a.pdf"))))
+s$stop()

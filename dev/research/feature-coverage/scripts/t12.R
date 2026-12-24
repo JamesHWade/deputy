@@ -1,0 +1,10 @@
+source(file.path(Sys.getenv("RR"),"helpers.R"))
+h("web search through deputy: events, hooks, tool count"); hk <- 0
+s <- mock(list(list(sse=cl_sse(list(list(type="server_tool_use",id="srv",name="web_search",input=list(query="q")), list(type="web_search_tool_result",tool_use_id="srv",content=list(list(type="web_search_result",url="https://e.x",title="T",encrypted_content="EC"))), list(type="text",text="ok"))))))
+a <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=s$url), tools=list(claude_tool_web_search()), permissions=Permissions(web=TRUE,tool_allowlist="web_search"), usage_limits=UsageLimits(max_tool_calls=0+1))
+a$add_hook(HookMatcher("PreToolUse", callback=function(...) {hk <<- hk+1; NULL}))
+r <- try_(a$run_sync("x")); cat(r$stop_reason,"tool_calls:",r$usage$tool_calls,"hooks:",hk,"\n"); for(e in r$events) if(e$type=="content") cat(class(e$content)[1],"\n"); j(s$reqs()[[length(s$reqs())]]$json$tools); s$stop()
+h("tool_choice stays when deputy removes tools"); s <- mock(list(list(sse=cl_sse(list(list(type="tool_use",id="u",name="t1",input=list(x="1"))),"tool_use")), list(sse=cl_sse(list(list(type="text",text="answer"))))))
+t1 <- tool(function(x="") "ok","d",arguments=list(x=type_string()),name="t1",annotations=tool_annotations(read_only_hint=TRUE))
+a <- Agent$new(chat=chat_anthropic(model="claude-opus-5-5",base_url=s$url,api_args=list(tool_choice=list(type="auto",disable_parallel_tool_use=TRUE))), tools=list(t1), permissions=permissions_readonly()); r <- try_(a$run_sync("go", usage_limits=UsageLimits(max_requests=1,on_exceed="wrap_up"))); q <- s$reqs(); q <- Filter(function(x) grepl("/messages$",x$path),q); j(q[[length(q)]]$json[c("tool_choice")]); cat("tools present:", length(q[[length(q)]]$json$tools),"\n"); s$stop()
+h("retained history of uploads and citations"); f <- getFromNamespace("inspection_record_turn","deputy"); x <- try_(f(AssistantTurn(list(ContentCitation(source=NULL,grounded_span="a",cited_quote="b",extra=list(encrypted_index="E")),ContentThinking("t",extra=list(signature="S")))))); j(x,600); x <- try_(f(UserTurn(list(ContentUploaded(uri="file_1",mime_type="application/pdf"))))); j(x,400)
