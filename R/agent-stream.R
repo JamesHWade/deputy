@@ -63,6 +63,10 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
       }
       force(structured)
       force(extraction)
+      check_structured_type(
+        (structured %||% extraction)$type %||% stream_type,
+        private$.chat
+      )
       limits <- normalize_usage_limits(limits)
       state <- private$new_run_state()
       private$hold_unstarted_run(state)

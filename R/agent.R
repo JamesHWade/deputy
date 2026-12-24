@@ -838,9 +838,11 @@ Agent <- R6::R6Class(
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
     #'   as `NA`, ends the run with an error.
-    #' @param max_corrections How many times to ask the model to fix a rejected
-    #'   value. Defaults to 0. If the value is still rejected, the run errors.
-    #'   Every attempt counts toward the run's limits.
+    #' @param max_corrections How many times to ask the model to fix a value that
+    #'   `validate` rejected, or a reply that isn't valid JSON. Defaults to 0:
+    #'   most providers hold the model to `type`, so corrections are for the
+    #'   rules in your own `validate`. If the last attempt is rejected too, the
+    #'   run errors. Every attempt counts toward the run's limits.
     run = function(
       task,
       usage_limits = NULL,
@@ -886,9 +888,11 @@ Agent <- R6::R6Class(
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
     #'   as `NA`, ends the run with an error.
-    #' @param max_corrections How many times to ask the model to fix a rejected
-    #'   value. Defaults to 0. If the value is still rejected, the run errors.
-    #'   Every attempt counts toward the run's limits.
+    #' @param max_corrections How many times to ask the model to fix a value that
+    #'   `validate` rejected, or a reply that isn't valid JSON. Defaults to 0:
+    #'   most providers hold the model to `type`, so corrections are for the
+    #'   rules in your own `validate`. If the last attempt is rejected too, the
+    #'   run errors. Every attempt counts toward the run's limits.
     run_sync = function(
       task,
       usage_limits = NULL,
@@ -998,9 +1002,11 @@ Agent <- R6::R6Class(
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
     #'   as `NA`, ends the run with an error.
-    #' @param max_corrections How many times to ask the model to fix a rejected
-    #'   value. Defaults to 0. If the value is still rejected, the run errors.
-    #'   Every attempt counts toward the usage limits.
+    #' @param max_corrections How many times to ask the model to fix a value that
+    #'   `validate` rejected, or a reply that isn't valid JSON. Defaults to 0:
+    #'   most providers hold the model to `type`, so corrections are for the
+    #'   rules in your own `validate`. If the last attempt is rejected too, the
+    #'   run errors. Every attempt counts toward the usage limits.
     chat_structured = function(
       ...,
       type,
@@ -1035,9 +1041,11 @@ Agent <- R6::R6Class(
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
     #'   as `NA`, ends the run with an error.
-    #' @param max_corrections How many times to ask the model to fix a rejected
-    #'   value. Defaults to 0. If the value is still rejected, the run errors.
-    #'   Every attempt counts toward the usage limits.
+    #' @param max_corrections How many times to ask the model to fix a value that
+    #'   `validate` rejected, or a reply that isn't valid JSON. Defaults to 0:
+    #'   most providers hold the model to `type`, so corrections are for the
+    #'   rules in your own `validate`. If the last attempt is rejected too, the
+    #'   run errors. Every attempt counts toward the usage limits.
     chat_structured_async = function(
       ...,
       type,
@@ -2360,9 +2368,11 @@ Agent <- R6::R6Class(
     #'   `TRUE` to accept it, or `FALSE` or a message to reject it; a message is
     #'   sent to the model as feedback. An error or any other return value, such
     #'   as `NA`, ends the run with an error.
-    #' @param max_corrections How many times to ask the model to fix a rejected
-    #'   value. Defaults to 0. If the value is still rejected, the run errors.
-    #'   Every attempt counts toward the run's limits.
+    #' @param max_corrections How many times to ask the model to fix a value that
+    #'   `validate` rejected, or a reply that isn't valid JSON. Defaults to 0:
+    #'   most providers hold the model to `type`, so corrections are for the
+    #'   rules in your own `validate`. If the last attempt is rejected too, the
+    #'   run errors. Every attempt counts toward the run's limits.
     run_async = function(
       task,
       usage_limits = NULL,

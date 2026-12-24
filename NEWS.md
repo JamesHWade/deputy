@@ -473,6 +473,13 @@
   a promise of that run's `AgentResult`. It resolves when the run has
   finished, however it ended, and is rejected when the run could not start.
 
+* A run with a `type` that allows properties it doesn't list now stops with an
+  error before it sends anything, on the Claude models that can't return them:
+  Opus and Sonnet from 5.5, and Fable and Mythos from 5.1. The run used to do
+  all its work and then fail at its last request. List every property, or use
+  an array of name and value pairs. Older Claude models, Bedrock and gateways
+  work as before (#334).
+
 * `$interrupt()` called after `$stream_async()` but before the stream is first
   read now stops the run when it starts. It was ignored, and the run started.
 
