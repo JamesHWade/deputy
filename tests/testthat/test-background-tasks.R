@@ -2363,3 +2363,44 @@ test_that("a background task's tool calls show as activity on the call that star
   expect_false(any(vapply(context, is_activity_content, logical(1))))
   expect_identical(lead$background_tasks()$state, "completed")
 })
+
+test_that("a task beside background starts gets what they can't use", {
+  look <- lapply(1:5, function(i) {
+    runtime_tool_calls_reply(list(tool_call("look", list(page = i))))
+  })
+  setup <- background_setup(
+    list(
+      lead = list(
+        runtime_tool_calls_reply(list(
+          tool_call("ask_reviewer", list(task = "Read five pages.")),
+          start_call("analyst"),
+          start_call("analyst", id = "start_again")
+        )),
+        runtime_reply("All done.")
+      ),
+      analyst = list(runtime_reply("The analyst says 4.2.")),
+      reviewer = c(look, list(runtime_reply("Read them all.")))
+    ),
+    reviewer_tools = list(ellmer::tool(
+      function(page) paste("Page", page),
+      name = "look",
+      description = "Look",
+      arguments = list(page = ellmer::type_number())
+    )),
+    lead_limits = UsageLimits(max_requests = 13),
+    task_limits = UsageLimits(max_requests = 1, on_exceed = "stop")
+  )
+  setup$lead$register_tool(delegation_tool(
+    setup$lead,
+    setup$handles[["reviewer"]],
+    "ask_reviewer",
+    "Ask the reviewer",
+    UsageLimits(max_requests = 8)
+  ))
+  setup$lead$run_sync("go")
+  results <- model_tool_results(setup$server)
+  expect_match(results[["call_ask_reviewer"]], "Read them all.", fixed = TRUE)
+  expect_match(results[["start_analyst"]], "task_id", fixed = TRUE)
+  expect_match(results[["start_again"]], "task_id", fixed = TRUE)
+  expect_background_idle(setup)
+})

@@ -174,6 +174,8 @@ on_request_check_tool <- function(tool) {
     "runs on the provider's servers, so deputy cannot call it"
   } else if (!is.null(on_request_catalog_of(tool))) {
     "already looks up other tools"
+  } else if (is_skill_loader(runtime_source_tool(tool))) {
+    "lists the skills on offer, which the model must see to use one"
   } else if (name %in% on_request_names) {
     "has a name that {.fn tools_on_request} uses"
   } else if (

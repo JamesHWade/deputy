@@ -1042,6 +1042,11 @@ test_that("tools_on_request() refuses tools it cannot stand in for", {
     ),
     "asks a person" = tools_interactive()[[1L]],
     "looks up other tools" = tools_on_request(list(tool))$call_tool,
+    "lists the skills on offer" = skills_on_request(Skill(
+      name = "tables",
+      description = "Makes tables.",
+      prompt = "Use gt."
+    ))[[1L]],
     "has a name that" = lookup_tool("call_tool", "A.", function() 1, list()),
     "reserved" = lookup_tool(
       "deputy_read_tool_result",
