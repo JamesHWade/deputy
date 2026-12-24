@@ -4,6 +4,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
   list(
     # Callback for tool requests (permission checking + hooks)
     handle_tool_request = function(request) {
+      request <- on_request_view(request, private$.chat$get_tools())
       # Validate and extract request data safely
       extracted <- private$extract_tool_request_data(request)
       if (!is.null(extracted$tool_identity_error)) {
@@ -136,6 +137,11 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # after the stop is not put to the permission policy or to any hook.
       if (isTRUE(private$should_stop)) {
         refuse_not_run("The run was stopped.")
+      }
+
+      # A call the model has to correct is not put to them either.
+      if (!is.null(extracted$call_problem)) {
+        ellmer::tool_reject(extracted$call_problem)
       }
 
       context <- private$hook_context(
@@ -412,6 +418,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
       # Kept for a run stopped before ellmer stores the round's results
       # (retain_settled_tool_results()).
       remember_settled_result(private$current_run_state, result)
+      result <- on_request_view_content(result, private$.chat$get_tools())
       # Validate and extract tool result data safely
       # ContentToolResult (S7) has: value, error, extra, request
       # request is ContentToolRequest with: id, name, arguments, tool, extra
@@ -641,6 +648,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         ))
       }
 
+      registered <- private$.chat$get_tools()
+      request <- on_request_view(request, registered)
+
       # Extract from S7 object with error handling
       # Tool name
       request_name <- read_tool_request_name(request)
@@ -664,7 +674,7 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
 
       # Resolve annotations from the registered executable. Providers may omit
       # the tool object or attach a stale copy to the request.
-      registered_tool <- private$.chat$get_tools()[[tool_name]]
+      registered_tool <- callable_tools(registered)[[tool_name]]
       metadata <- if (is.null(registered_tool)) {
         NULL
       } else {
@@ -711,7 +721,9 @@ deputy_agent_tool_callbacks_methods <- function(self = NULL, private = NULL) {
         native_tool = !is.null(registered_tool) &&
           is_native_tool(registered_tool),
         provider_tool_call_id = provider_tool_call_id,
-        tool_identity_error = tool_identity_error
+        tool_identity_error = tool_identity_error,
+        called_through = called_on_request(request),
+        call_problem = on_request_problem(request, registered)
       )
     },
 

@@ -193,6 +193,7 @@ handback_call_label <- function(request) {
   if (!inherits(request, "ellmer::ContentToolRequest")) {
     return("a tool")
   }
+  request <- on_request_view(request)
   arguments <- request@arguments
   shown <- if (is.list(arguments) && length(arguments)) {
     values <- vapply(

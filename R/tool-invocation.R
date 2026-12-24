@@ -99,6 +99,7 @@ r_session_tool_context <- function() {
 
 r_session_tool_record_context <- function(record) {
   fields <- list(
+    called_through = record$called_through,
     parent_tool_call_id = record$parent_tool_call_id,
     r_session_execution_id = record$r_session_execution_id,
     r_session_generation = record$r_session_generation

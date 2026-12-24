@@ -845,10 +845,22 @@ register_tool_observer <- function(agent, phase, callback) {
   private <- agent$.__enclos_env__$private
   method <- paste0("on_tool_", phase)
   field <- paste0(".tool_", phase, "_observers")
-  remove <- private$.chat[[method]](callback)
+  # With the callback's own arguments, so ellmer checks them as it always does.
+  content <- rlang::sym(phase)
+  observer <- rlang::new_function(
+    formals(callback),
+    rlang::expr({
+      !!content <- on_request_view_content(
+        !!content,
+        private$.chat$get_tools()
+      )
+      callback(!!content)
+    })
+  )
+  remove <- private$.chat[[method]](observer)
   private$.tool_observer_id <- private$.tool_observer_id + 1L
   id <- as.character(private$.tool_observer_id)
-  private[[field]][[id]] <- callback
+  private[[field]][[id]] <- observer
   private$.tool_observer_removers[[id]] <- remove
   function() {
     check_conversation_lease(agent, NULL)

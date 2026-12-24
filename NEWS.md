@@ -21,6 +21,12 @@
   Console, because no release has the feature yet. See
   `vignette("code-execution")` (#187).
 
+* `tools_on_request()` keeps a long list of tools, such as an MCP server's, out
+  of every model request. The model gets `search_tools` and `call_tool`, and
+  looks a tool up when it needs one. Deputy checks the arguments and treats the
+  call as the tool it names, so permissions, hooks, limits, tool cards and events
+  see the real tool. See `vignette("tools")` (#327).
+
 * A stream that shows its subagents' tool calls reads the subagents' turns
   about five times faster: a turn is rewritten only when it holds an error that
   needs it. The turns are read at each step of the stream, so with several

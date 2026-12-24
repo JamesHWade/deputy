@@ -323,6 +323,7 @@ Agent <- R6::R6Class(
 
           # Rebind all tools to this Agent's runtime authority, including tools
           # configured on the supplied Chat before Agent construction.
+          check_on_request_tools(c(backend_tools, tools))
           private$check_trusted_tools(c(backend_tools, tools))
           wrapped <- lapply(c(backend_tools, tools), private$adapt_tool)
           private$.chat$set_tools(wrapped)
@@ -1269,9 +1270,13 @@ Agent <- R6::R6Class(
       notes <- note_split(split$turns, private$.notes$filter)
       offset <- length(private$.conversation_state$retained_turns()) +
         length(private$.chat$get_turns())
+      turns <- on_request_restore_turns(
+        notes$turns,
+        private$.chat$get_tools()
+      )
       private$.chat$add_turn(
-        notes$turns[[1L]],
-        notes$turns[[2L]],
+        turns[[1L]],
+        turns[[2L]],
         log_tokens = log_tokens
       )
       shift <- function(overlay) {
@@ -1371,7 +1376,10 @@ Agent <- R6::R6Class(
           cli_abort("{.arg {name}} must be TRUE or FALSE")
         }
       }
-      turns <- portable_tool_errors(private$transcript_turns())
+      turns <- on_request_view_turns(
+        portable_tool_errors(private$transcript_turns()),
+        private$.chat$get_tools()
+      )
       if (activity) {
         turns <- overlay_merge(turns, private$.activity_overlay)
       }
@@ -1421,7 +1429,10 @@ Agent <- R6::R6Class(
       # model.
       split <- activity_split(value)
       notes <- note_split(split$turns, private$.notes$filter)
-      private$.conversation_state$replace(private$.chat, notes$turns)
+      private$.conversation_state$replace(
+        private$.chat,
+        on_request_restore_turns(notes$turns, private$.chat$get_tools())
+      )
       # An emptied conversation is a new one: shinychat's "new chat" and
       # deleting the open conversation both end here, and neither tells the
       # host's callbacks. Keeping the old ID would file subagents started
@@ -1505,6 +1516,7 @@ Agent <- R6::R6Class(
       check_conversation_lease(self, NULL)
       had_result_reader <- isTRUE(private$.tool_result_reader_registered)
       tools <- validate_tool_batch(tools, preserve_reader = TRUE)
+      check_on_request_tools(tools)
       private$check_trusted_tools(tools)
       wrapped <- lapply(tools, private$adapt_tool)
       if (had_result_reader) {
@@ -1650,6 +1662,7 @@ Agent <- R6::R6Class(
       tools <- validate_tool_batch(tools, existing, replace = replace)
       merged <- existing
       merged[names(tools)] <- tools
+      check_on_request_tools(merged)
       private$check_trusted_tools(merged)
       wrapped <- lapply(tools, private$adapt_tool)
       existing[names(wrapped)] <- wrapped
@@ -1732,7 +1745,10 @@ Agent <- R6::R6Class(
       } else {
         overlay_merge_turn(
           overlay_merge_turn(
-            found$turn,
+            on_request_view_turns(
+              list(found$turn),
+              private$.chat$get_tools()
+            )[[1L]],
             found$position,
             private$.activity_overlay
           ),

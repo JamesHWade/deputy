@@ -88,6 +88,12 @@ _Avoid_: snapshot, save point
 A function exposed to the model, carrying a description and annotations that declare its effects.
 _Avoid_: function, capability, action
 
+**Tool on request**:
+A tool the model isn't shown until it searches for it, given to
+`tools_on_request()`. The model calls it through `call_tool`; everyone else sees
+a call to the tool itself (ADR-0041).
+_Avoid_: deferred tool, hidden tool, dynamic tool, catalog
+
 **Tool annotation**:
 A declaration of a tool's effects — whether it reads only, destroys, reaches outside the workspace, or is safe to retry. Annotations are what permissions reason about; they describe the tool, not the caller.
 _Avoid_: tool metadata, hints, flags

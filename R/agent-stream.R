@@ -682,7 +682,10 @@ governed_run_stream <- coro::async_generator(function(
         chunk
       )
 
-      coro::yield(mark_not_run_result(private$current_run_state, chunk))
+      coro::yield(on_request_view_content(
+        mark_not_run_result(private$current_run_state, chunk),
+        private$.chat$get_tools()
+      ))
       if (!isTRUE(is_generator)) {
         break
       }
@@ -713,7 +716,10 @@ governed_run_stream <- coro::async_generator(function(
     # answer.
     if (identical(stream_mode, "content")) {
       for (result in stream_owed_tool_results(stream_state, kept)) {
-        coro::yield(result)
+        coro::yield(on_request_view_content(
+          result,
+          private$.chat$get_tools()
+        ))
       }
     }
     # A run about to answer without tools lets its background tasks wrap up

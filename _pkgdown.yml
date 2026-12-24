@@ -123,6 +123,7 @@ reference:
   desc: Tools for files, data, the web and code, and presets that bundle them.
   contents:
   - tools_preset
+  - tools_on_request
   - tools_file
   - tools_code
   - tools_data

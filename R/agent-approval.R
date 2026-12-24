@@ -87,7 +87,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         },
         session = session,
         tools = private$.approval_tools %||%
-          lapply(private$.chat$get_tools(), approval_tool_fingerprint),
+          lapply(
+            callable_tools(private$.chat$get_tools()),
+            approval_tool_fingerprint
+          ),
         working_dir = private$.working_dir,
         decision = NULL
       )
@@ -284,9 +287,13 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         class = "ellmer::AssistantTurn",
         props = list(contents = list(pending))
       )
+      registered <- private$.chat$get_tools()
       request <- ellmer::contents_replay(
         turn_record,
-        tools = private$.chat$get_tools()
+        tools = c(
+          registered,
+          lapply(on_request_tools(registered), private$adapt_tool)
+        )
       )@contents[[1L]]
       private$.approval_grant <- tool_request_signature(
         request@name,
@@ -383,7 +390,10 @@ deputy_agent_approval_methods <- function(self = NULL, private = NULL) {
         }
       })
       turns[[length(turns)]] <- last
-      private$.chat$set_turns(c(turns, list(result_turn)))
+      private$.chat$set_turns(on_request_restore_turns(
+        c(turns, list(result_turn)),
+        registered
+      ))
       private$commit_approval_state("continuing")
       invisible(NULL)
     }
@@ -449,7 +459,9 @@ approval_resume <- function(
       "Reattach a permission callback before resuming this approval."
     )
   }
-  tool <- private$.chat$get_tools()[[record$pending$request$props$name]]
+  tool <- callable_tools(private$.chat$get_tools())[[
+    record$pending$request$props$name
+  ]]
   if (
     is.null(tool) ||
       isTRUE(tool@convert) ||

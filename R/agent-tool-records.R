@@ -107,6 +107,7 @@ deputy_agent_tool_records_methods <- function(self = NULL, private = NULL) {
 
       record <- records[[index]]
       for (field in c(
+        "called_through",
         "parent_tool_call_id",
         "r_session_execution_id",
         "r_session_generation"

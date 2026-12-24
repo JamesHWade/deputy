@@ -171,6 +171,66 @@ and which defaults Deputy will assume, without running it:
 tool_metadata(uppercase)
 ```
 
+## Many tools
+
+The model reads every registered tool's description and arguments on every
+request. A few dozen tools can cost thousands of tokens each time, and the model
+picks the right one less often. `tools_on_request()` keeps them out of the list
+until the model looks for them:
+
+```{r}
+agent <- Agent$new(
+  chat = ellmer::chat("anthropic/claude-sonnet-5-5"),
+  tools = c(
+    tools_file(), # needed in most conversations
+    tools_on_request(c(crm_tools, tools_mcp(servers = "github")))
+  )
+)
+```
+
+The model gets two tools in place of the list. `search_tools` finds tools by the
+words in their names and descriptions and returns their arguments. `call_tool`
+calls one by name. Nothing is added to the tool list along the way, so the
+provider's prompt cache stays valid.
+
+```{r on-request, eval = TRUE}
+on_request <- tools_on_request(list(uppercase, tool_read_csv, tool_glob_files))
+cat(jsonlite::prettify(on_request$search_tools("read a table")))
+```
+
+A call through `call_tool` is a call to the tool it names. Permissions, hooks,
+limits, tool cards and events all use that tool's name, arguments and
+annotations, so rules you already have keep working:
+
+- `tool_denylist = "refund_order"` stops `refund_order` whether it is registered
+  or looked up. The model can still find a denied tool, but not call it.
+- In read-only mode, looked-up tools need the same `tool_allowlist` entries as
+  registered ones. `search_tools` needs none.
+- Events and hook contexts have `called_through = "call_tool"` when a call came
+  this way. `$get_context_turns()` shows the `call_tool` request the model made.
+
+Deputy checks the arguments before the tool runs. If one is missing or has the
+wrong type, the model is told which and can try again.
+
+Looking a tool up isn't free: a search counts as a tool call and usually takes
+one more model request, and a model that doesn't search may miss a tool it
+needs. So:
+
+- With fewer than about 20 tools, register them all. Google suggests this for a
+  stable set of fewer than 20, and OpenAI suggests showing the model fewer than
+  20 at the start of a turn.
+- With more than 30 to 50, look most of them up. Anthropic reports that Claude
+  chooses less accurately beyond that, and suggests search once definitions
+  pass 10,000 tokens.
+- Register the tools used in most conversations, whatever the total, and any tool
+  the model must not overlook.
+
+An agent can have one set of tools on request, so give them all to one call.
+Subagents and retained agents can each have their own. Tools that
+delegate to other agents, `tools_interactive()`, a provider's built-in tools and
+[trusted results](trusted-mini-agents.html) tools have to be registered
+directly.
+
 ## Web tools
 
 `tools_web()` returns Deputy's own `web_fetch` and `web_search`, which work with
