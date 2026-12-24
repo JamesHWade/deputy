@@ -233,13 +233,13 @@ test_that("compaction offloads oversized explicit tool results before formatting
       value = list(source = large_text, page = 17L),
       evidence = list(source = large_text, page = 17L)
     ),
-    list(value = ellmer::ContentText(large_text), evidence = large_text),
     list(
-      value = list(
-        source = ellmer::ContentText(large_text),
-        page = ellmer::ContentText("17")
-      ),
-      evidence = list(source = large_text, page = "17")
+      value = ellmer::ContentText(large_text),
+      evidence = ellmer::ContentText(large_text)
+    ),
+    list(
+      value = list(source = ellmer::ContentText(large_text)),
+      evidence = list(source = ellmer::ContentText(large_text))
     ),
     list(
       value = seq_len(2000L),

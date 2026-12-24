@@ -308,6 +308,16 @@
   used to be saved there regardless; it now reaches the lead cut at 8 KiB,
   without a reference to the rest.
 
+* The model now sees images and PDFs that a tool returns directly, as an
+  ellmer content object or a list of them. Above 64 KiB it used to get only a
+  text reference. `ContextPolicy()`'s image limits, 2 MiB and 4 images for
+  each result, now apply however a tool returns its images, and PDFs and other
+  files count toward the 2 MiB. Over a limit, a note tells the model what was
+  left out (#329).
+
+* `Agent$resolve_tool_result()` returns content objects as the tool returned
+  them, not inside a list with `kind` and `content` (#329).
+
 * `Agent$continue_agent()` and `$continue_agent_async()` gain `queue`: a task
   sent to a retained agent that is busy waits for the tasks already sent
   instead of failing with "The conversation is busy". Waiting tasks are sent

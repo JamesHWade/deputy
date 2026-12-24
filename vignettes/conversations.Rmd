@@ -127,18 +127,23 @@ one exceeds 64 KiB, Deputy saves it to disk and gives the model a preview and a
 `deputy_read_tool_result` tool, so it can read the stored result a chunk at a
 time if it needs more.
 
+Images, PDFs and other files that a tool returns have limits of their own: 2
+MiB in total and four images for each result. The model sees those within the
+limits, however long the text beside them is. When something is over a limit,
+the whole result is saved and a note tells the model what was left out.
+
 Your code gets the full value back with `resolve_tool_result()`:
 
 ```{r}
 value <- agent$resolve_tool_result("deputy://tool-result/...")
 ```
 
-`ContextPolicy()` sets the size limit (`max_tool_result_bytes`), limits on
-images returned by tools, and where results are stored (`offload_dir`). By
-default they go in Deputy's user cache directory. They are plain files that
-stay until you delete them with `agent$clear_tool_results()`, for example
-when the conversation ends; after that, the conversation keeps only their
-previews.
+`ContextPolicy()` sets the size limit (`max_tool_result_bytes`), the limits on
+images and files (`max_tool_result_images` and `max_tool_result_image_bytes`),
+and where results are stored (`offload_dir`). By default they go in Deputy's
+user cache directory. They are plain files that stay until you delete them with
+`agent$clear_tool_results()`, for example when the conversation ends; after
+that, the conversation keeps only their previews.
 
 If tool results hold data that must not be written to disk, turn this off:
 

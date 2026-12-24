@@ -68,8 +68,7 @@ tool_result_reference_slot <- function(content) {
 
 # `content` with what its tool returned put back, read with `resolve`, or
 # `content` unchanged when it holds no reference or the result can't be read.
-# Errors and lists of contents are saved inside an envelope of their own
-# (bound_rich_tool_result()).
+# Errors are saved inside an envelope of their own (bound_rich_tool_result()).
 restore_tool_result_content <- function(
   content,
   resolve,
@@ -103,14 +102,10 @@ restore_tool_result_content <- function(
     }
     content@error <- stored$error
   } else if (identical(found$slot, "contents")) {
-    if (
-      !is.list(stored) ||
-        !identical(stored$kind, "deputy_native_content") ||
-        !is.list(stored$content)
-    ) {
+    if (!is_native_content(stored)) {
       return(content)
     }
-    content@value <- stored$content
+    content@value <- stored
   } else {
     content@value <- stored
   }
@@ -391,7 +386,7 @@ is_tool_result_reference_text <- function(value, policy, session_id) {
     return(FALSE)
   }
   evidence <- if (identical(envelope$text_format, "public-content-v1")) {
-    project_tool_content(envelope$value)
+    saved_content_text(envelope$value)
   } else {
     envelope$value
   }

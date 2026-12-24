@@ -137,12 +137,14 @@ shinychat consumes this through its public tool-result display contract.
 and raw PNG segments, outcome, generation and reset provenance.
 
 ContextPolicy bounds model-facing content independently: its ordinary text
-allowance defaults to 64 KiB, with 2 MiB of serialized public image properties
-and at most four images per result. Each allowance can explicitly be disabled
-with NULL. Oversized content is preserved in the existing offload store, while
-fitting images remain native. The bounded reader returns textual evidence;
-full image recovery requires the host's `resolve_tool_result()` access to the
-stored native content. Full display evidence remains available to the host.
+allowance defaults to 64 KiB, with 2 MiB of serialized public image and file
+properties and at most four images per result. The same bounds apply to content
+any tool returns, with or without a `ContentToolResult`. Each allowance can
+explicitly be disabled with NULL. Oversized content is preserved in the
+existing offload store, while fitting images remain native. The bounded reader
+returns textual evidence; full image recovery requires the host's
+`resolve_tool_result()` access to the stored native content. Full display
+evidence remains available to the host.
 
 Agent session snapshots retain the current model turns (including their code,
 output, displays and plots) and offload artifacts. Compaction can remove earlier

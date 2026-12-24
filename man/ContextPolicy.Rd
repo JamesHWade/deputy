@@ -30,7 +30,8 @@ about this fraction of \code{max_tokens}. Must be between 0 and 1.}
 
 \item{max_tool_result_bytes}{Size, in bytes, above which a tool result is
 saved to disk and replaced in the model context by a preview and a
-reference. Compaction applies the same limit to tool results and tool
+reference. Images and files in a result don't count here; they have the
+limits below. Compaction applies the same limit to tool results and tool
 call arguments in the turns it summarises, and a subagent answer longer
 than 8 KiB is saved the same way. \code{NULL} turns this off. With it and both
 image limits \code{NULL}, nothing is written to disk: use that when tool
@@ -49,15 +50,16 @@ compaction with a transient error. Each must have no turns or tools.
 They are only used for summaries and don't change the agent's Chat;
 manual \verb{$compact()} doesn't use them.}
 
-\item{max_tool_result_image_bytes}{Maximum total size of the images kept in
-one tool result's model context, 2 MiB by default. Inline images count
-their encoded size; images given by URL count only the URL. Images over
-the limit stay in the saved result. \code{NULL} removes the limit.}
+\item{max_tool_result_image_bytes}{Maximum total size of the images, PDFs
+and other files kept in one tool result's model context, 2 MiB by
+default. They count their encoded size, about a third more than the size
+of the file; images given by URL count only the URL. Text files count as
+text instead. Images and files over the limit stay in the saved result,
+and a note tells the model what was left out. \code{NULL} removes the limit.}
 
 \item{max_tool_result_images}{Maximum number of images kept in one tool
 result's model context, 4 by default. \code{0} moves all images out; \code{NULL}
-removes the limit. Image limits are separate from
-\code{max_tool_result_bytes}.}
+removes the limit. PDFs and other files don't count as images.}
 
 \item{estimator}{How to measure the context when the provider can't count
 tokens (some gateways answer the counting request with HTTP 404).
@@ -103,6 +105,14 @@ turns; the removed turns stay available from \link{Agent}\verb{$get_turns()} and
 saved sessions. If summarising fails or is cancelled, the conversation is
 left as it was. \link{Agent}\verb{$last_compaction()} describes the latest compaction,
 including every summary attempt.
+
+The limits on tool results are the same whether a tool returns an ellmer
+content object such as \code{\link[ellmer:content_image_file]{ellmer::content_image_file()}}, a list of them, or an
+\link[ellmer:ContentToolResult]{ellmer::ContentToolResult}. When some items of a list are over a limit, the
+model still gets the others, and the whole list is saved. A
+\code{ContentToolResult} can also hold image or PDF blocks written in the
+provider's own format. They count toward the same limits, but the model gets
+either all of the blocks or only the reference.
 
 The \code{"compaction_start"} run event records \code{estimate_source},
 \code{"provider"} or \code{"estimate"}. Usage reported before a compaction or a
