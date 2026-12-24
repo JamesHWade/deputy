@@ -626,7 +626,8 @@ cleared by settlement and clones) unless the host set its own.
 `Agent$conversation_id`, set by shinychat before each reply, is stamped on
 delegation records as `host_conversation_id` (dropped from the compact
 model-facing outcome). Records are one JSON string in a typed codec that never
-unserializes; restore checks envelope, scope (`delegation_scope` plus
+unserializes, gzipped and base64-encoded since version 3 (`max_bytes` counts
+the JSON; decompression stops at twice that); restore checks envelope, scope (`delegation_scope` plus
 `chat_conversation_id`), settled status and every transcript, and creates no
 records or agents. `subagent_chat_server(conversation = )` follows the open
 conversation.

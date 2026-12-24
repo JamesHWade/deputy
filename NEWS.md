@@ -1,5 +1,11 @@
 # deputy (development version)
 
+* `subagent_chat_history()` compresses the subagent records it saves, so they
+  take much less of the chat's history. `max_bytes` still counts them before
+  compression. Records saved earlier still open, and are compressed the next
+  time their conversation is saved. An older version of deputy keeps
+  compressed records but can't show them (#303).
+
 * `subagent_chat_history()` now needs `chat`, the value returned by
   `shinychat::chat_server()`, and saves subagent records only in the history
   that chat keeps. Its `conversation_id` argument and the `on_save` and

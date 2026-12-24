@@ -129,6 +129,75 @@ test_that("decoding builds only portable data", {
   expect_error(history_json(factor("a")), "not in a readable form")
 })
 
+test_that("saved text is compressed the same way each time", {
+  for (text in c("", "a", "é \u2603", strrep("{\"t\":\"chr\"}", 2e5))) {
+    data <- history_compress(text)
+    expect_match(data, "^[A-Za-z0-9+/]+={0,2}$")
+    expect_identical(history_compress(text), data)
+    expect_identical(history_decompress(data, 1e7), text)
+  }
+  expect_lt(nchar(data), 2e5 * 11 / 50)
+  # Any gzip reader can open it.
+  file <- withr::local_tempfile()
+  writeBin(jsonlite::base64_dec(history_compress("one\ntwo")), file)
+  expect_identical(readLines(file, warn = FALSE), c("one", "two"))
+})
+
+test_that("damaged or oversized compressed text is not read", {
+  text <- paste(
+    vapply(1:2000, function(i) digest::digest(i), character(1)),
+    collapse = ""
+  )
+  data <- history_compress(text)
+  member <- jsonlite::base64_dec(data)
+  size <- length(member)
+  flipped <- function(index) {
+    member[[index]] <- xor(member[[index]], as.raw(0xff))
+    member
+  }
+  bad <- list(
+    empty = raw(),
+    header_only = member[1:10],
+    no_header = member[-(1:10)],
+    header = flipped(1L),
+    cut = member[seq_len(size - 200L)],
+    no_trailer = member[seq_len(size - 8L)],
+    body = flipped(size %/% 2L),
+    checksum = flipped(size - 5L),
+    size = flipped(size - 1L),
+    extra = c(member, as.raw(1:9))
+  )
+  for (name in names(bad)) {
+    expect_error(
+      history_decompress(history_base64(bad[[name]]), 1e6),
+      "not in a readable form",
+      info = name
+    )
+  }
+  expect_error(history_decompress("not base64!", 1e6), "readable form")
+
+  # The limit is on the text, not on what was saved.
+  expect_identical(history_decompress(data, nchar(text)), text)
+  expect_error(history_decompress(data, nchar(text) - 1), "readable form")
+  bomb <- history_compress(strrep("a", 5e7))
+  expect_lt(nchar(bomb), 1e5)
+  expect_error(history_decompress(bomb, 1e6), "readable form")
+
+  # Valid gzip of something that isn't text.
+  for (bytes in list(as.raw(c(0x61, 0, 0x62)), as.raw(c(0x61, 0xff)))) {
+    stream <- memCompress(bytes, "gzip")
+    packed <- c(
+      history_gzip_header,
+      stream[seq(3L, length(stream) - 4L)],
+      history_gzip_trailer(bytes)
+    )
+    expect_error(
+      history_decompress(history_base64(packed), 1e6),
+      "readable form"
+    )
+  }
+})
+
 test_that("delegations record the conversation the lead answered in", {
   counter <- new.env()
   counter$calls <- 0L
@@ -201,7 +270,7 @@ test_that("subagent records are saved with the conversation and restored read-on
     store$saved[[conversation]]
   )$deputy_subagents
   expect_identical(saved$format, "deputy_conversation_subagents")
-  expect_identical(saved$version, 2L)
+  expect_identical(saved$version, 3L)
   expect_identical(saved$conversation_id, conversation)
   expect_type(saved$data, "character")
 
@@ -410,8 +479,8 @@ test_that("conversations isolate saved subagents, bounds, and event bursts", {
   )
   expect_false(identical(ids[["one"]], ids[["two"]]))
   for (name in names(ids)) {
-    record <- history_parse(
-      history_saved_values(store$saved[[ids[[name]]]])$deputy_subagents$data
+    record <- history_saved_record(
+      history_saved_values(store$saved[[ids[[name]]]])$deputy_subagents
     )
     expect_length(record$history$children, 1L)
     expect_identical(
@@ -608,7 +677,7 @@ test_that("saved records that fail their checks are not read", {
   values <- subagent_history_save(state, list())
   saved <- values$deputy_subagents
   expect_null(state$error)
-  record <- history_parse(saved$data)
+  record <- history_saved_record(saved)
 
   reread <- function(envelope, conversation = "conv-a", target = lead) {
     fresh <- history_state(target, conversation)
@@ -616,17 +685,19 @@ test_that("saved records that fail their checks are not read", {
     fresh
   }
   expect_length(reread(saved)$record$history$children, 1L)
-  # Records saved as version 1 still read.
-  expect_length(
-    reread(within(saved, version <- 1L))$record$history$children,
-    1L
-  )
+  # Records saved before they were compressed still read, and are compressed
+  # when they are saved again.
+  for (version in 1:2) {
+    old <- reread(history_plain_envelope(record, version))
+    expect_identical(old$record, record)
+    expect_identical(old$envelope, saved)
+  }
 
   tampered <- function(change) {
     copy <- record
     copy <- change(copy)
     envelope <- saved
-    envelope$data <- history_json(copy)
+    envelope$data <- history_compress(history_json(copy))
     envelope
   }
   cases <- list(
@@ -644,7 +715,12 @@ test_that("saved records that fail their checks are not read", {
       x
     })),
     text = reread(within(saved, data <- "not json")),
+    compressed_text = reread(
+      within(saved, data <- history_compress("not json"))
+    ),
+    plain = reread(within(saved, data <- history_json(record))),
     codec = reread(within(saved, codec <- "rds")),
+    old_version = reread(within(saved, version <- 2L)),
     version = reread(within(saved, version <- 0L)),
     keys = reread(tampered(function(x) {
       x$keys <- c(x$keys, x$keys)

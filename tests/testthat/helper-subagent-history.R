@@ -158,6 +158,22 @@ history_saved_values <- function(record) {
   record$nodes[[record$active_leaf]]$state[["shinychat:values"]]$data
 }
 
+# The record inside a saved envelope.
+history_saved_record <- function(saved) {
+  history_parse(history_decompress(saved$data, Inf))
+}
+
+# An envelope as versions 1 and 2 saved it, with the JSON text itself.
+history_plain_envelope <- function(record, version) {
+  list(
+    format = "deputy_conversation_subagents",
+    version = version,
+    codec = "deputy_portable_json",
+    conversation_id = record$conversation_id,
+    data = history_json(record)
+  )
+}
+
 history_submit <- function(session, chat, store, text) {
   before <- shiny::isolate(chat$history$conversation_id())
   count <- if (is.null(before)) {
