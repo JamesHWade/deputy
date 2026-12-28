@@ -150,6 +150,7 @@ reference:
   - RSession
   - mcp_console_connection
   - mcp_console_control
+  - mcp_console_checkpoint
 
 - title: MCP servers
   desc: Use tools, resources and prompts from Model Context Protocol servers.

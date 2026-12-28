@@ -13,7 +13,9 @@ mcp_console_connection(
   tools = character(),
   project_config = FALSE,
   timeout = 60,
-  startup_timeout = 60
+  startup_timeout = 60,
+  checkpoint_dir = NULL,
+  checkpoint_owner_id = NULL
 )
 }
 \arguments{
@@ -64,6 +66,15 @@ opt in.}
 \item{timeout}{Maximum seconds for one MCP request.}
 
 \item{startup_timeout}{Maximum seconds for the client and server to start.}
+
+\item{checkpoint_dir}{An existing private directory where
+\code{\link[=mcp_console_checkpoint]{mcp_console_checkpoint()}} saves data, or \code{NULL} to turn checkpoints off.
+Keep only Deputy's checkpoints in it, outside the agent's working
+directory. Needs the same build of MCP Console as \code{tools}. Deleting old
+checkpoints is up to you.}
+
+\item{checkpoint_owner_id}{A stable name for whoever owns the conversation,
+such as a user or team ID. Required with \code{checkpoint_dir}.}
 }
 \value{
 A \link{McpConnection}. Call its \verb{$close()} method when the conversation
@@ -80,8 +91,8 @@ goes through its permissions, hooks and limits.
 \details{
 \subsection{Supported versions}{
 
-Requires MCP Console 0.4.0 (or, for \code{tools}, the development build named
-below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+Requires MCP Console 0.4.0 (or, for \code{tools} and checkpoints, the
+development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
 \code{command --version} before starting the server. After starting, it checks
 the arguments of \code{send} and the sandbox description MCP Console adds to it,
 and closes the connection unless the server uses its native sandbox with

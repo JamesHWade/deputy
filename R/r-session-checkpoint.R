@@ -67,7 +67,26 @@ r_session_checkpoint_path <- function(config, id) {
 }
 
 r_session_checkpoint_receipt <- function(manifest, sha256) {
-  c(manifest[c("id", "bindings", "generation", "bytes")], list(sha256 = sha256))
+  c(
+    manifest[c("id", "bindings", "generation", "bytes")],
+    list(sha256 = sha256),
+    manifest["not_saved"][!is.null(manifest$runtime)]
+  )
+}
+
+r_session_checkpoint_max_not_saved <- 100L
+
+# Names a sandboxed worker reported. They are its claim, so keep only names
+# that fit the manifest.
+r_session_checkpoint_names <- function(names) {
+  names <- as.character(unlist(names))
+  names <- names[!is.na(names) & validUTF8(names)]
+  names <- names[
+    nzchar(names) &
+      nchar(names, "bytes") <= 128L &
+      !grepl("[[:cntrl:]]", names)
+  ]
+  utils::head(unique(names), r_session_checkpoint_max_not_saved)
 }
 
 r_session_checkpoint_write <- function(
@@ -75,7 +94,9 @@ r_session_checkpoint_write <- function(
   owner,
   bindings,
   payload,
-  generation
+  generation,
+  runtime = NULL,
+  not_saved = character()
 ) {
   if (!is.raw(payload) || length(payload) > r_session_checkpoint_max_bytes) {
     r_session_checkpoint_abort("The R session checkpoint payload is invalid.")
@@ -89,8 +110,17 @@ r_session_checkpoint_write <- function(
     generation = generation,
     bytes = length(payload)
   )
+  # Version 2 names the sandboxed runtime that made the payload.
+  if (!is.null(runtime)) {
+    manifest$version <- 2L
+    manifest$runtime <- runtime
+    manifest$not_saved <- r_session_checkpoint_names(not_saved)
+  }
   header <- manifest
   header$bindings <- I(bindings)
+  if (!is.null(runtime)) {
+    header$not_saved <- I(manifest$not_saved)
+  }
   header <- charToRaw(enc2utf8(jsonlite::toJSON(header, auto_unbox = TRUE)))
   if (length(header) > r_session_checkpoint_header_bytes) {
     r_session_checkpoint_abort(
@@ -124,7 +154,9 @@ r_session_checkpoint_write <- function(
   r_session_checkpoint_receipt(manifest, sha256)
 }
 
-r_session_checkpoint_read <- function(config, owner, id) {
+# `runtime` is the kind of worker that will decode the payload. The trusted
+# worker must not decode data made in a sandbox: unserialize() is no boundary.
+r_session_checkpoint_read <- function(config, owner, id, runtime = NULL) {
   path <- r_session_checkpoint_path(config, id)
   if (!utils::file_test("-f", path) || nzchar(read_symlink_target(path))) {
     r_session_checkpoint_abort(
@@ -180,10 +212,11 @@ r_session_checkpoint_read <- function(config, owner, id) {
           "owner",
           "bindings",
           "generation",
-          "bytes"
+          "bytes",
+          if (!identical(manifest$version, 1L)) c("runtime", "not_saved")
         )
       ) ||
-      !identical(manifest$version, 1L) ||
+      !manifest$version %in% 1:2 ||
       !identical(manifest$id, id) ||
       !is.integer(manifest$generation) ||
       length(manifest$generation) != 1L ||
@@ -199,10 +232,21 @@ r_session_checkpoint_read <- function(config, owner, id) {
       "The R session checkpoint belongs to another owner."
     )
   }
+  if (!identical(manifest$runtime, runtime)) {
+    r_session_checkpoint_abort(c(
+      "The R session checkpoint was made by another kind of R session.",
+      "i" = "Restore MCP Console checkpoints with {.fn mcp_console_restore}, and {.cls RSession} checkpoints with an {.cls RSession}."
+    ))
+  }
   manifest$bindings <- r_session_checkpoint_bindings(manifest$bindings)
+  if (!is.null(runtime)) {
+    manifest$not_saved <- r_session_checkpoint_names(manifest$not_saved)
+  }
   list(
     receipt = r_session_checkpoint_receipt(manifest, sha256),
-    payload = payload
+    payload = payload,
+    path = path,
+    offset = 65L + newline
   )
 }
 

@@ -278,12 +278,44 @@ ConsoleToolBridge <- R6::R6Class(
 
     is_active = function() !is.null(private$active),
 
+    # Run host code in a Console session without showing it to the model or
+    # recording it. Resolves to MCP Console's result and the worker's number.
+    # `timeout` limits the wait for the session to be free, then the run.
+    evaluate = function(code, session, timeout) {
+      private$check_open()
+      job <- new.env(parent = emptyenv())
+      job$requests <- list(
+        list(
+          op = "evaluate",
+          session = session,
+          language = "r",
+          code = code,
+          busy = "wait",
+          wait_ms = as.integer(timeout * 1000),
+          record = FALSE
+        ),
+        list(op = "sessions")
+      )
+      job$replies <- list()
+      job$outbox <- raw()
+      job$deadline <- Sys.time() + 2 * timeout
+      private$evaluations <- c(private$evaluations, job)
+      promises::promise(function(resolve, reject) {
+        job$resolve <- resolve
+        job$reject <- reject
+        private$step_evaluation(job)
+      })
+    },
+
     # Run one `send`. `send` starts the MCP request and returns its promise.
     # `execution_id` is the governed tool call and `agent` the Agent running it,
     # whose tools, policy and records apply; both are NULL when the host calls
     # `send` itself.
     call = function(arguments, execution_id, send, agent = NULL) {
       private$check_open()
+      if (!length(private$definitions)) {
+        return(send(arguments))
+      }
       if (!is.null(private$active)) {
         abort_deputy(
           "The MCP connection already has an active request.",
@@ -331,6 +363,15 @@ ConsoleToolBridge <- R6::R6Class(
         return(invisible(NULL))
       }
       private$closed <- TRUE
+      for (job in private$evaluations) {
+        private$settle_evaluation(
+          job,
+          error = rlang::catch_cnd(
+            mcp_console_tool_abort("MCP connection ended: {reason}"),
+            "error"
+          )
+        )
+      }
       active <- private$active
       if (!is.null(active)) {
         reject <- active$reject
@@ -358,6 +399,7 @@ ConsoleToolBridge <- R6::R6Class(
     channels = list(),
     queue = list(),
     active = NULL,
+    evaluations = list(),
     scheduled = FALSE,
     closed = FALSE,
     last_id = 0L,
@@ -388,6 +430,87 @@ ConsoleToolBridge <- R6::R6Class(
           }
         )
       )
+    },
+
+    # -- Host evaluations ----------------------------------------------------
+
+    # Each evaluation has its own socket connection, because one that offers
+    # tools takes no other requests.
+    step_evaluation = function(job) {
+      if (is.null(job$resolve)) {
+        return(invisible(NULL))
+      }
+      tryCatch(
+        {
+          if (is.null(job$connection)) {
+            job$connection <- processx::conn_connect_unix_socket(self$path)
+          }
+          if (!isTRUE(job$waiting)) {
+            request <- job$requests[[length(job$replies) + 1L]]
+            json <- jsonlite::toJSON(
+              c(list(id = "deputy"), request),
+              auto_unbox = TRUE
+            )
+            job$outbox <- charToRaw(enc2utf8(paste0(json, "\n")))
+            job$waiting <- TRUE
+          }
+          if (length(job$outbox)) {
+            job$outbox <- processx::conn_write(job$connection, job$outbox)
+          }
+          for (line in processx::conn_read_lines(job$connection, 1L)) {
+            reply <- jsonlite::parse_json(line)
+            if (!is.null(reply$error)) {
+              detail <- reply$error$message
+              mcp_console_tool_abort(c(
+                "MCP Console did not run the host's code.",
+                "x" = "{detail}",
+                "i" = "A cell may still be running, or have output the agent hasn't collected."
+              ))
+            }
+            job$replies <- c(job$replies, list(reply$result))
+            job$waiting <- FALSE
+          }
+          if (length(job$replies) == length(job$requests)) {
+            return(private$settle_evaluation(job))
+          }
+          if (!processx::conn_is_incomplete(job$connection)) {
+            mcp_console_tool_abort(
+              "MCP Console stopped before the host's code finished."
+            )
+          }
+          if (Sys.time() >= job$deadline) {
+            mcp_console_tool_abort(
+              "MCP Console did not finish the host's code in time."
+            )
+          }
+          later::later(function() private$step_evaluation(job), 0.01)
+        },
+        error = function(error) private$settle_evaluation(job, error = error)
+      )
+      invisible(NULL)
+    },
+
+    settle_evaluation = function(job, error = NULL) {
+      resolve <- job$resolve
+      reject <- job$reject
+      job$resolve <- NULL
+      job$reject <- NULL
+      private$evaluations <- Filter(
+        function(other) !identical(other, job),
+        private$evaluations
+      )
+      if (!is.null(job$connection)) {
+        try(close(job$connection), silent = TRUE)
+      }
+      if (is.null(resolve)) {
+        return(invisible(NULL))
+      }
+      if (is.null(error)) {
+        resolve(job$replies)
+      } else {
+        reject(error)
+      }
+      invisible(NULL)
     },
 
     # -- Socket --------------------------------------------------------------

@@ -183,8 +183,33 @@ cancellation, reconnection, and a changed tool or policy. No release has the
 feature yet. The maintainer accepted depending on this development build on
 2026-12-28, so `tools` doesn't wait for one.
 
-Durable approval inside a cell and recovery of an interrupted cell stay out of
-scope (#188).
+Durable approval inside a cell and rerunning an interrupted cell stay out of
+scope.
+
+## Checkpoints of sandboxed data (#188)
+
+`mcp_console_checkpoint()` and `mcp_console_restore()` give a sandboxed session
+the explicit checkpoints of `RSession`, with its store, owner scope, integrity
+check and plain-data rule.
+
+- **Private evaluations.** Deputy's code runs over the control socket
+  (`evaluate`, `record: false`), on a socket connection of its own. The model
+  and the recording don't see it, the 4 second MCP window doesn't apply, and
+  Console refuses it while a cell runs or has output waiting. It runs above base
+  R, so variables the model defined can't replace the functions it calls. This
+  needs a build in `mcp_console_tool_versions`.
+- **Bytes travel in files.** Control replies hold about 8 KiB. The worker writes
+  its private temporary directory, which the host can read, and reads the host's
+  checkpoint file, as it can other host files.
+- **The host never decodes sandbox data.** The manifest (version 2) names the
+  runtime, and the trusted `RSession` refuses these checkpoints, because
+  `unserialize()` there would carry sandbox-made objects over the boundary.
+- **The worker's path is untrusted.** The host reads only a regular file in a
+  Console sandbox's storage that starts as R data, so sandboxed code can't have
+  it copy a file that the sandbox's deny rules hide. It never deletes that file.
+- **Data only.** Restoring runs no earlier code, tool call or grant. A nested
+  call cut off by a crash stays recorded as ended without a result. The receipt
+  names up to 100 variables that were not saved.
 
 ## References
 
