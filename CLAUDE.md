@@ -505,9 +505,9 @@ bridge or making lifecycle claims. #99 remains the public-API replacement work.
 The worker verifies every stdio reply's JSON-RPC id and fails closed with
 `deputy_mcp_desynchronized` when mcptools drops a slow reply (#196);
 `mcp_console_connection()` caps `timeout_ms` at 2500 ms to stay inside that
-window. Set `DEPUTY_MCP_CONSOLE_BIN` to a qualified `posit-dev/mcp-console`
-0.4.0 executable to run the real lifecycle test. Agent interruption closes
-active owned MCP connections; `mcp_console_control()` reports the actual
+window. Set `DEPUTY_MCP_CONSOLE_BIN` to a `posit-dev/mcp-console` 0.4.0 or
+development executable to run the real lifecycle test. Agent interruption
+closes active owned MCP connections; `mcp_console_control()` reports the actual
 interrupt/restart result.
 
 ### Core Flow
@@ -1029,9 +1029,10 @@ dependency preparation (in Console's separate resolver sandbox) opt-in, and
 restart as a host control with optional `session` targeting (ADR-0029).
 `mcp_console_connection(tools = )` lets Console cells call selected registered
 tools over Console's experimental control socket (`R/mcp-console-tools.R`).
-Only the exact builds in `mcp_console_tool_versions` are accepted, because no
-release has the feature and its wire format is unversioned; add the release
-once it is qualified. `ConsoleToolBridge` answers calls through the same
+No release has the feature, so it needs a development build; any one after 0.4.0
+is accepted (`mcp_console_is_development()`), not a pinned commit. The wire
+format is unversioned: run the live tests against upstream's head.
+`ConsoleToolBridge` answers calls through the same
 dispatcher as `RSession`, only while the agent runs `send`, and offers the
 tools again before every cell, because Console withdraws them silently when it
 replaces a worker. The live tests in `test-mcp-console-tools.R` run when

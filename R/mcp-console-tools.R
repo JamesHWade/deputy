@@ -6,8 +6,8 @@
 # each call through the dispatcher that serves the trusted R session, and only
 # while the owning Agent is running `send`. Calls made between two `send`s stay
 # queued until the next one. The wire format is upstream's
-# `docs/INTEGRATOR_CONTROL.md`, which is unversioned: only the builds in
-# `mcp_console_tool_versions` are used.
+# `docs/INTEGRATOR_CONTROL.md`, which is unversioned and can change with any
+# development build.
 
 # Bytes in one control frame, including its newline.
 mcp_console_max_frame_bytes <- 1024L * 1024L

@@ -100,7 +100,7 @@
   session, and `mcp_console_restore()` puts them into a new session after a
   crash or restart, without running any code again. Turn it on with
   `mcp_console_connection(checkpoint_dir = , checkpoint_owner_id = )`. This
-  needs the same development build of MCP Console as `tools` (#188).
+  needs a development build of MCP Console, as `tools` does (#188).
 
 * `tools_on_request()` keeps a long list of tools, such as an MCP server's, out
   of every model request. The model gets `search_tools` and `call_tool`, and

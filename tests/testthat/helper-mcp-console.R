@@ -41,7 +41,7 @@ live_console <- function() {
     )
   }
   skip_if_not(
-    isTRUE(version %in% mcp_console_tool_versions),
+    !is.null(version) && mcp_console_is_development(version),
     "DEPUTY_MCP_CONSOLE_BIN doesn't name a build that can call tools"
   )
   skip_if_mcptools_unqualified()

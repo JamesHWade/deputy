@@ -47,14 +47,22 @@ test_that("MCP Console requires an explicit, qualified executable", {
     "not an executable",
     class = "deputy_mcp_console"
   )
-  for (version in c("0.0.4", "0.3.0", "0.5.0", "unknown")) {
+  versions <- c(
+    "0.0.4",
+    "0.3.0",
+    "0.5.0",
+    "0.3.0+dev.g0123456789ab",
+    "0.4.0+local",
+    "unknown"
+  )
+  for (version in versions) {
     expect_error(
       mcp_console_connection(
         agent,
         fixture$command,
         env = c(console_bare, DEPUTY_CONSOLE_FIXTURE_VERSION = version)
       ),
-      "0.4.0",
+      "later development build is required",
       class = "deputy_mcp_console"
     )
   }
@@ -630,11 +638,23 @@ test_that("two Agents own isolated Console servers and close/cancel cleanly", {
   expect_false(console_pid_alive(pid_b))
 })
 
-test_that("released MCP Console keeps governed state across R, SQL and Python", {
+test_that("any development build after the release counts as one", {
+  expect_true(mcp_console_is_development("0.4.0+dev.g0123456789ab"))
+  # Built without a Git checkout, and after a later release.
+  expect_true(mcp_console_is_development("0.4.0+dev"))
+  expect_true(mcp_console_is_development("0.10.0+dev.g0123456789ab"))
+
+  expect_false(mcp_console_is_development("0.4.0"))
+  expect_false(mcp_console_is_development("0.3.9+dev.g0123456789ab"))
+  expect_false(mcp_console_is_development("0.4.0+dev.other"))
+  expect_false(mcp_console_is_development(NA_character_))
+})
+
+test_that("a real MCP Console keeps governed state across R, SQL and Python", {
   command <- Sys.getenv("DEPUTY_MCP_CONSOLE_BIN")
   skip_if(
     !nzchar(command),
-    "Set DEPUTY_MCP_CONSOLE_BIN to a qualified MCP Console 0.4.0 executable"
+    "Set DEPUTY_MCP_CONSOLE_BIN to an MCP Console executable"
   )
   skip_if_mcptools_unqualified()
   skip_on_os("windows")
