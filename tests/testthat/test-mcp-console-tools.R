@@ -566,19 +566,25 @@ live_console <- function() {
   command
 }
 
+# `runs` lists the cells of each run in turn.
 live_console_agent <- function(
-  cells,
+  runs,
   tools,
   permissions = Permissions(bash = TRUE, web = TRUE),
   env = character(),
   ...,
   .local_envir = parent.frame()
 ) {
-  replies <- c(
-    lapply(cells, function(cell) {
-      runtime_reply(tool = "send", arguments = cell)
+  replies <- unlist(
+    lapply(runs, function(cells) {
+      c(
+        lapply(cells, function(cell) {
+          runtime_reply(tool = "send", arguments = cell)
+        }),
+        list(runtime_reply("Done."))
+      )
     }),
-    list(runtime_reply("Done."))
+    recursive = FALSE
   )
   server <- local_runtime_server(replies, .local_envir = .local_envir)
   agent <- Agent$new(
@@ -597,7 +603,40 @@ live_console_agent <- function(
   )
   withr::defer(connection$close(), envir = .local_envir)
   agent$register_tools(connection$tools())
-  list(agent = agent, connection = connection)
+  list(agent = agent, connection = connection, server = server)
+}
+
+# An R-only Console that installs nothing: it starts in seconds and reaches the
+# tools through an existing Python.
+live_r_console_agent <- function(
+  runs,
+  tools,
+  env = character(),
+  ...,
+  .local_envir = parent.frame()
+) {
+  live_console_agent(
+    runs,
+    tools,
+    env = c(RETICULATE_PYTHON = live_python(), env),
+    ...,
+    .local_envir = .local_envir
+  )
+}
+
+live_python <- function() {
+  python <- Sys.getenv("DEPUTY_TEST_PYTHON", Sys.which("python3"))
+  skip_if(!nzchar(python), "Needs an existing Python")
+  unname(python)
+}
+
+# Run the agent's next scripted run and return what its cells showed the model.
+# Assign the result first: `expect_match()` evaluates its argument twice.
+live_console_run <- function(agent) {
+  seen <- length(live_console_output(agent))
+  suppressWarnings(agent$chat("Next."))
+  output <- live_console_output(agent)
+  paste(output[seq_along(output) > seen], collapse = "\n")
 }
 
 # Everything the model was shown, in order.
@@ -665,7 +704,7 @@ test_that("real R and Python cells call the agent's tools", {
     poll
   )
   case <- live_console_agent(
-    cells,
+    list(cells),
     tools,
     permissions = Permissions(
       bash = TRUE,
@@ -714,15 +753,12 @@ test_that("real R and Python cells call the agent's tools", {
 
 test_that("a real R-only Console installs nothing and can't reach the socket", {
   live_console()
-  python <- Sys.getenv("DEPUTY_TEST_PYTHON", Sys.which("python3"))
-  skip_if(!nzchar(python), "Needs an existing Python")
-  case <- live_console_agent(
-    list(
+  case <- live_r_console_agent(
+    list(list(
       list(r = "py$tools$fetch_orders(region = 'west')$region[[1]]"),
       list(timeout_ms = 2500)
-    ),
-    list(fetch_orders = console_tool(console_orders)),
-    env = c(RETICULATE_PYTHON = unname(python))
+    )),
+    list(fetch_orders = console_tool(console_orders))
   )
   case$agent$chat("Fetch without installing.")
   expect_match(
@@ -755,4 +791,210 @@ test_that("a real R-only Console installs nothing and can't reach the socket", {
     "refused",
     fixed = TRUE
   )
+})
+
+# One run: a cell, then a poll in case the cell outlasts the first `send`.
+live_cell <- function(r) {
+  list(list(r = r), list(timeout_ms = 2500))
+}
+
+test_that("a real sandbox blocks what a cell can only get through a tool", {
+  live_console()
+  # The service answers this process, so a cell that can't reach it is blocked.
+  service <- local_runtime_server(list(runtime_reply("unused")))
+  port <- as.integer(httr2::url_parse(service$url)$port)
+  probe <- socketConnection("127.0.0.1", port, open = "r+b", timeout = 5)
+  close(probe)
+  outside <- withr::local_tempdir()
+  withr::local_envvar(DEPUTY_TEST_SERVICE_TOKEN = "host-service-token")
+  used <- NULL
+  case <- live_r_console_agent(
+    list(
+      live_cell(sprintf(
+        "tryCatch({ writeLines('x', '%s'); 'file: written' }, error = function(e) 'file: blocked')",
+        file.path(outside, "from-cell")
+      )),
+      live_cell(sprintf(
+        "tryCatch({ socketConnection('127.0.0.1', %d, open = 'r+b', timeout = 5); 'network: reached' }, error = function(e) 'network: blocked')",
+        port
+      )),
+      live_cell(
+        "paste0('token: <', Sys.getenv('DEPUTY_TEST_SERVICE_TOKEN'), '>')"
+      ),
+      live_cell("py$tools$save_note(text = 'hello')")
+    ),
+    list(
+      save_note = console_tool(
+        function(text) {
+          used <<- Sys.getenv("DEPUTY_TEST_SERVICE_TOKEN")
+          writeLines(text, file.path(outside, "from-tool"))
+          "saved"
+        },
+        name = "save_note"
+      )
+    )
+  )
+  output <- live_console_run(case$agent)
+  expect_match(output, "file: blocked", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "network: blocked", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "token: <>", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "saved", fixed = TRUE)
+  expect_identical(used, "host-service-token")
+  expect_identical(list.files(outside), "from-tool")
+})
+
+test_that("real conversations keep their own tools and data", {
+  live_console()
+  agents <- lapply(c(first = "first", second = "second"), function(owner) {
+    live_r_console_agent(
+      list(
+        live_cell(sprintf(
+          "%s_data <- py$tools$fetch_orders(region = 'north'); %s_data$owner[[1]]",
+          owner,
+          owner
+        )),
+        live_cell("paste('sees:', toString(ls(pattern = '_data$')))")
+      ),
+      list(
+        fetch_orders = console_tool(function(region) data.frame(owner = owner))
+      ),
+      .local_envir = parent.frame(2)
+    )$agent
+  })
+  for (owner in names(agents)) {
+    output <- live_console_run(agents[[owner]])
+    expect_match(output, owner, fixed = TRUE)
+    expect_length(console_events(agents[[owner]], "fetch_orders"), 1L)
+  }
+  for (owner in names(agents)) {
+    output <- live_console_run(agents[[owner]])
+    expect_match(
+      output,
+      sprintf("sees: %s_data\"", owner),
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("a real crash or restart is reported and the tools come back", {
+  live_console()
+  fetch <- "kept <- py$tools$fetch_orders(region = 'north'); kept$region[[1]]"
+  again <- paste0(
+    "had <- exists('kept'); ",
+    fetch,
+    "; paste('had state:', had)"
+  )
+  case <- live_r_console_agent(
+    list(
+      live_cell(fetch),
+      live_cell("tools::pskill(Sys.getpid(), 9); Sys.sleep(5)"),
+      live_cell(again),
+      live_cell(again)
+    ),
+    list(fetch_orders = console_tool(console_orders))
+  )
+  output <- live_console_run(case$agent)
+  expect_match(output, "north", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "state lost", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "had state: FALSE", fixed = TRUE)
+  expect_length(console_events(case$agent, "fetch_orders"), 1L)
+
+  restarted <- mcp_test_await(mcp_console_control(case$connection, "restart"))
+  expect_match(paste(restarted), "state lost", fixed = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "had state: FALSE", fixed = TRUE)
+  expect_length(console_events(case$agent, "fetch_orders"), 1L)
+})
+
+test_that("cancelling a real tool call leaves nothing the next connection reuses", {
+  live_console()
+  connection <- NULL
+  late <- NULL
+  tools <- list(
+    fetch_orders = console_tool(console_orders),
+    hang = console_tool(
+      function() {
+        later::later(function() connection$cancel(), 0.2)
+        promises::promise(function(resolve, reject) late <<- resolve)
+      },
+      name = "hang"
+    )
+  )
+  case <- live_r_console_agent(
+    list(
+      live_cell("kept <- py$tools$fetch_orders(region = 'north'); 'fetched'"),
+      list(list(r = "py$tools$hang()")),
+      live_cell(
+        "paste(exists('kept'), py$tools$fetch_orders(region = 'south')$region[[1]])"
+      )
+    ),
+    tools
+  )
+  connection <- case$connection
+  old_send <- connection$tools()$send
+  old_socket <- attr(connection, "deputy_mcp_adapter")$bridge$path
+  output <- live_console_run(case$agent)
+  expect_match(output, "fetched", fixed = TRUE)
+
+  output <- live_console_run(case$agent)
+  expect_match(output, "MCP connection ended")
+  nested <- console_events(case$agent, "hang")
+  expect_length(nested, 1L)
+  expect_match(conditionMessage(nested[[1L]]$tool_error), "cancelled")
+  late("too late")
+  later::run_now(0.1)
+  expect_length(console_events(case$agent, "hang"), 1L)
+  expect_identical(connection$status()$reason, "cancelled")
+  expect_false(file.exists(old_socket))
+
+  reconnected <- mcp_console_connection(
+    case$agent,
+    live_console(),
+    env = c(
+      MCP_CONSOLE_HOME = withr::local_tempdir(),
+      RETICULATE_PYTHON = live_python()
+    ),
+    tools = names(tools)
+  )
+  withr::defer(reconnected$close())
+  expect_error(old_send(r = "1"), "closed", class = "deputy_mcp_connection")
+  case$agent$register_tools(reconnected$tools(), replace = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "FALSE south", fixed = TRUE)
+})
+
+test_that("real cells follow a replaced tool and a tighter policy", {
+  live_console()
+  calls <- character()
+  version <- function(label) {
+    console_tool(function(region) {
+      calls <<- c(calls, label)
+      label
+    })
+  }
+  fetch <- "tryCatch(py$tools$fetch_orders(region = 'north'), error = conditionMessage)"
+  case <- live_r_console_agent(
+    rep(list(live_cell(fetch)), 3L),
+    list(fetch_orders = version("old tool"))
+  )
+  output <- live_console_run(case$agent)
+  expect_match(output, "old tool", fixed = TRUE)
+  case$agent$register_tool(version("new tool"), replace = TRUE)
+  output <- live_console_run(case$agent)
+  expect_match(output, "new tool", fixed = TRUE)
+  case$agent$add_hook(HookMatcher(
+    "PreToolUse",
+    pattern = "^fetch_orders$",
+    callback = function(...) {
+      HookResultPreToolUse(permission = "deny", reason = "Access withdrawn.")
+    }
+  ))
+  output <- live_console_run(case$agent)
+  expect_match(output, "Access withdrawn.", fixed = TRUE)
+  expect_identical(calls, c("old tool", "new tool"))
 })

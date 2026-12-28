@@ -150,8 +150,8 @@ languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
   the build is replaced by the first release that qualifies.
 - **The socket is the host's.** Deputy creates a directory with mode 0700 and
   passes the path itself; hosts can't supply `--control-socket`. Sandboxed code
-  can see the path but gets `EPERM` when it connects. A live test checks this;
-  it has run on macOS only so far.
+  can see the path but gets `EPERM` when it connects. A live test checks this
+  on macOS and Linux.
   Other processes of the same account can connect, as they can to any of the
   account's sockets. Close removes the socket and its directory.
 - **Same dispatcher.** `r_session_tool_dispatcher()` serves both callers, so
@@ -175,6 +175,12 @@ languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
   so doubles survive exactly. Values that aren't plain data are errors in the
   cell. Upstream's journal records tool names and call IDs, not arguments or
   results; the cell source and its output are recorded as before.
+
+Both live suites passed against this build on 2026-12-28, on macOS and on Ubuntu
+24.04 (arm64, in a container). They cover data reused across calls, denied
+calls, blocked files and network, separate conversations, crash, restart,
+cancellation, reconnection, and a changed tool or policy. No release has the
+feature yet, so qualifying one is the open part of #187.
 
 Durable approval inside a cell and recovery of an interrupted cell stay out of
 scope (#188).
