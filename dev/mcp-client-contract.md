@@ -159,6 +159,15 @@ it to the 4 second window, and a tool that takes longer is collected by a later
 `test-mcp-console.R` and `test-mcp-console-tools.R` with
 `DEPUTY_MCP_CONSOLE_BIN` set to it, on macOS and Linux.
 
+A Linux container can run them as an ordinary user with
+`docker run --init --security-opt seccomp=unconfined`: MCP Console's sandbox
+creates user namespaces, which Docker's default profile refuses, and without an
+init process a stopped server stays behind as a zombie that the tests count as
+running. MCP Console's own R package preparation failed in such a container on
+2026-12-28 (`ir` worked outside its resolver sandbox), so install `reticulate`,
+`DBI`, `duckdb`, `nanoarrow`, `yyjsonr`, `dplyr`, `dbplyr` and `ggplot2` first.
+Preparation on Linux is therefore not covered by that run.
+
 `tests/testthat/test-mcp-console.R` runs against a stdio fixture that serves
 the released 0.4.0 `tools/list` result (`fixtures/mcp-console-tools.json`) and
 emulates polling, interrupt, restart and plot output. The live journey runs
