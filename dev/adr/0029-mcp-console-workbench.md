@@ -180,7 +180,8 @@ Both live suites passed against this build on 2026-12-28, on macOS and on Ubuntu
 24.04 (arm64, in a container). They cover data reused across calls, denied
 calls, blocked files and network, separate conversations, crash, restart,
 cancellation, reconnection, and a changed tool or policy. No release has the
-feature yet, so qualifying one is the open part of #187.
+feature yet. The maintainer accepted depending on this development build on
+2026-12-28, so `tools` doesn't wait for one.
 
 Durable approval inside a cell and recovery of an interrupted cell stay out of
 scope (#188).
