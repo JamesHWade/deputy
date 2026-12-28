@@ -11,8 +11,8 @@
 #' @param agent The agent that owns the connection. Its working directory
 #'   becomes the Console workspace, where the server starts, the sandbox's
 #'   workspace is rooted, and MCP Console checks for project configuration.
-#' @param command Path to an `mcp-console` executable, version 0.4.0 (`tools`
-#'   needs a development build; see Details). Defaults to the
+#' @param command Path to an `mcp-console` executable, version 0.4.0 or a
+#'   later development build (`tools` needs one; see Details). Defaults to the
 #'   `DEPUTY_MCP_CONSOLE_BIN` environment variable. Deputy doesn't install the
 #'   executable or search for it.
 #' @param args Extra arguments for `mcp-console serve`. Only
@@ -60,10 +60,11 @@
 #' @details
 #' ## Supported versions
 #'
-#' Requires MCP Console 0.4.0 (or, for `tools` and checkpoints, the
-#' development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
-#' `command --version` before starting the server. After starting, it checks
-#' the arguments of `send` and the sandbox description MCP Console adds to it,
+#' Requires MCP Console 0.4.0 or a later development build, and mcptools 1.0.2 or
+#' 1.0.3. `tools` and checkpoints need a development build. The connection checks
+#' the version with `command --version` before starting the server. After
+#' starting, it checks the arguments of `send` and the sandbox description MCP
+#' Console adds to it,
 #' and closes the connection unless the server uses its native sandbox with
 #' restricted networking (`read_only` or `workspace` profile with private
 #' temporary storage).
@@ -129,10 +130,10 @@
 #' `env = c(RETICULATE_PYTHON = "/path/to/python")`, and have reticulate
 #' installed in the R library.
 #'
-#' This feature isn't in a released MCP Console yet. Deputy accepts one
-#' development build for it, commit `30ca544d`:
-#' `uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d`. It
-#' works on macOS and Linux only.
+#' This feature isn't in a released MCP Console yet. Install the development
+#' version with `uv tool install git+https://github.com/posit-dev/mcp-console`.
+#' It works on macOS and Linux only. The development version can change at any
+#' time, so an update can stop this feature from working.
 #'
 #' ## Closing and recordings
 #'
@@ -374,10 +375,17 @@ mcp_console_control <- function(
   })
 }
 
-# Upstream's tool protocol is unversioned and unreleased, so `tools` accepts
-# only builds it was tested with.
-mcp_console_tool_versions <- "0.4.0+dev.g30ca544da5b2"
-mcp_console_qualified_versions <- c("0.4.0", mcp_console_tool_versions)
+# The release Deputy is tested with. Upstream marks its main branch by adding
+# `+dev` to the latest release, and the commit when it is built from a checkout.
+mcp_console_release <- "0.4.0"
+
+# Is this a build of upstream's main branch from after that release? The control
+# socket behind `tools` and checkpoints is in no release yet.
+mcp_console_is_development <- function(version) {
+  pattern <- "^([0-9]+[.][0-9]+[.][0-9]+)[+]dev([.]g[0-9a-f]+)?$"
+  grepl(pattern, version) &&
+    package_version(sub(pattern, "\\1", version)) >= mcp_console_release
+}
 
 # Trailing `-c` overrides enforced when `dependencies = "deny"` so neither
 # automatic R resolution nor managed Python/SQL preparation can run, even if a
@@ -477,10 +485,13 @@ mcp_console_version <- function(command, env) {
   } else {
     NA_character_
   }
-  if (is.na(version) || !version %in% mcp_console_qualified_versions) {
+  if (
+    !identical(version, mcp_console_release) &&
+      !mcp_console_is_development(version)
+  ) {
     abort_deputy(
       c(
-        "MCP Console {.or {.val {mcp_console_qualified_versions}}} is required.",
+        "MCP Console {.val {mcp_console_release}} or a later development build is required.",
         "x" = if (is.na(version)) {
           "{.path {command}} did not report an MCP Console version."
         } else {
@@ -499,14 +510,14 @@ mcp_console_check_tool_version <- function(version, argument = "tools") {
       "{.arg {argument}} isn't available on Windows: MCP Console has no control socket there."
     )
   }
-  if (!version %in% mcp_console_tool_versions) {
+  if (!mcp_console_is_development(version)) {
     mcp_console_tool_abort(c(
       if (identical(argument, "tools")) {
         "This MCP Console can't call the agent's tools."
       } else {
         "This MCP Console can't save checkpoints."
       },
-      "x" = "It reports version {.val {version}}; {.arg {argument}} needs {.or {.val {mcp_console_tool_versions}}}.",
+      "x" = "It reports version {.val {version}}; {.arg {argument}} needs a development build.",
       "i" = "Leave out {.arg {argument}} to connect without it."
     ))
   }

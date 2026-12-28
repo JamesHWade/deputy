@@ -110,9 +110,9 @@ tracked in #48 and #99; a small producer is not evidence for catalogue scaling.
 
 `mcp_console_connection()` connects to an explicit `posit-dev/mcp-console`
 executable (ADR-0029; the earlier `mcp-repl` helpers were removed in #267). It
-checks the executable's `--version` against `mcp_console_qualified_versions`
-(0.4.0) before launch, builds `serve` and the admitted arguments itself, and
-writes a private frozen configuration for one server named `console`. The server
+checks the executable's `--version` before launch (`mcp_console_release`, 0.4.0,
+or a development build after it), builds `serve` and the admitted arguments
+itself, and writes a private frozen configuration for one server named `console`. The server
 starts in the Agent's working directory, which is its sandbox workspace,
 project-configuration location and recording location. A
 `.agents/console/config.yaml` there blocks launch unless the host opts in.
@@ -154,8 +154,8 @@ With `tools`, the adapter also starts the server with `--control-socket` and
 answers tool calls from its cells (`R/mcp-console-tools.R`, ADR-0029). This
 socket is separate from the MCP connection: mcptools neither sees it nor limits
 it to the 4 second window, and a tool that takes longer is collected by a later
-`send`. Its protocol is unversioned, so only the builds in
-`mcp_console_tool_versions` are accepted. Requalify a build by running
+`send`. It needs a development build, and any one after 0.4.0 is
+accepted. The protocol is unversioned, so check upstream's head by running
 `test-mcp-console.R`, `test-mcp-console-tools.R` and
 `test-mcp-console-checkpoint.R` with
 `DEPUTY_MCP_CONSOLE_BIN` set to it, on macOS and Linux.

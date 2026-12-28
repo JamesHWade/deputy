@@ -23,8 +23,8 @@ mcp_console_connection(
 becomes the Console workspace, where the server starts, the sandbox's
 workspace is rooted, and MCP Console checks for project configuration.}
 
-\item{command}{Path to an \code{mcp-console} executable, version 0.4.0 (\code{tools}
-needs a development build; see Details). Defaults to the
+\item{command}{Path to an \code{mcp-console} executable, version 0.4.0 or a
+later development build (\code{tools} needs one; see Details). Defaults to the
 \code{DEPUTY_MCP_CONSOLE_BIN} environment variable. Deputy doesn't install the
 executable or search for it.}
 
@@ -91,10 +91,11 @@ goes through its permissions, hooks and limits.
 \details{
 \subsection{Supported versions}{
 
-Requires MCP Console 0.4.0 (or, for \code{tools} and checkpoints, the
-development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
-\code{command --version} before starting the server. After starting, it checks
-the arguments of \code{send} and the sandbox description MCP Console adds to it,
+Requires MCP Console 0.4.0 or a later development build, and mcptools 1.0.2 or
+1.0.3. \code{tools} and checkpoints need a development build. The connection checks
+the version with \code{command --version} before starting the server. After
+starting, it checks the arguments of \code{send} and the sandbox description MCP
+Console adds to it,
 and closes the connection unless the server uses its native sandbox with
 restricted networking (\code{read_only} or \code{workspace} profile with private
 temporary storage).
@@ -163,10 +164,10 @@ R reaches the tools through reticulate, so it needs Python. With
 \code{env = c(RETICULATE_PYTHON = "/path/to/python")}, and have reticulate
 installed in the R library.
 
-This feature isn't in a released MCP Console yet. Deputy accepts one
-development build for it, commit \verb{30ca544d}:
-\verb{uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d}. It
-works on macOS and Linux only.
+This feature isn't in a released MCP Console yet. Install the development
+version with \verb{uv tool install git+https://github.com/posit-dev/mcp-console}.
+It works on macOS and Linux only. The development version can change at any
+time, so an update can stop this feature from working.
 }
 
 \subsection{Closing and recordings}{

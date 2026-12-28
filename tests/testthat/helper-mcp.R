@@ -118,7 +118,7 @@ mcp_console_log <- function(fixture, prefix = "") {
 mcp_console_tool_env <- function(...) {
   c(
     DEPUTY_CONSOLE_FIXTURE_BARE = "1",
-    DEPUTY_CONSOLE_FIXTURE_VERSION = mcp_console_tool_versions[[1L]],
+    DEPUTY_CONSOLE_FIXTURE_VERSION = "0.4.0+dev.g0123456789ab",
     ...
   )
 }

@@ -143,11 +143,14 @@ over `serve --control-socket PATH`. Python cells call `tools.name(...)`, and R
 cells call `py$tools$name(...)` through reticulate, so one contract serves both
 languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
 
-- **Exact builds only.** The feature is experimental, unversioned and in no
-  release. `mcp_console_tool_versions` lists the qualified builds, currently
-  `0.4.0+dev.g30ca544da5b2`. ADR-0004 asks for a released dependency, so this
-  is an opt-in exception: connections without `tools` still target 0.4.0, and
-  the build is replaced by the first release that qualifies.
+- **Upstream's head, not a pinned build.** The feature is experimental,
+  unversioned and in no release. Any development build after 0.4.0 is accepted
+  (`mcp_console_is_development()`); the first version pinned one commit, and the
+  maintainer dropped that on 2026-12-28. ADR-0004 asks for a released
+  dependency, so this is an opt-in exception: connections without `tools` still
+  target 0.4.0. A change upstream can break the feature without a change here.
+  The checks at connection time (arguments of `send`, sandbox profile) apply to
+  every build and close the connection when they fail.
 - **The socket is the host's.** Deputy creates a directory with mode 0700 and
   passes the path itself; hosts can't supply `--control-socket`. Sandboxed code
   can see the path but gets `EPERM` when it connects. A live test checks this
@@ -176,11 +179,12 @@ languages. `mcp_console_connection(tools = )` applies ADR-0028 to it.
   cell. Upstream's journal records tool names and call IDs, not arguments or
   results; the cell source and its output are recorded as before.
 
-Both live suites passed against this build on 2026-12-28, on macOS and on Ubuntu
-24.04 (arm64, in a container). They cover data reused across calls, denied
+Both live suites passed against `0.4.0+dev.g30ca544da5b2` on 2026-12-28, on
+macOS and on Ubuntu 24.04 (arm64, in a container). The same day all three passed
+on macOS against upstream's head, `0.4.0+dev.gc805c4319ab4`. They cover data reused across calls, denied
 calls, blocked files and network, separate conversations, crash, restart,
 cancellation, reconnection, and a changed tool or policy. No release has the
-feature yet. The maintainer accepted depending on this development build on
+feature yet. The maintainer accepted depending on a development build on
 2026-12-28, so `tools` doesn't wait for one.
 
 Durable approval inside a cell and rerunning an interrupted cell stay out of
@@ -197,7 +201,7 @@ check and plain-data rule.
   and the recording don't see it, the 4 second MCP window doesn't apply, and
   Console refuses it while a cell runs or has output waiting. It runs above base
   R, so variables the model defined can't replace the functions it calls. This
-  needs a build in `mcp_console_tool_versions`.
+  needs a development build.
 - **Bytes travel in files.** Control replies hold about 8 KiB. The worker writes
   its private temporary directory, which the host can read, and reads the host's
   checkpoint file, as it can other host files.
