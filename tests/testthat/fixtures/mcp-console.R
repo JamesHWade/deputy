@@ -9,7 +9,8 @@
 #   DEPUTY_CONSOLE_FIXTURE_RESTART   seconds a restart takes
 #   DEPUTY_CONSOLE_FIXTURE_CONFLICT  "1" reports a Python variable named `tools`
 # With `--control-socket PATH` it also emulates the tool commands of
-# `docs/INTEGRATOR_CONTROL.md`: cells call `py$tools$name(...)`, and
+# `docs/INTEGRATOR_CONTROL.md`, and `evaluate` in an R process of its own whose
+# temporary directory looks like a sandbox's. Cells call `py$tools$name(...)`, and
 # `later_tool("name", after, ...)` leaves the cell running while its call waits.
 `%||%` <- function(x, y) if (is.null(x)) y else x
 args <- commandArgs(trailingOnly = TRUE)
@@ -113,7 +114,49 @@ control_write <- function(connection, message) {
     left <- processx::conn_write(connection, left)
   }
 }
+control_evaluate <- function(request) {
+  if (is.null(control$worker)) {
+    private <- file.path(tempdir(), "sandbox-fixture", "data")
+    dir.create(private, recursive = TRUE, showWarnings = FALSE)
+    control$workers <- (control$workers %||% 0L) + 1L
+    control$worker <- callr::r_session$new(
+      callr::r_session_options(env = c(TMPDIR = private))
+    )
+  }
+  output <- tryCatch(
+    control$worker$run(
+      function(code) {
+        utils::capture.output(eval(parse(text = code), globalenv()))
+      },
+      list(request$code)
+    ),
+    error = function(error) NULL
+  )
+  if (!control$worker$is_alive()) {
+    control$worker <- NULL
+  }
+  list(
+    content = list(list(type = "text", text = paste(output, collapse = "\n")))
+  )
+}
 control_command <- function(connection, request) {
+  if (request$op %in% c("evaluate", "sessions")) {
+    busy <- identical(request$op, "evaluate") && !is.null(job)
+    reply <- if (busy) {
+      list(error = list(code = "timeout", message = "worker is busy"))
+    } else if (identical(request$op, "evaluate")) {
+      list(result = control_evaluate(request))
+    } else {
+      list(
+        result = list(
+          sessions = list(
+            list(name = "default", state = "idle", worker_id = control$workers)
+          )
+        )
+      )
+    }
+    return(control_write(connection, c(list(id = request$id), reply)))
+  }
   key <- paste0(request$session, "/", request$name)
   failure <- function(code, message) {
     list(id = request$id, error = list(code = code, message = message))

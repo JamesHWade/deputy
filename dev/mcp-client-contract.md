@@ -156,7 +156,8 @@ socket is separate from the MCP connection: mcptools neither sees it nor limits
 it to the 4 second window, and a tool that takes longer is collected by a later
 `send`. Its protocol is unversioned, so only the builds in
 `mcp_console_tool_versions` are accepted. Requalify a build by running
-`test-mcp-console.R` and `test-mcp-console-tools.R` with
+`test-mcp-console.R`, `test-mcp-console-tools.R` and
+`test-mcp-console-checkpoint.R` with
 `DEPUTY_MCP_CONSOLE_BIN` set to it, on macOS and Linux.
 
 A Linux container can run them as an ordinary user with

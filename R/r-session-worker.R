@@ -505,7 +505,11 @@ r_session_checkpoint_worker <- function(
               call. = FALSE
             )
           }
-          if (rlang::env_binding_are_lazy(worker, name)) {
+          # A sandboxed worker may not have rlang; it then forces the binding.
+          if (
+            nzchar(system.file(package = "rlang")) &&
+              rlang::env_binding_are_lazy(worker, name)
+          ) {
             stop(paste0("Cannot capture lazy R binding: ", name), call. = FALSE)
           }
           get(name, envir = worker, inherits = FALSE)

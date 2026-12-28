@@ -138,6 +138,7 @@ deputy/
 │   ├── mcp-worker.R        # Qualified mcptools worker boundary and owner validation
 │   ├── mcp-console.R       # Sandboxed MCP Console workbench connection
 │   ├── mcp-console-tools.R # Agent tools for Console cells over its control socket
+│   ├── mcp-console-checkpoint.R # R data checkpoints of sandboxed Console sessions
 │   ├── tool-registration.R # Batch validation and annotation defaults
 │   ├── tool-metadata.R     # Origin and annotation coverage inspection
 │   ├── mcp-metadata.R      # Qualified mcptools descriptor bridge
@@ -1036,6 +1037,12 @@ tools again before every cell, because Console withdraws them silently when it
 replaces a worker. The live tests in `test-mcp-console-tools.R` run when
 `DEPUTY_MCP_CONSOLE_BIN` names such a build; `DEPUTY_TEST_PYTHON` picks the
 Python for the R-only one.
+`mcp_console_checkpoint()` / `mcp_console_restore()`
+(`R/mcp-console-checkpoint.R`, ADR-0029) save R data of a sandboxed session in
+the `RSession` checkpoint store through private evaluations on the same socket
+(`ConsoleToolBridge$evaluate()`). Only a sandboxed worker may decode that data:
+the host treats it as bytes, `RSession` refuses it, and the path a worker
+reports is checked before the host reads it.
 Inherited child Chats retain provider configuration but clear parent tools;
 the AgentDefinition supplies the child's executable registry.
 

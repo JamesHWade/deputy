@@ -40,6 +40,13 @@
 #' @param tools Names of tools registered on `agent` that code in Console can
 #'   call. They run in your R session, outside the sandbox. Needs a build of MCP
 #'   Console that supports it. See "Calling the agent's tools" below.
+#' @param checkpoint_dir An existing private directory where
+#'   [mcp_console_checkpoint()] saves data, or `NULL` to turn checkpoints off.
+#'   Keep only Deputy's checkpoints in it, outside the agent's working
+#'   directory. Needs the same build of MCP Console as `tools`. Deleting old
+#'   checkpoints is up to you.
+#' @param checkpoint_owner_id A stable name for whoever owns the conversation,
+#'   such as a user or team ID. Required with `checkpoint_dir`.
 #' @param project_config Set to `TRUE` to start even though the workspace
 #'   contains `.agents/console/config.yaml`. That file can widen the sandbox,
 #'   so by default the connection refuses to start when it exists and passes
@@ -53,8 +60,8 @@
 #' @details
 #' ## Supported versions
 #'
-#' Requires MCP Console 0.4.0 (or, for `tools`, the development build named
-#' below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+#' Requires MCP Console 0.4.0 (or, for `tools` and checkpoints, the
+#' development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
 #' `command --version` before starting the server. After starting, it checks
 #' the arguments of `send` and the sandbox description MCP Console adds to it,
 #' and closes the connection unless the server uses its native sandbox with
@@ -165,7 +172,9 @@ mcp_console_connection <- function(
   tools = character(),
   project_config = FALSE,
   timeout = 60,
-  startup_timeout = 60
+  startup_timeout = 60,
+  checkpoint_dir = NULL,
+  checkpoint_owner_id = NULL
 ) {
   dependencies <- match.arg(dependencies)
   if (!rlang::is_bool(project_config)) {
@@ -174,7 +183,11 @@ mcp_console_connection <- function(
       class = "mcp_console"
     )
   }
-  mcp_connection_owner(agent)
+  owner <- mcp_connection_owner(agent)
+  checkpoints <- r_session_checkpoint_config(
+    checkpoint_dir,
+    checkpoint_owner_id
+  )
   command <- mcp_console_executable(command)
   args <- validate_mcp_console_args(args, dependencies = dependencies)
   env <- validate_mcp_console_env(env)
@@ -192,8 +205,11 @@ mcp_console_connection <- function(
   }
   version <- mcp_console_version(command, env)
   bridge <- NULL
-  if (length(tools)) {
-    mcp_console_check_tool_version(version)
+  if (length(tools) || !is.null(checkpoints)) {
+    mcp_console_check_tool_version(
+      version,
+      if (length(tools)) "tools" else "checkpoint_dir"
+    )
     bridge <- ConsoleToolBridge$new(agent, tools)
   }
   ok <- FALSE
@@ -282,6 +298,8 @@ mcp_console_connection <- function(
       )
     },
     bridge = bridge,
+    checkpoints = checkpoints,
+    owner = owner,
     close_grace = mcp_console_close_grace,
     state = state
   )
@@ -475,17 +493,21 @@ mcp_console_version <- function(command, env) {
   version
 }
 
-mcp_console_check_tool_version <- function(version) {
+mcp_console_check_tool_version <- function(version, argument = "tools") {
   if (identical(.Platform$OS.type, "windows")) {
     mcp_console_tool_abort(
-      "{.arg tools} isn't available on Windows: MCP Console has no control socket there."
+      "{.arg {argument}} isn't available on Windows: MCP Console has no control socket there."
     )
   }
   if (!version %in% mcp_console_tool_versions) {
     mcp_console_tool_abort(c(
-      "This MCP Console can't call the agent's tools.",
-      "x" = "It reports version {.val {version}}; {.arg tools} needs {.or {.val {mcp_console_tool_versions}}}.",
-      "i" = "Leave out {.arg tools} to connect without them."
+      if (identical(argument, "tools")) {
+        "This MCP Console can't call the agent's tools."
+      } else {
+        "This MCP Console can't save checkpoints."
+      },
+      "x" = "It reports version {.val {version}}; {.arg {argument}} needs {.or {.val {mcp_console_tool_versions}}}.",
+      "i" = "Leave out {.arg {argument}} to connect without it."
     ))
   }
   invisible(version)
