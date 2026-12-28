@@ -355,11 +355,38 @@ an error.
   `dependencies = "deny"`, pass an existing one as
   `env = c(RETICULATE_PYTHON = "/path/to/python")`.
 
-No MCP Console release has this feature yet. Until one does, `tools`
-needs one development build, on macOS or Linux:
+No MCP Console release has this feature yet. Until one does, `tools` and
+checkpoints need one development build, on macOS or Linux:
 `uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d`
 (this compiles it, so you need Rust). Version 0.4.0 works for everything
 else.
+
+A sandboxed session’s variables are lost if its R process or MCP Console
+crashes. To keep some of them, give the connection a private directory
+and an owner ID, and save after the calculations that matter:
+
+``` r
+
+console <- mcp_console_connection(
+  agent,
+  checkpoint_dir = app_checkpoint_dir,
+  checkpoint_owner_id = app_owner_id
+)
+promises::then(mcp_console_checkpoint(console, "orders"), function(receipt) {
+  # Store receipt$id with the conversation. receipt$not_saved names the
+  # variables the checkpoint doesn't hold.
+})
+
+# After a crash, with a new connection for the same agent and session IDs:
+mcp_console_restore(console, checkpoint_id)
+```
+
+Restoring brings back plain data, up to 8 MiB, and runs nothing: no
+earlier code and no tool calls. The new connection’s permissions and
+tools apply. If a tool call was cut off by the crash, check what it did
+before the agent tries it again. Code that failed partway may also have
+changed only some of its variables or files, and a checkpoint saves them
+as they are.
 
 MCP Console records every call, note, output and plot under
 `.agents/console/sessions/` when `.agents/console` already exists in the

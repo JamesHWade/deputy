@@ -104,6 +104,9 @@ Persistent R sessions and OS-sandboxed interpreters.
   : Connect an agent to a sandboxed MCP Console session
 - [`mcp_console_control()`](https://jameshwade.github.io/deputy/reference/mcp_console_control.md)
   : Interrupt or restart an MCP Console session
+- [`mcp_console_checkpoint()`](https://jameshwade.github.io/deputy/reference/mcp_console_checkpoint.md)
+  [`mcp_console_restore()`](https://jameshwade.github.io/deputy/reference/mcp_console_checkpoint.md)
+  : Save and restore R data from an MCP Console session
 
 ## MCP servers
 

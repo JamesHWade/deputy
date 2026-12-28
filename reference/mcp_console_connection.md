@@ -19,7 +19,9 @@ mcp_console_connection(
   tools = character(),
   project_config = FALSE,
   timeout = 60,
-  startup_timeout = 60
+  startup_timeout = 60,
+  checkpoint_dir = NULL,
+  checkpoint_owner_id = NULL
 )
 ```
 
@@ -91,6 +93,20 @@ mcp_console_connection(
 
   Maximum seconds for the client and server to start.
 
+- checkpoint_dir:
+
+  An existing private directory where
+  [`mcp_console_checkpoint()`](https://jameshwade.github.io/deputy/reference/mcp_console_checkpoint.md)
+  saves data, or `NULL` to turn checkpoints off. Keep only Deputy's
+  checkpoints in it, outside the agent's working directory. Needs the
+  same build of MCP Console as `tools`. Deleting old checkpoints is up
+  to you.
+
+- checkpoint_owner_id:
+
+  A stable name for whoever owns the conversation, such as a user or
+  team ID. Required with `checkpoint_dir`.
+
 ## Value
 
 A
@@ -101,13 +117,13 @@ Call its `$close()` method when the conversation ends.
 
 ### Supported versions
 
-Requires MCP Console 0.4.0 (or, for `tools`, the development build named
-below) and mcptools 1.0.2 or 1.0.3. The connection checks the version
-with `command --version` before starting the server. After starting, it
-checks the arguments of `send` and the sandbox description MCP Console
-adds to it, and closes the connection unless the server uses its native
-sandbox with restricted networking (`read_only` or `workspace` profile
-with private temporary storage).
+Requires MCP Console 0.4.0 (or, for `tools` and checkpoints, the
+development build named below) and mcptools 1.0.2 or 1.0.3. The
+connection checks the version with `command --version` before starting
+the server. After starting, it checks the arguments of `send` and the
+sandbox description MCP Console adds to it, and closes the connection
+unless the server uses its native sandbox with restricted networking
+(`read_only` or `workspace` profile with private temporary storage).
 
 ### Permissions
 

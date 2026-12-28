@@ -96,7 +96,9 @@ goes through its permissions, hooks and limits.</p>
 <span>  tools <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  project_config <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  timeout <span class="op">=</span> <span class="fl">60</span>,</span>
-<span>  startup_timeout <span class="op">=</span> <span class="fl">60</span></span>
+<span>  startup_timeout <span class="op">=</span> <span class="fl">60</span>,</span>
+<span>  checkpoint_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  checkpoint_owner_id <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -169,6 +171,19 @@ opt in.</p></dd>
 <dt id="arg-startup-timeout">startup_timeout<a class="anchor" aria-label="anchor" href="#arg-startup-timeout"></a></dt>
 <dd><p>Maximum seconds for the client and server to start.</p></dd>
 
+
+<dt id="arg-checkpoint-dir">checkpoint_dir<a class="anchor" aria-label="anchor" href="#arg-checkpoint-dir"></a></dt>
+<dd><p>An existing private directory where
+<code><a href="mcp_console_checkpoint.html">mcp_console_checkpoint()</a></code> saves data, or <code>NULL</code> to turn checkpoints off.
+Keep only Deputy's checkpoints in it, outside the agent's working
+directory. Needs the same build of MCP Console as <code>tools</code>. Deleting old
+checkpoints is up to you.</p></dd>
+
+
+<dt id="arg-checkpoint-owner-id">checkpoint_owner_id<a class="anchor" aria-label="anchor" href="#arg-checkpoint-owner-id"></a></dt>
+<dd><p>A stable name for whoever owns the conversation,
+such as a user or team ID. Required with <code>checkpoint_dir</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -182,8 +197,8 @@ ends.</p>
 <h3 id="supported-versions">Supported versions<a class="anchor" aria-label="anchor" href="#supported-versions"></a></h3>
 
 
-<p>Requires MCP Console 0.4.0 (or, for <code>tools</code>, the development build named
-below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
+<p>Requires MCP Console 0.4.0 (or, for <code>tools</code> and checkpoints, the
+development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
 <code>command --version</code> before starting the server. After starting, it checks
 the arguments of <code>send</code> and the sandbox description MCP Console adds to it,
 and closes the connection unless the server uses its native sandbox with

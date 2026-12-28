@@ -457,10 +457,34 @@ runs when the model polls.</li>
 <code>env = c(RETICULATE_PYTHON = "/path/to/python")</code>.</li>
 </ul>
 <p>No MCP Console release has this feature yet. Until one does,
-<code>tools</code> needs one development build, on macOS or Linux:
+<code>tools</code> and checkpoints need one development build, on macOS
+or Linux:
 <code>uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d</code>
 (this compiles it, so you need Rust). Version 0.4.0 works for everything
 else.</p>
+<p>A sandboxed session’s variables are lost if its R process or MCP
+Console crashes. To keep some of them, give the connection a private
+directory and an owner ID, and save after the calculations that
+matter:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">console</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mcp_console_connection.html">mcp_console_connection</a></span><span class="op">(</span></span>
+<span>  <span class="va">agent</span>,</span>
+<span>  checkpoint_dir <span class="op">=</span> <span class="va">app_checkpoint_dir</span>,</span>
+<span>  checkpoint_owner_id <span class="op">=</span> <span class="va">app_owner_id</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu">promises</span><span class="fu">::</span><span class="fu"><a href="https://rstudio.github.io/promises/reference/then.html" class="external-link">then</a></span><span class="op">(</span><span class="fu"><a href="../reference/mcp_console_checkpoint.html">mcp_console_checkpoint</a></span><span class="op">(</span><span class="va">console</span>, <span class="st">"orders"</span><span class="op">)</span>, <span class="kw">function</span><span class="op">(</span><span class="va">receipt</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="co"># Store receipt$id with the conversation. receipt$not_saved names the</span></span>
+<span>  <span class="co"># variables the checkpoint doesn't hold.</span></span>
+<span><span class="op">}</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># After a crash, with a new connection for the same agent and session IDs:</span></span>
+<span><span class="fu"><a href="../reference/mcp_console_checkpoint.html">mcp_console_restore</a></span><span class="op">(</span><span class="va">console</span>, <span class="va">checkpoint_id</span><span class="op">)</span></span></code></pre></div>
+<p>Restoring brings back plain data, up to 8 MiB, and runs nothing: no
+earlier code and no tool calls. The new connection’s permissions and
+tools apply. If a tool call was cut off by the crash, check what it did
+before the agent tries it again. Code that failed partway may also have
+changed only some of its variables or files, and a checkpoint saves them
+as they are.</p>
 <p>MCP Console records every call, note, output and plot under
 <code>.agents/console/sessions/</code> when <code>.agents/console</code>
 already exists in the agent’s working directory, or otherwise under

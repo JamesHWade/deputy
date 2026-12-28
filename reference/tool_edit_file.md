@@ -43,6 +43,6 @@ A status message with the number of replacements.
 path <- tempfile(fileext = ".txt")
 writeLines("alpha", path)
 tool_edit_file(path, "alpha", "beta")
-#> [1] "Successfully edited /tmp/RtmpkAiZSa/file1f3b69053f6e.txt (1 replacement)"
+#> [1] "Successfully edited /tmp/RtmpIFKPTS/file1f321c6458f8.txt (1 replacement)"
 unlink(path)
 ```

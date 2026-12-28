@@ -125,6 +125,15 @@
   [`vignette("code-execution")`](https://jameshwade.github.io/deputy/articles/code-execution.md)
   ([\#187](https://github.com/JamesHWade/deputy/issues/187)).
 
+- [`mcp_console_checkpoint()`](https://jameshwade.github.io/deputy/reference/mcp_console_checkpoint.md)
+  saves chosen variables of a sandboxed MCP Console session, and
+  [`mcp_console_restore()`](https://jameshwade.github.io/deputy/reference/mcp_console_checkpoint.md)
+  puts them into a new session after a crash or restart, without running
+  any code again. Turn it on with
+  `mcp_console_connection(checkpoint_dir = , checkpoint_owner_id = )`.
+  This needs the same development build of MCP Console as `tools`
+  ([\#188](https://github.com/JamesHWade/deputy/issues/188)).
+
 - [`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)
   keeps a long list of tools, such as an MCP server’s, out of every
   model request. The model gets `search_tools` and `call_tool`, and
