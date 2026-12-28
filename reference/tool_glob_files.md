@@ -42,6 +42,6 @@ directory <- tempfile()
 dir.create(directory)
 writeLines("example", file.path(directory, "example.txt"))
 tool_glob_files("*.txt", directory)
-#> [1] "Base path: /tmp/RtmpbAUQGV/file1f6f516ec94d\nMatches: 1\n\nexample.txt"
+#> [1] "Base path: /tmp/RtmpHF3u7D/file1f2c22f2b21e\nMatches: 1\n\nexample.txt"
 unlink(directory, recursive = TRUE)
 ```

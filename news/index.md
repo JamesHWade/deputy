@@ -131,7 +131,7 @@
   puts them into a new session after a crash or restart, without running
   any code again. Turn it on with
   `mcp_console_connection(checkpoint_dir = , checkpoint_owner_id = )`.
-  This needs the same development build of MCP Console as `tools`
+  This needs a development build of MCP Console, as `tools` does
   ([\#188](https://github.com/JamesHWade/deputy/issues/188)).
 
 - [`tools_on_request()`](https://jameshwade.github.io/deputy/reference/tools_on_request.md)

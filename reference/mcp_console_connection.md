@@ -35,8 +35,8 @@ mcp_console_connection(
 
 - command:
 
-  Path to an `mcp-console` executable, version 0.4.0 (`tools` needs a
-  development build; see Details). Defaults to the
+  Path to an `mcp-console` executable, version 0.4.0 or a later
+  development build (`tools` needs one; see Details). Defaults to the
   `DEPUTY_MCP_CONSOLE_BIN` environment variable. Deputy doesn't install
   the executable or search for it.
 
@@ -117,8 +117,8 @@ Call its `$close()` method when the conversation ends.
 
 ### Supported versions
 
-Requires MCP Console 0.4.0 (or, for `tools` and checkpoints, the
-development build named below) and mcptools 1.0.2 or 1.0.3. The
+Requires MCP Console 0.4.0 or a later development build, and mcptools
+1.0.2 or 1.0.3. `tools` and checkpoints need a development build. The
 connection checks the version with `command --version` before starting
 the server. After starting, it checks the arguments of `send` and the
 sandbox description MCP Console adds to it, and closes the connection
@@ -192,10 +192,11 @@ R reaches the tools through reticulate, so it needs Python. With
 `env = c(RETICULATE_PYTHON = "/path/to/python")`, and have reticulate
 installed in the R library.
 
-This feature isn't in a released MCP Console yet. Deputy accepts one
-development build for it, commit `30ca544d`:
-`uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d`.
-It works on macOS and Linux only.
+This feature isn't in a released MCP Console yet. Install the
+development version with
+`uv tool install git+https://github.com/posit-dev/mcp-console`. It works
+on macOS and Linux only. The development version can change at any time,
+so an update can stop this feature from working.
 
 ### Closing and recordings
 

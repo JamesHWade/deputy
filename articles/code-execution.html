@@ -457,11 +457,12 @@ runs when the model polls.</li>
 <code>env = c(RETICULATE_PYTHON = "/path/to/python")</code>.</li>
 </ul>
 <p>No MCP Console release has this feature yet. Until one does,
-<code>tools</code> and checkpoints need one development build, on macOS
-or Linux:
-<code>uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d</code>
-(this compiles it, so you need Rust). Version 0.4.0 works for everything
-else.</p>
+<code>tools</code> and checkpoints need the development version, on
+macOS or Linux:
+<code>uv tool install git+https://github.com/posit-dev/mcp-console</code>
+(this compiles it, so you need Rust). It can change at any time, so an
+update can stop these features from working. Version 0.4.0 works for
+everything else.</p>
 <p>A sandboxed session’s variables are lost if its R process or MCP
 Console crashes. To keep some of them, give the connection a private
 directory and an owner ID, and save after the calculations that

@@ -113,8 +113,8 @@ workspace is rooted, and MCP Console checks for project configuration.</p></dd>
 
 
 <dt id="arg-command">command<a class="anchor" aria-label="anchor" href="#arg-command"></a></dt>
-<dd><p>Path to an <code>mcp-console</code> executable, version 0.4.0 (<code>tools</code>
-needs a development build; see Details). Defaults to the
+<dd><p>Path to an <code>mcp-console</code> executable, version 0.4.0 or a
+later development build (<code>tools</code> needs one; see Details). Defaults to the
 <code>DEPUTY_MCP_CONSOLE_BIN</code> environment variable. Deputy doesn't install the
 executable or search for it.</p></dd>
 
@@ -197,10 +197,11 @@ ends.</p>
 <h3 id="supported-versions">Supported versions<a class="anchor" aria-label="anchor" href="#supported-versions"></a></h3>
 
 
-<p>Requires MCP Console 0.4.0 (or, for <code>tools</code> and checkpoints, the
-development build named below) and mcptools 1.0.2 or 1.0.3. The connection checks the version with
-<code>command --version</code> before starting the server. After starting, it checks
-the arguments of <code>send</code> and the sandbox description MCP Console adds to it,
+<p>Requires MCP Console 0.4.0 or a later development build, and mcptools 1.0.2 or
+1.0.3. <code>tools</code> and checkpoints need a development build. The connection checks
+the version with <code>command --version</code> before starting the server. After
+starting, it checks the arguments of <code>send</code> and the sandbox description MCP
+Console adds to it,
 and closes the connection unless the server uses its native sandbox with
 restricted networking (<code>read_only</code> or <code>workspace</code> profile with private
 temporary storage).</p>
@@ -269,10 +270,10 @@ when <code>send</code> returns, its next tool call waits for the model to poll.<
 <code>dependencies = "deny"</code>, name an existing one, for example
 <code>env = c(RETICULATE_PYTHON = "/path/to/python")</code>, and have reticulate
 installed in the R library.</p>
-<p>This feature isn't in a released MCP Console yet. Deputy accepts one
-development build for it, commit <code>30ca544d</code>:
-<code>uv tool install git+https://github.com/posit-dev/mcp-console@30ca544d</code>. It
-works on macOS and Linux only.</p>
+<p>This feature isn't in a released MCP Console yet. Install the development
+version with <code>uv tool install git+https://github.com/posit-dev/mcp-console</code>.
+It works on macOS and Linux only. The development version can change at any
+time, so an update can stop this feature from working.</p>
 </div>
 
 <div class="section">
