@@ -182,6 +182,9 @@ test_that("a busy, crashed or closed session saves nothing and says so", {
 })
 
 test_that("the host reads only checkpoint data from a sandbox's own storage", {
+  # Checkpoints need the control socket, which Windows builds don't have, and
+  # the check accepts only the paths of macOS and Linux sandboxes.
+  skip_on_os("windows")
   root <- normalizePath(withr::local_tempdir())
   private <- file.path(root, "sandbox-abc", "data")
   dir.create(private, recursive = TRUE)
