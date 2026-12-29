@@ -412,6 +412,7 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
       state$ending <- NULL
       state$finish_reason <- NULL
       state$response_withdrawn <- FALSE
+      state$stream_type <- NULL
       state$wrap_up_active <- FALSE
       state$wrap_up_started_at <- NULL
       state$wrap_up_done <- FALSE
@@ -780,7 +781,9 @@ deputy_agent_run_state_methods <- function(self = NULL, private = NULL) {
         add = TRUE
       )
 
-      # A stream dropped during the answer request still gives the tools back.
+      # A stream dropped during a request still gives the thinking and the
+      # tools back.
+      return_thinking(self)
       cleanup_error <- limit_wrap_up_end(self, state)
       # A run stopped while its calls ran keeps the results that came.
       tryCatch(

@@ -158,7 +158,7 @@ governed_structured_request_async <- coro::async(function(
 ) {
   attempt <- 0L
   repeat {
-    begin_model_request(agent)
+    begin_model_request(agent, type = spec$type)
     attempt <- attempt + 1L
     before <- length(private$.chat$get_turns())
     condition <- NULL
@@ -175,12 +175,13 @@ governed_structured_request_async <- coro::async(function(
         NULL
       }
     )
-    if (isTRUE(private$should_stop)) {
-      return(NULL)
-    }
     turn <- NULL
     if (length(private$.chat$get_turns()) > before) {
       turn <- private$.chat$last_turn()
+    }
+    return_thinking(agent)
+    if (isTRUE(private$should_stop)) {
+      return(NULL)
     }
     if (
       !is.null(condition) &&

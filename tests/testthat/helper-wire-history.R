@@ -416,9 +416,16 @@ wire_tool_names <- function(body) {
 }
 
 # What each request changed in the one before it, such as "request 3: tools".
-# A conversation that only grows gives none.
-wire_changes <- function(bodies) {
-  parts <- lapply(bodies, wire_parts)
+# A conversation that only grows gives none. `reasoning = FALSE` leaves the
+# reasoning blocks out of the comparison.
+wire_changes <- function(bodies, reasoning = TRUE) {
+  parts <- lapply(bodies, function(body) {
+    parts <- wire_parts(body)
+    if (!reasoning) {
+      parts$items <- parts$items[is.na(parts$signed)]
+    }
+    parts
+  })
   changes <- character()
   for (k in seq_along(parts)[-1L]) {
     before <- parts[[k - 1L]]
@@ -452,6 +459,20 @@ wire_broken_reasoning <- function(bodies, k = length(bodies)) {
     }
   }
   broken
+}
+
+# That no request sent reasoning whose surroundings had changed.
+expect_reasoning_holds <- function(bodies) {
+  broken <- lapply(seq_along(bodies), function(k) {
+    wire_broken_reasoning(bodies, k)
+  })
+  testthat::expect_identical(unlist(broken), character())
+}
+
+# The names of the reasoning blocks in a request, in order.
+wire_signed <- function(body) {
+  signed <- wire_parts(body)$signed
+  unname(signed[!is.na(signed)])
 }
 
 expect_only_grows <- function(bodies, requests) {

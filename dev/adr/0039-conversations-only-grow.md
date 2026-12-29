@@ -31,7 +31,7 @@ The exceptions:
 | Exception | Why |
 |---|---|
 | Compaction, automatic or `$compact()`, and `$microcompact()` | Making the context smaller is their purpose. ADR-0040 says what they keep |
-| A structured result at the end of a task, and its corrections | ellmer sends no tools with an output type |
+| A structured result at the end of a task, and its corrections | ellmer sends no tools with an output type. See "Requests without the tools" |
 | Changes the host makes: `$set_system_prompt()`, `$set_tools()`, `$register_tool()`, `$load_skill()`, `$set_turns()` and the like | The host asked for them |
 | Fallback Chats and `$set_chat()` | Another model answers |
 | The last request of a wrap-up, when the model has asked for tools twice | See below |
@@ -101,8 +101,7 @@ request keeps the tools and says that calls are no longer run.
   run. ellmer then makes a second request in the same stream.
 - **Then the tools go.** A model that asks again gets a third and last request
   without tools, as every answer request was before. Older and local models
-  may need this. A model that ties its reasoning to its tools may refuse that
-  request, and the run then ends on its limit without an answer.
+  may need this.
 - **Accounting.** One extra request is planned for, checked against the limits
   and reserved for a subagent or background task, as before. The second and
   third are checked against token, cost and graph budgets as they come.
@@ -130,6 +129,28 @@ the conversation for later runs.
 
 Provider-native tools, such as web search, run at the provider and cannot be
 refused. They were removed before; now they may run in the answer request.
+
+## Requests without the tools
+
+A request with an output type, and the last request of a wrap-up, go without
+the conversation's tools. Claude signs its thinking for the tools it had, and
+can refuse a request that sends that thinking without them.
+
+So Deputy takes Claude's signed thinking out of the context just before such a
+request, and puts it back after it. The tools are back then too, so the
+thinking holds again. The reply was signed without the tools, so its own
+thinking is dropped. `$get_turns()` shows the earlier thinking the whole time.
+
+- **All of it goes.** Anthropic accepts a conversation with no thinking, but not
+  one with a block missing between two others.
+- **The cost.** Claude answers that request without its earlier reasoning. The
+  request loses the prompt cache too, but it already did, because its tools
+  differ.
+- **Claude only**, through Anthropic or Bedrock. Other providers ignore
+  reasoning that no longer matches, or need it beside its tool call, so theirs
+  stays.
+- **A conversation that has no tools keeps its thinking**, because nothing in
+  the request changes.
 
 ## Consequences
 

@@ -706,6 +706,51 @@ ConversationState <- R6::R6Class(
       invisible(NULL)
     },
 
+    # Takes signed thinking out of the context for one request, until
+    # return_thinking(). The complete conversation still has it.
+    set_thinking_aside = function(chat) {
+      turns <- chat$get_turns()
+      signed <- remove_signed_thinking(turns)
+      thinking <- signed$removed
+      names(thinking) <- as.integer(names(thinking)) +
+        self$position_offset(chat)
+      private$transaction(
+        chat,
+        turns = signed$turns,
+        commit = function() {
+          private$.thinking[names(thinking)] <- thinking
+          private$.aside <- list(
+            positions = names(thinking),
+            turns = length(turns)
+          )
+        }
+      )
+      invisible(NULL)
+    },
+
+    # Puts it back. Thinking in the turns added since was signed without it, so
+    # it goes.
+    return_thinking = function(chat) {
+      aside <- private$.aside
+      if (is.null(aside)) {
+        return(invisible(NULL))
+      }
+      thinking <- private$.thinking[aside$positions]
+      names(thinking) <- as.integer(aside$positions) -
+        self$position_offset(chat)
+      turns <- chat$get_turns()
+      added <- seq_along(turns) > aside$turns
+      turns[added] <- remove_signed_thinking(turns[added])$turns
+      private$transaction(
+        chat,
+        turns = restore_signed_thinking(turns, thinking),
+        commit = function() {
+          private$.thinking[aside$positions] <- NULL
+        }
+      )
+      invisible(NULL)
+    },
+
     # `kept` lists the turns of the previous context that `chat` still has.
     remap_context = function(chat, kept) {
       offset <- self$position_offset(chat)
@@ -727,6 +772,8 @@ ConversationState <- R6::R6Class(
     .retained_turns = list(),
     .originals = list(),
     .thinking = list(),
+    # What set_thinking_aside() took, until it is back or the context changes.
+    .aside = NULL,
     .summary = NULL,
 
     # How many messages at the start of `turns` hold the summary: one after a
@@ -777,6 +824,7 @@ ConversationState <- R6::R6Class(
           if (!is.null(callback)) {
             callback()
           }
+          private$.aside <- NULL
           commit()
           NULL
         },
