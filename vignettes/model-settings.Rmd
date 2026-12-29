@@ -193,6 +193,14 @@ a different conversation"), and the 5.5 models may. So with summaries on:
 - Try a run that reaches its limits before you rely on the setting. If the
   model asks for tools twice more when it should answer, its last request has
   no tools and may be refused. The run then ends without an answer.
+- Don't combine summaries with structured output (`type =`) in a conversation
+  that already ran tools. ellmer sends a structured request without tools,
+  which can trigger the same refusal.
+- Saved sessions (`$save_session()`) and durable approvals keep the thinking
+  text, signature and redacted blocks, and restore them when you reload into a
+  chat on the same provider, address and credentials. A background job checks
+  the conversation's digest on `bind`, so your `bind` function has to restore
+  that session intact.
 
 ## Account, user and safety settings
 
