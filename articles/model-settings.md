@@ -203,6 +203,13 @@ with summaries on:
   its limit and kept asking for tools. Neither has your tools, so Claude
   could refuse the thinking. Deputy leaves it out, and sends it again
   with the next request.
+- Load a saved session into a chat with the same provider, address and
+  credentials. Deputy saves the thinking with the session, and drops it
+  if any of those differ.
+- Load the saved session in the `bind` function of a [background
+  job](https://jameshwade.github.io/deputy/articles/background-jobs.md)
+  that continues a conversation. The job won’t start if the conversation
+  has changed, and missing thinking counts as a change.
 
 ## Account, user and safety settings
 

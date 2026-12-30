@@ -274,6 +274,12 @@ structured output (<code>type =</code>), and the last one of a run that
 reached its limit and kept asking for tools. Neither has your tools, so
 Claude could refuse the thinking. Deputy leaves it out, and sends it
 again with the next request.</li>
+<li>Load a saved session into a chat with the same provider, address and
+credentials. Deputy saves the thinking with the session, and drops it if
+any of those differ.</li>
+<li>Load the saved session in the <code>bind</code> function of a <a href="background-jobs.html">background job</a> that continues a
+conversation. The job won’t start if the conversation has changed, and
+missing thinking counts as a change.</li>
 </ul>
 </div>
 </div>
