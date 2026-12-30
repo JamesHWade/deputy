@@ -323,7 +323,33 @@ check_model_request <- function(agent, pending = list()) {
   invisible(NULL)
 }
 
-begin_model_request <- function(agent, pending = list()) {
+# Whether the next request goes without the tools of its conversation: ellmer
+# sends none with an output type, and a wrap-up takes them from its last request.
+request_leaves_out_tools <- function(chat, state, type) {
+  length(state$wrap_up_saved$tools) > 0L ||
+    (!is.null(type) && length(chat$get_tools()) > 0L)
+}
+
+# Claude refuses thinking it signed while it had other tools, so none goes with
+# such a request. Its reply is signed without them, so return_thinking() drops
+# that reply's.
+set_thinking_aside <- function(agent, state, type) {
+  private <- agent$.__enclos_env__$private
+  chat <- private$.chat
+  provider <- tryCatch(chat$get_provider(), error = function(error) NULL)
+  if (signs_thinking(provider) && request_leaves_out_tools(chat, state, type)) {
+    private$.conversation_state$set_thinking_aside(chat)
+  }
+  invisible(NULL)
+}
+
+return_thinking <- function(agent) {
+  private <- agent$.__enclos_env__$private
+  private$.conversation_state$return_thinking(private$.chat)
+}
+
+# `type` is the output type the request asks for, if any.
+begin_model_request <- function(agent, pending = list(), type = NULL) {
   private <- agent$.__enclos_env__$private
   state <- private$current_run_state
   if (is.null(state)) {
@@ -350,6 +376,7 @@ begin_model_request <- function(agent, pending = list()) {
     provider = agent$provider()$name,
     model = agent$get_model()
   ))
+  set_thinking_aside(agent, state, type %||% state$stream_type)
   invisible(NULL)
 }
 
