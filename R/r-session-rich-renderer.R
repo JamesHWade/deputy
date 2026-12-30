@@ -262,6 +262,9 @@ r_session_render_rich <- function(
     result$fallback <- "Install webshot2 and Chrome to capture a static preview."
     return(result)
   }
+  # webshot2 leaves its browser open for later captures. Close the one this
+  # preview starts so it cannot outlive the worker, but not one the user opened.
+  close_browser <- !native_image && !chromote::has_default_chromote_object()
   png_file <- file.path(directory, "preview.png")
   preview <- tryCatch(
     {
@@ -285,7 +288,10 @@ r_session_render_rich <- function(
       }
       read_bytes(png_file, remaining - 256L)
     },
-    error = identity
+    error = identity,
+    finally = if (close_browser && chromote::has_default_chromote_object()) {
+      try(chromote::default_chromote_object()$close(wait = TRUE), silent = TRUE)
+    }
   )
   if (inherits(preview, "error")) {
     result$fallback <- paste(

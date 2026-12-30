@@ -491,8 +491,7 @@ RSession <- R6::R6Class(
       private$resource$worker <- NULL
       private$worker_warmed <- FALSE
       if (!is.null(worker)) {
-        try(worker$kill_tree(), silent = TRUE)
-        try(worker$close(grace = 0), silent = TRUE)
+        r_session_stop_worker(worker)
       }
       active <- private$active
       queued <- private$queue
@@ -833,6 +832,22 @@ r_session_owner <- function(agent, run_context = agent$run_context) {
     working_dir = agent$working_dir,
     run_context = run_context
   )
+}
+
+# callr finds children by an environment marker. macOS hides the environment of
+# apps such as Chrome, so kill_tree() misses them, yet it stops the supervisor
+# that would have closed them. Find children by parent while the worker is alive.
+r_session_stop_worker <- function(worker) {
+  children <- tryCatch(
+    ps::ps_children(worker$as_ps_handle(), recursive = TRUE),
+    error = function(condition) list()
+  )
+  try(worker$kill_tree(), silent = TRUE)
+  if (length(children)) {
+    try(ps::ps_kill(children), silent = TRUE)
+  }
+  try(worker$close(grace = 0), silent = TRUE)
+  invisible(NULL)
 }
 
 validate_r_session_tool_owner <- function(

@@ -249,6 +249,41 @@ test_that("flextable values use the rich artifact contract", {
   )
 })
 
+test_that("a static preview closes its own browser and leaves the user's open", {
+  skip_on_cran()
+  skip_if_not_installed("gt")
+  skip_if_not_installed("webshot2")
+  skip_if(
+    is.null(suppressMessages(chromote::find_chrome())),
+    "Chrome not found"
+  )
+
+  session <- RSession$new(
+    rich_artifact_agent(withr::local_tempdir("deputy-r-rich-browser-work-")),
+    artifact_dir = withr::local_tempdir("deputy-r-rich-browser-store-"),
+    artifact_owner_id = "tenant-rich-browser"
+  )
+  withr::defer(session$close())
+  table <- "gt::gt(data.frame(x = 1:2, y = c('A', 'B')))"
+  browser_open <- function() {
+    result <- r_session_await(session$run(
+      "cat('open:', chromote::has_default_chromote_object())"
+    ))
+    grepl("open: TRUE", r_session_text(result), fixed = TRUE)
+  }
+
+  artifacts <- expect_rich_artifact(r_session_await(session$run(table)))
+  expect_true(is.raw(artifacts[[1L]]$png))
+  expect_false(browser_open())
+
+  r_session_await(session$run(
+    "browser <- chromote::default_chromote_object(); invisible(NULL)"
+  ))
+  artifacts <- expect_rich_artifact(r_session_await(session$run(table)))
+  expect_true(is.raw(artifacts[[1L]]$png))
+  expect_true(browser_open())
+})
+
 test_that("a rich result that exceeds the output budget is not published", {
   use_gt <- requireNamespace("gt", quietly = TRUE)
   if (!use_gt) {
