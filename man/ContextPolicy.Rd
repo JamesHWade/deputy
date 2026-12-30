@@ -54,8 +54,8 @@ and stay until \link{Agent}\verb{$clear_tool_results()} deletes them.}
 \item{summary_fallback_chats}{A list of ellmer Chats to try, in order, if
 the agent's own Chat fails to write the summary during automatic
 compaction with a transient error. Each must have no turns or tools.
-They are only used for summaries and don't change the agent's Chat;
-manual \verb{$compact()} doesn't use them.}
+They get the excerpt as text, without tools or reasoning, and don't
+change the agent's Chat. Manual \verb{$compact()} doesn't use them.}
 
 \item{max_tool_result_image_bytes}{Maximum total size of the images, PDFs
 and other files kept in one tool result's model context, 2 MiB by

@@ -75,8 +75,8 @@ NULL
 #' @param summary_fallback_chats A list of ellmer Chats to try, in order, if
 #'   the agent's own Chat fails to write the summary during automatic
 #'   compaction with a transient error. Each must have no turns or tools.
-#'   They are only used for summaries and don't change the agent's Chat;
-#'   manual `$compact()` doesn't use them.
+#'   They get the excerpt as text, without tools or reasoning, and don't
+#'   change the agent's Chat. Manual `$compact()` doesn't use them.
 #' @details
 #' After a compaction the model gets the same system prompt and tools, then one
 #' user message with the summary and the user's latest message from the removed

@@ -160,6 +160,15 @@ register_compaction_catalog_owner <- function(registry, owner) {
   invisible(NULL)
 }
 
+# ellmer formats thinking as ordinary text. Leave it out of both the quoted
+# exchange and the references Deputy adds back if the summary omits them.
+compaction_public_text <- function(content) {
+  if (inherits(content, "ellmer::ContentThinking")) {
+    return("")
+  }
+  public_content_text(content)
+}
+
 compaction_embedded_references <- function(value, public_only = FALSE) {
   if (is.character(value) || is.factor(value)) {
     return(compaction_tool_result_references(as.character(value)))
@@ -179,7 +188,7 @@ compaction_embedded_references <- function(value, public_only = FALSE) {
     } else if (inherits(value, "ellmer::ContentToolRequest")) {
       value@arguments
     } else {
-      public_content_text(value)
+      compaction_public_text(value)
     }
     return(compaction_embedded_references(value, public_only))
   }

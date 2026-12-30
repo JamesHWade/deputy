@@ -180,6 +180,65 @@ test_that("a provider that can't be reached is left for the fallback Chats", {
   expect_length(runtime_events(agent, "fallback"), 1L)
 })
 
+test_that("a summary on another provider gets the exchange without thinking", {
+  withr::local_options(ellmer_max_tries = 1)
+  model <- local_wire_model("claude", list(runtime_failure(), "Done."))
+  backup <- local_wire_model("openai", list("BACKUP SUMMARY"))
+  agent <- request_agent(
+    model$chat(),
+    summary_fallback_chats = list(backup$chat())
+  )
+  turns <- compaction_exchanges(3L)
+  turns[[2L]] <- ellmer::AssistantTurn(list(
+    ellmer::ContentThinking(
+      "private thought",
+      extra = list(signature = "private-signature")
+    ),
+    ellmer::ContentText("A1")
+  ))
+  agent$set_turns(turns)
+  agent$run_sync("Next")
+
+  expect_identical(wire_signed(model$bodies()[[1L]]), "private-signature")
+  expect_identical(agent$get_turns()[1:6], turns)
+  body <- backup$bodies()[[1L]]
+  sent <- wire_user_text(body)
+  expect_match(sent, "User: Q1", fixed = TRUE)
+  expect_match(sent, "Assistant: A1", fixed = TRUE)
+  expect_no_match(
+    wire_json(body),
+    "private thought|private-signature|<thinking>"
+  )
+})
+
+test_that("text retries and local summaries leave out thinking before a later switch", {
+  withr::local_options(ellmer_max_tries = 1)
+  model <- local_wire_model("claude", list(runtime_failure(400L)))
+  agent <- Agent$new(model$chat())
+  turns <- compaction_exchanges(3L)
+  turns[[2L]] <- ellmer::AssistantTurn(list(
+    ellmer::ContentThinking("private thought"),
+    ellmer::ContentText("A1")
+  ))
+  agent$set_turns(turns)
+  result <- agent$compact(keep_last = 1, fallback = "text")
+  expect_identical(attempt_forms(result), c("conversation", "text"))
+  expect_identical(result$method, "text")
+  expect_identical(agent$get_turns(), turns)
+
+  next_model <- local_wire_model("openai", list("Done."))
+  agent$set_chat(next_model$chat())
+  agent$run_sync("Next")
+  for (text in c(
+    wire_user_text(model$bodies()[[2L]]),
+    result$summary,
+    wire_user_text(next_model$bodies()[[1L]])[[1L]]
+  )) {
+    expect_match(text, "Assistant: A1", fixed = TRUE)
+    expect_no_match(text, "private thought|<thinking>")
+  }
+})
+
 test_that("a Chat with a tool of the provider's own is asked over text", {
   model <- local_wire_model("claude", list("THE SUMMARY"))
   search <- ellmer::claude_tool_web_search()
