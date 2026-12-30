@@ -40,6 +40,6 @@ tool_multi_edit(
   path,
   list(list(old_text = "alpha", new_text = "gamma"))
 )
-#> [1] "Successfully applied 1 edit(s) to /tmp/RtmpUYr5Yu/file1f92b338649.txt (1 total replacement)"
+#> [1] "Successfully applied 1 edit(s) to /tmp/Rtmpp3gxpf/file1ffe31c616c1.txt (1 total replacement)"
 unlink(path)
 ```
