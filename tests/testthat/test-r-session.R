@@ -314,6 +314,34 @@ test_that("idle worker loss and garbage collection release live state", {
   expect_false(child_pid %in% ps::ps_pids())
 })
 
+test_that("closing a session stops children that hide their environment", {
+  # macOS hides Chrome's environment, so callr cannot find it by its marker.
+  # An empty environment reproduces that on every Unix.
+  skip_on_os("windows")
+  session <- RSession$new(Agent$new(
+    chat = create_mock_chat(),
+    working_dir = withr::local_tempdir()
+  ))
+  withr::defer(session$close())
+  result <- r_session_await(session$run(paste(
+    "child <- processx::process$new('sleep', '60', env = c(PATH = '/bin:/usr/bin'));",
+    "cat('child_pid=', child$get_pid(), sep = '')"
+  )))
+  text <- r_session_text(result)
+  child <- ps::ps_handle(as.integer(
+    sub(".*child_pid=([0-9]+).*", "\\1", paste(text, collapse = ""))
+  ))
+  withr::defer(try(ps::ps_kill(child), silent = TRUE))
+  expect_true(ps::ps_is_running(child))
+
+  session$close()
+  deadline <- Sys.time() + 5
+  while (ps::ps_is_running(child) && Sys.time() < deadline) {
+    Sys.sleep(0.01)
+  }
+  expect_false(ps::ps_is_running(child))
+})
+
 test_that("worker runtime warmup uses startup_timeout rather than call timeout", {
   agent <- Agent$new(
     chat = create_mock_chat(),

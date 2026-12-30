@@ -18,6 +18,7 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Suggests:
     bslib,
+    chromote (>= 0.5.0),
     commonmark,
     commons (>= 0.2.0),
     DT,
@@ -35,7 +36,6 @@ Suggests:
     pdftools,
     pkgload,
     plotly,
-    ps,
     readr,
     reticulate,
     rmarkdown,
@@ -67,6 +67,7 @@ Imports:
     later,
     processx,
     promises (>= 1.5.0),
+    ps,
     R6,
     Rapp (>= 0.4.0),
     rlang,
