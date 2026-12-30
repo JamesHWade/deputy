@@ -21,6 +21,7 @@ ASK_THINK <- paste(
   "every box full and no part left over. How many boxes do I need?"
 )
 ASK_MORE <- "And if I first set aside 9 of the 41 parts, how many boxes of 8 do the rest fill?"
+ASK_LAST <- "And how many of those parts are then left over?"
 SUMMARY <- "The user asked for the count of part 28. The lookup said 41 in stock."
 # A 64 by 64 square of plain red.
 RED <- "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAT0lEQVR42u3PQQkAAAgEsAtx/ZMZxgi+hcEKLNO+FgEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBywKqxUDxqh7TUQAAAABJRU5ErkJggg=="
@@ -99,7 +100,6 @@ notes_tool <- function() {
 # Conversations recorded once and repeated by the probes that edit them.
 # `requests` is how many calls the prompts should take. `need` are the replies
 # that must hold signed reasoning, or the probes have nothing to test.
-# `limit` stops the run after that many requests.
 RECORDINGS <- list(
   "claude-base" = list(
     chat = list(display = "summarized"),
@@ -107,16 +107,6 @@ RECORDINGS <- list(
     prompts = c(ASK_TOOL, ASK_THINK),
     requests = 3,
     need = c(1, 3)
-  ),
-  # Claude takes one thinking setting for a whole tool round, so a probe that
-  # sends `drop_block` inside a round needs a round that began with it.
-  "claude-open" = list(
-    chat = list(display = "summarized", binding = "drop_block"),
-    tools = "lookup",
-    prompts = ASK_TOOL,
-    requests = 1,
-    need = 1,
-    limit = 1
   ),
   "claude-default" = list(
     chat = list(),
@@ -297,7 +287,7 @@ probe_context <- function(provider, address) {
   }
 
   # Errors are expected here. The rules read what went over the wire.
-  ask <- function(agent, prompt, limit = 10, wrap_up = FALSE) {
+  ask <- function(agent, prompt, limit = 10, wrap_up = FALSE, type = NULL) {
     limits <- deputy::UsageLimits(
       max_requests = limit,
       on_exceed = if (wrap_up) "wrap_up" else "stop"
@@ -305,7 +295,8 @@ probe_context <- function(provider, address) {
     tryCatch(
       suppressMessages(suppressWarnings(agent$run_sync(
         prompt,
-        usage_limits = limits
+        usage_limits = limits,
+        type = type
       ))),
       error = identity
     )
@@ -338,7 +329,7 @@ probe_context <- function(provider, address) {
       lane <- open_lane(sprintf("record-%s-%d", name, try), spec$probe %||% "")
       agent <- new_agent(lane, spec$chat, tool_set(spec$tools), HISTORY_CAP)
       for (prompt in spec$prompts) {
-        ask(agent, prompt, spec$limit %||% 10)
+        ask(agent, prompt)
         got <- exchanges(lane)
         if (!all(vapply(got, function(x) x$reply$ok, NA))) break
       }

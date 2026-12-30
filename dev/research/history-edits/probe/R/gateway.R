@@ -17,7 +17,7 @@
 UPSTREAM <- c(
   anthropic = "https://api.anthropic.com/v1/messages",
   openai = "https://api.openai.com/v1/responses",
-  gemini = "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse"
+  gemini = "https://generativelanguage.googleapis.com/v1beta/interactions"
 )
 # Requests the providers turned away before doing any work. ellmer retries the
 # same ones.
@@ -71,8 +71,11 @@ gateway <- function(token, keys, upstream, max_usd, dry_run = FALSE, wait = 5) {
     )
   }
 
-  send <- function(provider, body, headers) {
+  send <- function(provider, body, headers, streamed) {
     request <- httr2::request(upstream[[provider]])
+    if (provider == "gemini" && streamed) {
+      request <- httr2::req_url_query(request, alt = "sse")
+    }
     request <- httr2::req_headers(request, !!!headers)
     key <- keys[[provider]]
     request <- switch(
@@ -202,7 +205,7 @@ gateway <- function(token, keys, upstream, max_usd, dry_run = FALSE, wait = 5) {
     refused <- cost_bound(body, length(raw)) -
       output_cap(body) * PRICES[[body$model]][["output"]] / 1e6
     promises::then(
-      send(provider, raw, headers),
+      send(provider, raw, headers, isTRUE(body$stream)),
       function(resp) {
         type <- httr2::resp_content_type(resp)
         if (is.na(type)) {

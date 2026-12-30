@@ -75,6 +75,25 @@ judge_accepted <- function(x) {
   }
 }
 
+# deputy left the reasoning out, and the provider took the rest.
+judge_left_out <- function(provider, x) {
+  out <- judge_accepted(x)
+  if (out$verdict != "as documented") {
+    return(out)
+  }
+  sent <- length(history(provider, x$body)$marks)
+  if (sent) {
+    return(unclear(sprintf("deputy still sent %d blocks", sent)))
+  }
+  if (length(x$reply$report)) {
+    return(contradicted(sprintf(
+      "accepted, %d blocks listed though none were sent",
+      length(x$reply$report)
+    )))
+  }
+  documented("accepted without the earlier blocks")
+}
+
 # The request was refused because a block no longer matches.
 judge_refused <- function(provider, x, origins) {
   why <- trouble(x)

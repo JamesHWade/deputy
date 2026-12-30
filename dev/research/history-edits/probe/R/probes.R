@@ -53,24 +53,69 @@ after_edit <- function(ctx, recording, lane, probe, edit, ...) {
 }
 compact <- function(agent) agent$compact(keep_last = 2, summary = SUMMARY)
 
-# Repeat the first call of a recording, then let deputy wrap up while that call
-# is open: it takes the tools away and asks for an answer.
-wrap_up <- function(ctx, recording, lane, probe, cap = PROBE_CAP) {
+# Two more questions. Returns the first request of each.
+two_questions <- function(ctx, agent, lane) {
+  ctx$ask(agent, ASK_MORE)
+  first <- new_request(ctx, lane)
+  sent <- length(ctx$exchanges(lane))
+  ctx$ask(agent, ASK_LAST)
+  list(first, new_request(ctx, lane, after = sent))
+}
+
+# Repeat the first call of a recording and stop at a limit of one request, so
+# deputy asks for an answer while that call is open.
+wrap_up <- function(ctx, recording, lane, probe) {
   spec <- recording$spec
   ctx$open_lane(lane, probe, recording$exchanges[1])
-  agent <- ctx$new_agent(lane, spec$chat, list(lookup_tool()), cap)
+  agent <- ctx$new_agent(lane, spec$chat, list(lookup_tool()))
   ctx$ask(agent, ASK_TOOL, limit = 1, wrap_up = TRUE)
-  agent
+  new_request(ctx, lane)
 }
-# The same request with the tools back and `tool_choice` set to none.
-keep_tools <- function(ctx, recording, wrapped, lane, probe, choice) {
-  body <- wrapped$body
-  body$tools <- recording$exchanges[[1]]$body$tools
-  body$tool_choice <- choice
+# The same request with no tools, as deputy sent it before #319.
+without_tools <- function(ctx, x, lane, probe) {
+  body <- x$body
+  body$tools <- NULL
   ctx$open_lane(lane, probe)
   ctx$raw(lane, body)
   new_request(ctx, lane)
 }
+
+answer_type <- function() {
+  ellmer::type_object(answer = ellmer::type_string("The answer."))
+}
+# Ask with an output type, and return the request for the structured result. If
+# the question before it was refused, that is the request.
+ask_structured <- function(ctx, agent, lane) {
+  run <- ctx$ask(agent, ASK_MORE, type = answer_type())
+  live <- Filter(function(x) x$live, ctx$exchanges(lane))
+  x <- Find(
+    function(x) {
+      body <- x$body
+      !x$reply$ok ||
+        !is.null(
+          body$output_config$format %||%
+            body$text$format %||%
+            body$response_format
+        )
+    },
+    live
+  )
+  if (is.null(x)) {
+    stop("no structured result was asked for")
+  }
+  if (x$reply$ok && inherits(run, "condition")) {
+    stop("the provider answered, but deputy failed: ", conditionMessage(run))
+  }
+  x
+}
+structured_then_question <- function(ctx, recording, id) {
+  agent <- ctx$resume(recording, id, id, cap = HISTORY_CAP)
+  structured <- ask_structured(ctx, agent, id)
+  sent <- length(ctx$exchanges(id))
+  ctx$ask(agent, ASK_LAST)
+  list(structured, new_request(ctx, id, after = sent))
+}
+
 # What deputy would send next, kept without sending it.
 next_body <- function(ctx, recording, lane, probe) {
   agent <- ctx$resume(recording, lane, probe, capture = TRUE)
@@ -219,25 +264,24 @@ PROBES <- list(
   ),
   C2 = list(
     provider = "anthropic",
-    question = "Does a conversation survive deputy's compaction?",
-    expected = "Setting unset: 400. `drop_block`: success, every kept block listed",
+    question = "Does a conversation survive deputy's compaction, and the question after that?",
+    expected = "Both accepted. The first sends none of the earlier thinking, and the second keeps the thinking made since",
     source = PAGES[["claude_prefix"]],
-    yes = "Compaction breaks the next request unless blocks are dropped.",
-    no = "The pages don't match this account. If the first request was accepted, the risk is lost reasoning and not a failure.",
+    yes = "Compaction works on Claude. It costs the earlier thinking and nothing after it.",
+    no = "Taking the thinking out isn't enough, so compaction still breaks a Claude conversation.",
     run = function(ctx) {
       with_recording(ctx, "claude-base", function(recording) {
-        unset <- after_edit(ctx, recording, "C2-unset", "C2", compact)
-        drop <- after_edit(
-          ctx,
-          recording,
-          "C2-drop",
-          "C2",
-          compact,
-          binding = "drop_block"
-        )
+        agent <- ctx$resume(recording, "C2", "C2", cap = HISTORY_CAP)
+        compact(agent)
+        two <- two_questions(ctx, agent, "C2")
         combine(
-          unset = judge_refused("anthropic", unset, ctx$seen()),
-          drop_block = judge_report("anthropic", drop, ctx$seen(), "all")
+          `after compaction` = judge_left_out("anthropic", two[[1]]),
+          `next question` = judge_report(
+            "anthropic",
+            two[[2]],
+            ctx$seen(),
+            "none"
+          )
         )
       })
     }
@@ -283,52 +327,39 @@ PROBES <- list(
   ),
   C4 = list(
     provider = "anthropic",
-    question = "Can deputy take the tools away in an open tool round to get a last answer? Can it keep them and forbid their use?",
-    expected = "Tools gone: 400. Tools kept with `tool_choice` none: success, nothing listed",
+    question = "When a run reaches its limit in an open tool round, does deputy's request for an answer keep every thinking block? What if it had taken the tools away?",
+    expected = "As deputy sends it: success, nothing listed. Without the tools: 400",
     source = PAGES[["claude_prefix"]],
-    yes = "Wrap-up should keep the tools and send `tool_choice` none.",
-    no = "If the first request was accepted, wrap-up works as it is. If the second failed, wrap-up needs another design.",
+    yes = "Wrap-up costs nothing on Claude, and deputy is right to keep the tools.",
+    no = "If deputy's request lost blocks or was refused, wrap-up needs another design. If the one without tools was accepted, Claude checks less than its page says.",
     run = function(ctx) {
       with_recording(ctx, "claude-base", function(recording) {
-        wrap_up(ctx, recording, "C4-gone", "C4")
-        gone <- new_request(ctx, "C4-gone")
-        kept <- keep_tools(
-          ctx,
-          recording,
-          gone,
-          "C4-kept",
-          "C4",
-          list(type = "none")
-        )
+        wrapped <- wrap_up(ctx, recording, "C4", "C4")
+        gone <- without_tools(ctx, wrapped, "C4-gone", "C4")
         combine(
-          `tools gone` = judge_refused("anthropic", gone, ctx$seen()),
-          `tools kept` = judge_report("anthropic", kept, ctx$seen(), "none")
+          `as sent` = judge_report("anthropic", wrapped, ctx$seen(), "none"),
+          `tools gone` = judge_refused("anthropic", gone, ctx$seen())
         )
       })
     }
   ),
   C5 = list(
     provider = "anthropic",
-    question = "After a wrap-up with `drop_block`, do earlier blocks work again once the tools are back?",
-    expected = "Wrap-up lists the open round's block. The next run doesn't",
+    question = "Can deputy ask for a structured result after a tool round, and does the earlier thinking work again in the next question?",
+    expected = "Both accepted. The structured request sends no thinking, and the next question sends it again with nothing listed",
     source = PAGES[["claude_prefix"]],
-    yes = "`drop_block` costs only the wrap-up's own thinking.",
-    no = "Undoing an edit doesn't bring old blocks back.",
+    yes = "`type =` works on Claude after a tool call and costs no later request its thinking.",
+    no = "If the structured request was refused, `type =` fails on Claude after a tool call. If the next one lost blocks, they should stay out.",
     run = function(ctx) {
-      with_recording(ctx, "claude-open", function(recording) {
-        # The wrap-up's answer becomes history for the next run.
-        agent <- wrap_up(ctx, recording, "C5", "C5", HISTORY_CAP)
-        wrapped <- new_request(ctx, "C5")
-        sent <- length(ctx$exchanges("C5"))
-        ctx$ask(agent, ASK_MORE)
-        after <- new_request(ctx, "C5", after = sent)
+      with_recording(ctx, "claude-base", function(recording) {
+        two <- structured_then_question(ctx, recording, "C5")
         combine(
-          `wrap-up` = judge_report("anthropic", wrapped, ctx$seen(), "all"),
-          `next run` = judge_report(
+          `structured result` = judge_left_out("anthropic", two[[1]]),
+          `next question` = judge_report(
             "anthropic",
-            after,
+            two[[2]],
             ctx$seen(),
-            c("some", "none")
+            "none"
           )
         )
       })
@@ -336,14 +367,14 @@ PROBES <- list(
   ),
   C6 = list(
     provider = "anthropic",
-    question = "Does `drop_block` rescue an open tool round when deputy adds its reader tool for a large result?",
-    expected = "Success, the open round's block listed",
+    question = "Does an open tool round keep its thinking when deputy saves a large result and sends a reference to it?",
+    expected = "Success, nothing listed",
     source = PAGES[["claude_prefix"]],
-    yes = "`drop_block` lets the round finish, at the cost of its thinking.",
-    no = "If it was refused, `drop_block` can't rescue an open round. If nothing was listed, a new tool is safe.",
+    yes = "Offering the reader tool from the start keeps the thinking.",
+    no = "A saved result still costs the open round's thinking.",
     run = function(ctx) {
-      with_recording(ctx, "claude-open", function(recording) {
-        ctx$open_lane("C6", "C6", recording$exchanges)
+      with_recording(ctx, "claude-base", function(recording) {
+        ctx$open_lane("C6", "C6", recording$exchanges[1])
         long <- paste(
           sprintf("Bin %d of part 28: 1 in stock.", 1:120),
           collapse = "\n"
@@ -356,10 +387,10 @@ PROBES <- list(
         )
         ctx$ask(agent, ASK_TOOL, limit = 2)
         x <- new_request(ctx, "C6")
-        if (!"deputy_read_tool_result" %in% tool_names(x$body)) {
-          return(unclear("deputy didn't add its reader tool"))
+        if (!grepl("deputy://tool-result", to_json(x$body), fixed = TRUE)) {
+          return(unclear("deputy didn't save the result"))
         }
-        judge_report("anthropic", x, ctx$seen(), "all")
+        judge_report("anthropic", x, ctx$seen(), "none")
       })
     }
   ),
@@ -368,8 +399,8 @@ PROBES <- list(
     question = "Does one more line in the system prompt cost all earlier thinking?",
     expected = "Success with `drop_block`, every block listed",
     source = PAGES[["claude_prefix"]],
-    yes = "Hook context and new subagents must not change the system prompt mid-conversation.",
-    no = "Changing the system prompt is safe.",
+    yes = "deputy is right to leave the system prompt alone and add to the end.",
+    no = "Changing the system prompt is safer than the page says.",
     run = edit_probe(
       "C7",
       "claude-base",
@@ -403,7 +434,7 @@ PROBES <- list(
     question = "Can a request ask for structured output if the tools stay?",
     expected = "Success, nothing listed",
     source = PAGES[["claude_prefix"]],
-    yes = "deputy can ask for structured output without losing thinking, if it keeps the tools.",
+    yes = "Structured results could keep their thinking if ellmer could send the tools with an output type.",
     no = "Structured output counts as an edit even with the tools kept.",
     run = function(ctx) {
       with_recording(ctx, "claude-base", function(recording) {
@@ -554,7 +585,7 @@ PROBES <- list(
     question = "What does deputy's compaction cost?",
     expected = "Success, every kept item listed as `prefix_mismatch`",
     source = PAGES[["openai_prefix"]],
-    yes = "Compaction loses the kept turns' reasoning, without an error.",
+    yes = "Compaction works on OpenAI, at the cost of the kept turns' reasoning.",
     no = "Compaction is safe here, or costs other items than the page says.",
     run = edit_probe("O2", "openai-base", compact, "all")
   ),
@@ -563,7 +594,7 @@ PROBES <- list(
     question = "Does adding one tool cost all earlier reasoning?",
     expected = "Success, every item listed. The prefix page names `tools`; the reasoning page doesn't",
     source = PAGES[["openai_prefix"]],
-    yes = "The reader tool, new routes and wrap-up all cost reasoning on OpenAI.",
+    yes = "deputy is right not to add a tool by itself. A host that adds one pays with the reasoning.",
     no = "Adding a tool is safe on OpenAI.",
     run = edit_probe(
       "O3",
@@ -574,19 +605,18 @@ PROBES <- list(
   ),
   O4 = list(
     provider = "openai",
-    question = "What does wrap-up cost, as deputy does it and with the tools kept?",
-    expected = "Tools gone: every item listed. Tools kept with `tool_choice` none: nothing listed",
+    question = "When a run reaches its limit in an open tool round, does deputy's request for an answer keep every reasoning item? What if it had taken the tools away?",
+    expected = "As deputy sends it: nothing listed. Without the tools: every item listed",
     source = PAGES[["openai_prefix"]],
-    yes = "Wrap-up should keep the tools and send `tool_choice` none.",
-    no = "If nothing was listed the first time, wrap-up is safe as it is. If the second lost items, it always costs reasoning.",
+    yes = "Wrap-up costs nothing on OpenAI, and deputy is right to keep the tools.",
+    no = "If deputy's request lost items, wrap-up always costs reasoning. If the one without tools lost none, OpenAI checks less than its page says.",
     run = function(ctx) {
       with_recording(ctx, "openai-base", function(recording) {
-        wrap_up(ctx, recording, "O4-gone", "O4")
-        gone <- new_request(ctx, "O4-gone")
-        kept <- keep_tools(ctx, recording, gone, "O4-kept", "O4", "none")
+        wrapped <- wrap_up(ctx, recording, "O4", "O4")
+        gone <- without_tools(ctx, wrapped, "O4-gone", "O4")
         combine(
-          `tools gone` = judge_report("openai", gone, ctx$seen(), "all"),
-          `tools kept` = judge_report("openai", kept, ctx$seen(), "none")
+          `as sent` = judge_report("openai", wrapped, ctx$seen(), "none"),
+          `tools gone` = judge_report("openai", gone, ctx$seen(), "all")
         )
       })
     }
@@ -596,8 +626,8 @@ PROBES <- list(
     question = "Does one more line in the system prompt cost all earlier reasoning?",
     expected = "Success, every item listed. ellmer sends the prompt as the first input item",
     source = PAGES[["openai_prefix"]],
-    yes = "Hook context and new subagents must not change the system prompt mid-conversation.",
-    no = "Changing the system prompt is safe.",
+    yes = "deputy is right to leave the system prompt alone and add to the end.",
+    no = "Changing the system prompt is safer than the page says.",
     run = edit_probe(
       "O5",
       "openai-base",
@@ -657,7 +687,7 @@ PROBES <- list(
       with_recording(ctx, "openai-base", function(recording) {
         agent <- ctx$resume(recording, "O8", "O8")
         chat <- do.call(ctx$chat, c(list("O8", PROBE_CAP), recording$spec$chat))
-        chat$set_tools(list(lookup_tool()))
+        chat$set_tools(agent$get_tools())
         later <- ellmer::SystemTurn("The warehouse is in the north.")
         chat$set_turns(c(agent$get_turns(), list(later)))
         try(chat$chat(ASK_MORE), silent = TRUE)
@@ -697,33 +727,45 @@ PROBES <- list(
     no = "deputy must drop `tool_choice` whenever it removes the tools.",
     run = choice_probe("O11", list(auto = "auto", required = "required"))
   ),
+  O12 = list(
+    provider = "openai",
+    question = "What does deputy's structured result cost after a tool round, and does the earlier reasoning work again in the next question?",
+    expected = "Both accepted. The structured request lists every item, and the next question only the one made without the tools",
+    source = PAGES[["openai_prefix"]],
+    yes = "`type =` works on OpenAI after a tool call. Only the structured request goes without its reasoning.",
+    no = "Structured results cost other items than the page says.",
+    run = function(ctx) {
+      with_recording(ctx, "openai-base", function(recording) {
+        two <- structured_then_question(ctx, recording, "O12")
+        combine(
+          `structured result` = judge_report(
+            "openai",
+            two[[1]],
+            ctx$seen(),
+            "all"
+          ),
+          `next question` = judge_report(
+            "openai",
+            two[[2]],
+            ctx$seen(),
+            "some"
+          )
+        )
+      })
+    }
+  ),
   G1 = list(
     provider = "gemini",
-    question = "Can deputy take the tools away after a tool call on Gemini?",
-    expected = "400: the history must match the request's `tools`",
+    question = "When a run reaches its limit in an open tool round, does Gemini accept deputy's request for an answer?",
+    expected = "Accepted",
     source = PAGES[["google_later"]],
-    yes = "Wrap-up and structured output fail on Gemini after any tool call.",
-    no = "Taking the tools away is safe on Gemini.",
+    yes = "Wrap-up works on Gemini, with a user message right after a tool result.",
+    no = "A run that reaches its limit on Gemini ends without an answer.",
     run = function(ctx) {
-      # The recording is the control: the same result was accepted with tools.
+      # The recording is the control: the same result was accepted without the
+      # message that asks for an answer.
       with_recording(ctx, "gemini-base", function(recording) {
-        wrap_up(ctx, recording, "G1", "G1")
-        x <- new_request(ctx, "G1")
-        if (length(x$body$tools)) {
-          return(unclear("deputy didn't take the tools away"))
-        }
-        out <- judge_accepted(x)
-        if (out$verdict == "as documented") {
-          contradicted("accepted")
-        } else if (out$verdict == "inconclusive") {
-          out
-        } else if (
-          grepl("tool|function", x$reply$error$message, ignore.case = TRUE)
-        ) {
-          documented(describe_error(x))
-        } else {
-          unclear(describe_error(x))
-        }
+        judge_accepted(wrap_up(ctx, recording, "G1", "G1"))
       })
     }
   ),
@@ -757,6 +799,35 @@ PROBES <- list(
     yes = "Removing tools doesn't also need `tool_choice` removed.",
     no = "deputy must drop `tool_choice` whenever it removes the tools.",
     run = choice_probe("G4", list(auto = "auto", any = "any"))
+  ),
+  G5 = list(
+    provider = "gemini",
+    question = "Can deputy ask for a structured result after a tool call? ellmer sends that request without the tools.",
+    expected = "400: the history must match the request's `tools`",
+    source = PAGES[["google_later"]],
+    yes = "`type =` fails on Gemini after any tool call, and deputy needs another way to ask.",
+    no = "Structured results work on Gemini after a tool call.",
+    run = function(ctx) {
+      with_recording(ctx, "gemini-base", function(recording) {
+        agent <- ctx$resume(recording, "G5", "G5", cap = HISTORY_CAP)
+        x <- ask_structured(ctx, agent, "G5")
+        if (length(x$body$tools)) {
+          return(unclear("the request still had its tools"))
+        }
+        out <- judge_accepted(x)
+        if (out$verdict == "as documented") {
+          contradicted("accepted")
+        } else if (out$verdict == "inconclusive") {
+          out
+        } else if (
+          grepl("tool|function", x$reply$error$message, ignore.case = TRUE)
+        ) {
+          documented(describe_error(x))
+        } else {
+          unclear(describe_error(x))
+        }
+      })
+    }
   )
 )
 

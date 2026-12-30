@@ -183,14 +183,14 @@ fake_reply <- function(provider, body, probe, lane, variant) {
   }
   if (provider == "gemini") {
     missing <- setdiff(called, tool_names(body))
-    if (length(missing) && !(opposite && probe == "G1")) {
+    if (length(missing) && !(opposite && probe == "G5")) {
       return(refuse(paste0(
         "Function '",
         missing[[1]],
         "' in the history isn't declared in tools."
       )))
     }
-    if (opposite && probe == "G2") {
+    if (opposite && probe %in% c("G1", "G2")) {
       return(refuse("The history doesn't match its thought signatures."))
     }
   }
@@ -252,7 +252,10 @@ fake_reply <- function(provider, body, probe, lane, variant) {
     gregexpr("(?<=`)[a-z_]+(?=`)", asked, perl = TRUE)
   )[[1]]
   tool <- if (!identical(choice, "none")) intersect(named, tool_names(body))
-  text <- if (!is.null(body$output_config$format %||% body$text$format)) {
+  structured <- body$output_config$format %||%
+    body$text$format %||%
+    body$response_format
+  text <- if (!is.null(structured)) {
     '{"answer":"7"}'
   } else if (picture) {
     "The picture is red."
@@ -549,6 +552,13 @@ fake_process <- function(code, port) {
         "text/event-stream"
       ))
     }
+    sse <- grepl("alt=sse", req$QUERY_STRING %||% "", fixed = TRUE)
+    if (provider == "gemini" && sse != isTRUE(body$stream)) {
+      return(reply(
+        400,
+        '{"error":{"code":"invalid_request","message":"`stream` and `alt` disagree."}}'
+      ))
+    }
     body$beta <- grepl(
       "thinking-binding-controls-2026-08-01",
       req$HTTP_ANTHROPIC_BETA %||% ""
@@ -557,7 +567,12 @@ fake_process <- function(code, port) {
     if (out$status != 200) {
       return(reply(out$status, to_json(out$json)))
     }
-    reply(200, fake_events(out$events), "text/event-stream")
+    events <- fake_events(out$events)
+    # deputy asks for a structured result without streaming.
+    if (!isTRUE(body$stream)) {
+      return(reply(200, to_json(read_stream(provider, events))))
+    }
+    reply(200, events, "text/event-stream")
   }
   server <- httpuv::startServer(
     "127.0.0.1",
