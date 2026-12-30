@@ -2,6 +2,11 @@
 
 ## deputy (development version)
 
+- `RSession` no longer leaves headless Chrome running on macOS after it
+  captures a preview of an interactive result. The preview’s browser now
+  closes after each capture. `$close()`, a timeout or a reset now also
+  stops browsers and other child processes that hide their environment.
+
 - `fallback_chats` now get earlier reasoning only when the provider API,
   address and credentials match. Compaction leaves reasoning out of text
   excerpts, including those sent to `summary_fallback_chats`
