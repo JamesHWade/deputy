@@ -12,6 +12,7 @@ deputy_agent_stream_methods <- function(self = NULL, private = NULL) {
     ) {
       # What hooks said and no request has carried goes ahead of the message.
       messages <- c(waiting_hook_context(self), messages)
+      private$current_run_state$stream_type <- stream_type
       if (!is.null(structured)) {
         return(governed_structured_request(self, messages, structured))
       }
@@ -693,6 +694,7 @@ governed_run_stream <- coro::async_generator(function(
       }
 
       if (!is.null(stream_error)) {
+        return_thinking(agent)
         # The round's results are kept; the run goes on with what hooks said
         # about its calls.
         if (take_hook_context_due(stream_state) && !private$should_stop) {
@@ -798,6 +800,7 @@ governed_run_stream <- coro::async_generator(function(
     if (isTRUE(is_generator)) {
       close_model_stream(stream)
     }
+    return_thinking(agent)
     governed_stream_keep_answer(stream_state)
     if (isTRUE(stream_state$wrap_up_active)) {
       restore_error <- limit_wrap_up_end(agent, stream_state)

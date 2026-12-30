@@ -52,7 +52,7 @@ check only, and correct the counts whenever a level changes.
 | Feature | Claude | OpenAI | Gemini | ellmer 0.5.2 | Deputy today | Decision | Ticket |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Effort | `output_config.effort` | `reasoning.effort` | `thinking_level` | `params(reasoning_effort =)` | carried; subagents have `AgentDefinition(params =)` | Set on the chat and fixed for a conversation. No Deputy argument | #322 |
-| Reasoning kept between tool rounds | signed `thinking` blocks | `reasoning` items | `thought` steps | Claude: dropped unless summaries are on. Others: yes | broken on Claude | Document ellmer's public summaries setting; ask ellmer to send signed empty thinking; no ellmer internals | #321 |
+| Reasoning kept between tool rounds | signed `thinking` blocks | `reasoning` items | `thought` steps | Claude: dropped unless summaries are on. Others: yes | broken on Claude | Document the summaries setting. Asked ellmer to send signed empty thinking (tidyverse/ellmer#1270). No use of its internals | #321 |
 | Reasoning summaries | `thinking.display` | `reasoning.summary` | `thinking_summaries` | Claude: api_args. Others: automatic once effort is set, otherwise api_args | carried; `content` events | Document for each provider. No Deputy argument | #322 |
 | Reasoning mode and carry-over | none | `reasoning.mode`, `reasoning.context` | none | api_args; merges with effort | carried | Leave to the host | #322 |
 | Commentary or final answer marker | none | message `phase` | none | dropped when the conversation is sent back | broken on OpenAI | Ask ellmer | #322 |

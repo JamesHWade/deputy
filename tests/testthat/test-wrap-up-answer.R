@@ -138,7 +138,7 @@ for (format in wire_formats) {
       bodies <- model$bodies()
       expect_length(bodies, 6L)
       expect_identical(
-        wire_changes(bodies),
+        wire_changes(bodies, reasoning = FALSE),
         c("request 5: tools", "request 6: tools")
       )
       expect_length(wire_tool_names(bodies[[5]]), 0L)
@@ -149,6 +149,12 @@ for (format in wire_formats) {
       # The reasoning of the answer made without tools does not come back; the
       # rest is as the model wrote it.
       expect_identical(wire_broken_reasoning(bodies), character())
+      expect_identical(wire_signed(bodies[[6]]), paste0("signed-", 1:4))
+      # Claude would refuse its reasoning in a request without the tools.
+      expect_identical(
+        wire_signed(bodies[[5]]),
+        if (format == "claude") character() else paste0("signed-", 1:4)
+      )
     }
   )
 
@@ -171,6 +177,7 @@ for (format in wire_formats) {
       expect_length(bodies, 6L)
       expect_identical(wire_changes(bodies[c(1, 2, 6)]), character())
       expect_identical(wire_broken_reasoning(bodies), character())
+      expect_identical(wire_signed(bodies[[6]]), c("signed-1", "signed-2"))
     }
   )
 
@@ -264,10 +271,10 @@ test_that("a model that asks for tools from the start answers without them", {
   expect_identical(setup$ran(), 0L)
   bodies <- model$bodies()
   expect_identical(
-    wire_changes(bodies),
+    wire_changes(bodies, reasoning = FALSE),
     c("request 3: tools", "request 4: tools")
   )
-  expect_identical(wire_broken_reasoning(bodies), character())
+  expect_reasoning_holds(bodies)
 })
 
 test_that("streams and chat() end with the answer after a refused call", {
