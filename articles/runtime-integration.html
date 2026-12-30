@@ -131,12 +131,12 @@ settings stay as you configured them. Pass chats with no history or
 tools. Once Deputy switches, it stays on the new chat for later runs,
 moving further down the list if that one fails too. It never picks a
 provider or model you didn’t list.</p>
-<p>A fallback on another provider can’t use everything the first one
-could:</p>
+<p>A fallback gets earlier reasoning only when Deputy can match the
+provider API, address and credentials. If any differ, or the credentials
+can’t be checked, the run continues without that reasoning. Switching
+back won’t restore it.</p>
 <ul>
-<li>The model’s earlier reasoning is removed from the history, because
-only the provider that wrote it can read it.</li>
-<li>A provider’s own web search or fetch tool is replaced by the new
+<li>On another provider, a web search or fetch tool is replaced by that
 provider’s. It is left out if you gave it settings, such as
 <code>allowed_domains</code>, because providers don’t share them. It is
 also left out if the new provider has no such tool, as OpenAI has none
@@ -144,8 +144,8 @@ for fetching pages, or if a Gemini model doesn’t take it beside your own
 tools. Deputy warns with the names of the tools it left out, and the
 <code>"fallback"</code> event has them in <code>tools_left_out</code>.
 They stay out for later runs.</li>
-<li>A file you uploaded to the first provider can’t be opened by
-another. A note that names the file takes its place, and the
+<li>A file you uploaded to the first account can’t be opened by another.
+A note that names the file takes its place, and the
 <code>"fallback"</code> event lists it in <code>files_left_out</code>.
 Files sent in the message itself stay.</li>
 </ul>
@@ -153,8 +153,9 @@ Files sent in the message itself stay.</li>
 with every provider.</p>
 <p>Automatic compaction has its own fallback list,
 <code>ContextPolicy(summary_fallback_chats = )</code>; see <a href="conversations.html">Conversations and context</a>. A lead agent’s
-fallbacks apply to the lead only. A subagent that copies the lead’s chat
-uses the provider the lead is currently on. A subagent with a
+fallbacks apply to the lead only. A subagent created from an
+<code>AgentDefinition</code> starts with an empty history. If it copies
+the lead’s chat, it uses the lead’s current provider. A subagent with a
 <code>"provider/model"</code> on the lead’s first provider keeps that
 chat’s connection and account settings.</p>
 </div>

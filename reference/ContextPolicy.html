@@ -161,8 +161,8 @@ and stay until <a href="Agent.html">Agent</a><code>$clear_tool_results()</code> 
 <dd><p>A list of ellmer Chats to try, in order, if
 the agent's own Chat fails to write the summary during automatic
 compaction with a transient error. Each must have no turns or tools.
-They are only used for summaries and don't change the agent's Chat;
-manual <code>$compact()</code> doesn't use them.</p></dd>
+They get the excerpt as text, without tools or reasoning, and don't
+change the agent's Chat. Manual <code>$compact()</code> doesn't use them.</p></dd>
 
 
 <dt id="arg-max-tool-result-image-bytes">max_tool_result_image_bytes<a class="anchor" aria-label="anchor" href="#arg-max-tool-result-image-bytes"></a></dt>

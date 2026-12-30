@@ -187,9 +187,13 @@ send summaries to a second provider when the first is down, list it in
 <span>  max_tokens <span class="op">=</span> <span class="fl">64000</span>,</span>
 <span>  summary_fallback_chats <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat-any.html" class="external-link">chat</a></span><span class="op">(</span><span class="st">"anthropic/claude-sonnet-5-5"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
-<p>Summary fallbacks never take over the task itself, and they receive
-only the turns to summarize, as text and without tools. <a href="runtime-integration.html">Fallbacks, tracing and evaluation</a>
-covers fallbacks for the task.</p>
+<p>Summary fallbacks receive the excerpt as text without tools. Whenever
+Deputy quotes turns as text, it leaves out the model’s thinking and any
+tool-result references found only there. This also applies to the local
+copy made with <code>fallback = "text"</code>. The original turns stay
+available in <code>agent$get_turns()</code>.</p>
+<p>The agent’s own model continues the task. See <a href="runtime-integration.html">Fallbacks, tracing and evaluation</a>
+for how to switch models for the task.</p>
 <div class="section level3">
 <h3 id="watch-or-control-compaction">Watch or control compaction<a class="anchor" aria-label="anchor" href="#watch-or-control-compaction"></a>
 </h3>

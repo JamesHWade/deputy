@@ -82,9 +82,9 @@ ContextPolicy(
 
   A list of ellmer Chats to try, in order, if the agent's own Chat fails
   to write the summary during automatic compaction with a transient
-  error. Each must have no turns or tools. They are only used for
-  summaries and don't change the agent's Chat; manual `$compact()`
-  doesn't use them.
+  error. Each must have no turns or tools. They get the excerpt as text,
+  without tools or reasoning, and don't change the agent's Chat. Manual
+  `$compact()` doesn't use them.
 
 - max_tool_result_image_bytes:
 
