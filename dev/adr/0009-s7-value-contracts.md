@@ -109,6 +109,9 @@ R 4.6.1, ellmer 0.5.0, S7 0.2.2, and roxygen2 8.0.0 (the repository records
 R 4.1. Do not adopt the unreleased registration APIs from the development S7
 website without qualifying that dependency separately.
 
+Update, 2026-12-30: S7 1.0.1 on CRAN requires R >= 4.2.0, so a CRAN install on
+R 4.1 can't get S7. Deputy now declares R >= 4.2.0.
+
 ## Apply the decision to the requested follow-ups
 
 | Type | Next boundary |
