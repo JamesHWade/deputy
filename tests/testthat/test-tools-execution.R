@@ -70,19 +70,14 @@ test_that("stopped R code stops a program that hides its environment", {
   )
   expect_match(result@error, "stopped at its time limit", fixed = TRUE)
 
-  # No handle means that the program is already gone.
-  child <- tryCatch(
-    ps::ps_handle(as.integer(readLines(pid_file))),
-    no_such_process = function(condition) NULL
-  )
-  if (!is.null(child)) {
-    withr::defer(try(ps::ps_kill(child), silent = TRUE))
-    deadline <- Sys.time() + 5
-    while (ps::ps_is_running(child) && Sys.time() < deadline) {
-      Sys.sleep(0.01)
-    }
+  pid <- as.integer(readLines(pid_file))
+  running <- function() pid %in% ps::ps_pids()
+  withr::defer(if (running()) ps::ps_kill(ps::ps_handle(pid)))
+  deadline <- Sys.time() + 5
+  while (running() && Sys.time() < deadline) {
+    Sys.sleep(0.01)
   }
-  expect_false(!is.null(child) && ps::ps_is_running(child))
+  expect_false(running())
 })
 
 test_that("a command returns while a program it started keeps running", {
