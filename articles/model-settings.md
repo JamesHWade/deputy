@@ -198,10 +198,11 @@ with summaries on:
 - Keep the system prompt and tools the same for the whole conversation.
   Deputy itself adds only to the end of it, and takes the thinking out
   of the turns it keeps when it compacts.
-- Try a run that reaches its limits before you rely on the setting. If
-  the model asks for tools twice more when it should answer, its last
-  request has no tools and may be refused. The run then ends without an
-  answer.
+- Expect two kinds of request to go without that thinking: one for
+  structured output (`type =`), and the last one of a run that reached
+  its limit and kept asking for tools. Neither has your tools, so Claude
+  could refuse the thinking. Deputy leaves it out, and sends it again
+  with the next request.
 
 ## Account, user and safety settings
 

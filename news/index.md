@@ -2,6 +2,13 @@
 
 ## deputy (development version)
 
+- With thinking summaries on, Claude no longer gets its earlier thinking
+  in a request that goes without the agent’s tools, which newer models
+  can refuse. This covers structured output (`type =`) and the last
+  request of a run that reached its limit. The next request has that
+  thinking again, but not the thinking from the reply made without tools
+  ([\#321](https://github.com/JamesHWade/deputy/issues/321)).
+
 - A hard stop (from a limit with `on_exceed = "stop"`, a hook, or
   `$interrupt()`) now stops and waits for a `LeadAgent`’s active
   subagents to settle before `Stop` and `SessionEnd` hooks run, includes
