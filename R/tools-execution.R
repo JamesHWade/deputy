@@ -82,13 +82,11 @@ run_code_process <- function(
   list(process = process, stopped = stopped)
 }
 
-# Kill a process that is still running, with everything it started: its
-# process group first, then children that left the group. A process that ended
-# by itself may leave a server running in the background on purpose.
+# Kill a process that is still running, with everything it started. A process
+# that ended by itself may leave a server running in the background on purpose.
 stop_code_process <- function(process) {
   if (process$is_alive()) {
-    process$kill()
-    tryCatch(process$kill_tree(), error = function(e) NULL)
+    kill_process_tree(process)
   }
 }
 

@@ -75,6 +75,11 @@ expect_rich_artifact <- function(result, expected = 1L) {
 
 rich_producer_cache <- new.env(parent = emptyenv())
 
+# htmlwidgets needs Pandoc to save a widget as one HTML file.
+skip_if_no_pandoc <- function() {
+  skip_if_not(has_pandoc(), "Pandoc not found")
+}
+
 expect_rich_producer <- function(code, package, renderer) {
   skip_if_not_installed(package)
   session <- get0("session", envir = rich_producer_cache, inherits = FALSE)
@@ -106,6 +111,7 @@ expect_rich_producer <- function(code, package, renderer) {
 
 test_that("plotly artifacts retain provenance and reopen for the same owner", {
   skip_if_not_installed("plotly")
+  skip_if_no_pandoc()
 
   directory <- withr::local_tempdir("deputy-r-rich-work-")
   artifact_dir <- withr::local_tempdir("deputy-r-rich-store-")
@@ -212,6 +218,7 @@ test_that("plotly artifacts retain provenance and reopen for the same owner", {
 })
 
 test_that("DT values use the rich artifact contract", {
+  skip_if_no_pandoc()
   expect_rich_producer(
     paste(
       "DT::datatable(data.frame(name = c('zeta', 'alpha'),",
@@ -223,6 +230,7 @@ test_that("DT values use the rich artifact contract", {
 })
 
 test_that("Leaflet values use the rich artifact contract", {
+  skip_if_no_pandoc()
   expect_rich_producer(
     paste(
       "leaflet::addCircleMarkers(leaflet::leaflet(),",
@@ -242,6 +250,7 @@ test_that("gt values use the rich artifact contract", {
 })
 
 test_that("flextable values use the rich artifact contract", {
+  skip_if_no_pandoc()
   expect_rich_producer(
     "flextable::flextable(data.frame(x = 1:2, y = c('A', 'B')))",
     "flextable",

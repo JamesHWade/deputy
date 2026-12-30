@@ -53,6 +53,38 @@ test_that("a stopped command leaves nothing running", {
   expect_identical(list.files(directory), character())
 })
 
+test_that("stopped R code stops a program that hides its environment", {
+  skip_on_os("windows")
+  pid_file <- withr::local_tempfile()
+  # callr finds children by an environment marker, which this child lacks, as
+  # Chrome does on macOS. processx also starts it in a process group of its own.
+  result <- run_r_code_impl(
+    paste0(
+      "child <- processx::process$new('sleep', '60', ",
+      "env = c(PATH = '/bin:/usr/bin')); ",
+      "writeLines(as.character(child$get_pid()), ",
+      deparse(pid_file),
+      "); Sys.sleep(60)"
+    ),
+    timeout_seconds = 3
+  )
+  expect_match(result@error, "stopped at its time limit", fixed = TRUE)
+
+  # No handle means that the program is already gone.
+  child <- tryCatch(
+    ps::ps_handle(as.integer(readLines(pid_file))),
+    no_such_process = function(condition) NULL
+  )
+  if (!is.null(child)) {
+    withr::defer(try(ps::ps_kill(child), silent = TRUE))
+    deadline <- Sys.time() + 5
+    while (ps::ps_is_running(child) && Sys.time() < deadline) {
+      Sys.sleep(0.01)
+    }
+  }
+  expect_false(!is.null(child) && ps::ps_is_running(child))
+})
+
 test_that("a command returns while a program it started keeps running", {
   skip_on_os("windows")
   directory <- withr::local_tempdir()

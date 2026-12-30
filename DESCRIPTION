@@ -13,7 +13,7 @@ URL: https://github.com/JamesHWade/deputy, https://jameshwade.github.io/deputy/
 BugReports: https://github.com/JamesHWade/deputy/issues
 License: MIT + file LICENSE
 Depends:
-    R (>= 4.1.0)
+    R (>= 4.2.0)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Suggests:
@@ -67,7 +67,7 @@ Imports:
     later,
     processx,
     promises (>= 1.5.0),
-    ps,
+    ps (>= 1.8.0),
     R6,
     Rapp (>= 0.4.0),
     rlang,

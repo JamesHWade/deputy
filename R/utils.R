@@ -294,3 +294,21 @@ validate_chat <- function(x, arg_name = "chat") {
   check_chat_request_fields(x)
   invisible(x)
 }
+
+# Kill a callr process and what it started: its process group, then children
+# that left the group. kill_tree() finds those by an environment marker. macOS
+# hides the environment of apps such as Chrome, so kill_tree() misses them, yet
+# it stops the supervisor that would have closed them. Find children by parent
+# too, while the process is alive.
+kill_process_tree <- function(process) {
+  children <- tryCatch(
+    ps::ps_children(process$as_ps_handle(), recursive = TRUE),
+    error = function(condition) list()
+  )
+  try(process$kill(), silent = TRUE)
+  try(process$kill_tree(), silent = TRUE)
+  if (length(children)) {
+    try(ps::ps_kill(children), silent = TRUE)
+  }
+  invisible(NULL)
+}

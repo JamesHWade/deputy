@@ -1111,6 +1111,8 @@ reads a `call_tool` request as a request for the tool it names.
 - `promises` (>= 1.5.0) and `later` - `run_async()`, `chat_async()` and polling of
   R session, MCP and job workers without blocking the host
 - `processx` - MCP Console dependency preparation
+- `ps` (>= 1.8.0) - Stopping code processes with what they started
+  (`kill_process_tree()`, `R/utils.R`)
 - `filelock` - Locks for approval and job revision stores
 - `Rapp` (>= 0.4.0) - CLI framework
 - `callr` - Fault isolation and timeouts for explicitly trusted R code

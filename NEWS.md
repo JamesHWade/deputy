@@ -1,5 +1,12 @@
 # deputy (development version)
 
+* On macOS, a `run_r_code` or `run_bash` call that is stopped, for example at
+  its time limit, no longer leaves headless Chrome or other programs it started
+  running.
+
+* deputy now requires R 4.2.0, because the current S7 release does, and ps
+  1.8.0.
+
 * `RSession` no longer leaves headless Chrome running on macOS after it captures
   a preview of an interactive result. The preview's browser now closes after
   each capture. `$close()`, a timeout or a reset now also stops browsers and
