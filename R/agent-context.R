@@ -509,7 +509,7 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
         return(paste0("[Attached file: ", attached_file_label(content), "]"))
       }
       if (!inherits(content, "ellmer::ContentToolResult")) {
-        return(public_content_text(content))
+        return(compaction_public_text(content))
       }
       # Keep ordinary structured results intact. Project Content objects through
       # their public formatter, including inside named/nested payloads, without
@@ -580,14 +580,12 @@ deputy_agent_context_methods <- function(self = NULL, private = NULL) {
     compaction_turn_text = function(turn) {
       # `turn@text` intentionally omits tool content. Model and degraded text
       # summaries use the same public evidence projection.
-      cli::ansi_strip(paste(
-        vapply(
-          turn@contents,
-          private$compaction_content_text,
-          character(1)
-        ),
-        collapse = "\n"
-      ))
+      text <- vapply(
+        turn@contents,
+        private$compaction_content_text,
+        character(1)
+      )
+      cli::ansi_strip(paste(text[nzchar(text)], collapse = "\n"))
     },
 
     # `turns` as an excerpt to quote: without the message that holds the last

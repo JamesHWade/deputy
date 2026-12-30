@@ -1,5 +1,9 @@
 # deputy (development version)
 
+* `fallback_chats` now get earlier reasoning only when the provider API,
+  address and credentials match. Compaction leaves reasoning out of text
+  excerpts, including those sent to `summary_fallback_chats` (#323).
+
 * With thinking summaries on, Claude no longer gets its earlier thinking in a
   request that goes without the agent's tools, which newer models can refuse.
   This covers structured output (`type =`) and the last request of a run that

@@ -319,14 +319,7 @@ session_provider_identity <- function(chat, include_account = FALSE) {
     base_url = provider@base_url
   )
   if (isTRUE(include_account)) {
-    creds <- tryCatch(
-      if (is.function(provider@credentials)) {
-        provider@credentials()
-      } else {
-        provider@credentials
-      },
-      error = function(e) NULL
-    )
+    creds <- provider_credentials(provider)
     if (!is.null(creds)) {
       identity$account_hash <- digest::digest(
         list(

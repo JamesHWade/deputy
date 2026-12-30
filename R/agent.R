@@ -97,13 +97,13 @@ Agent <- R6::R6Class(
     #'   429, 500, 502, 503 or 504) before the run has received any response or
     #'   called any tool. Each must have no turns or tools; the agent copies it
     #'   and gives it the agent's system prompt, history and tools. Once used, a
-    #'   fallback stays in use for later runs. A fallback on another provider
-    #'   doesn't get the reasoning in the history, which only the provider that
-    #'   wrote it can read. A provider's own web tool is replaced by the new
-    #'   provider's, or left out with a warning if it has settings such as
-    #'   allowed domains, or the new chat has no such tool. A file uploaded with
-    #'   another provider, address or credentials is replaced by a note that
-    #'   names it. Compaction summaries don't use these chats; see
+    #'   fallback stays in use for later runs. It gets earlier reasoning only
+    #'   if Deputy can match the provider API, address and credentials. Otherwise
+    #'   the run continues without it. On another provider, Deputy substitutes
+    #'   that provider's web tool. It leaves the tool out with a warning if
+    #'   the original has settings such as allowed domains or the new Chat has
+    #'   no such tool. A file uploaded with another provider, address or
+    #'   credentials is replaced by a note that names it. For summaries, see
     #'   `summary_fallback_chats` in [ContextPolicy()].
     #' @param approval_dir A directory, which must already exist, where tool
     #'   calls waiting for approval are saved, so you can decide them later
@@ -1648,7 +1648,8 @@ Agent <- R6::R6Class(
       private$.chat$get_model_object()
     },
 
-    #' @description Change the model.
+    #' @description Change the model on the current Chat. The history keeps
+    #'   any reasoning, though the new model may ignore it.
     #' @param model Model name.
     #' @return The agent, invisibly.
     set_model = function(model) {
@@ -1664,7 +1665,7 @@ Agent <- R6::R6Class(
     #' system prompt and tools move to the new Chat, and the agent's
     #' permissions, hooks, tool observers and usage limits keep applying.
     #' Reasoning content ([ellmer::ContentThinking]) is dropped from the
-    #' history, because each provider accepts only its own. A file uploaded with
+    #' history even on the same provider. A file uploaded with
     #' `$file_upload()` can only be opened with the same provider, address and
     #' credentials; with others, a note that names the file takes its place.
     #' Subagents created after the change use the new Chat.

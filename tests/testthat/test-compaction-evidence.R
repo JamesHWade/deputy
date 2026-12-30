@@ -38,6 +38,31 @@ test_that("compaction includes tool evidence without private display metadata", 
   expect_no_match(prompt, "HOST-ONLY-SECRET", fixed = TRUE)
 })
 
+test_that("a reference found only in thinking stays out of the summary", {
+  reference <- function(id) {
+    paste0(
+      "deputy://tool-result/result_",
+      strrep(id, 64),
+      "?text_sha256=",
+      strrep("0", 64)
+    )
+  }
+  model <- local_wire_model("claude", list("THE SUMMARY"))
+  agent <- Agent$new(model$chat())
+  turns <- compaction_exchanges(3L)
+  turns[[2L]] <- ellmer::AssistantTurn(list(
+    ellmer::ContentThinking(reference("a"), extra = list(signature = "signed")),
+    ellmer::ContentText(reference("b"))
+  ))
+  agent$set_turns(turns)
+  result <- agent$compact(keep_last = 1)
+  expect_identical(
+    compaction_tool_result_references(result$summary),
+    reference("b")
+  )
+  expect_identical(agent$get_turns(), turns)
+})
+
 test_that("degraded text compaction retains bounded tool evidence", {
   withr::local_options(ellmer_max_tries = 1)
   server <- local_runtime_server(list(

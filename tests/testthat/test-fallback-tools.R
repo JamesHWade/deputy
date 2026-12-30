@@ -227,7 +227,7 @@ test_that("a web tool with settings is left out of another provider's fallback",
   expect_no_warning(agent$run_sync("Once more"))
 })
 
-test_that("a fallback on the same provider keeps tools and reasoning", {
+test_that("a fallback at another address keeps the provider's tools but drops reasoning", {
   withr::local_options(ellmer_max_tries = 1)
   backup <- local_runtime_server(list(claude_reply()))
   tool <- ellmer::claude_tool_web_search(allowed_domains = "intranet.example")
@@ -239,7 +239,62 @@ test_that("a fallback on the same provider keeps tools and reasoning", {
   expect_no_warning(agent$run_sync("Again"))
   body <- streamed_bodies(backup)[[1L]]
   expect_equal(provider_tools(body), list(as.list(tool@json)))
-  expect_match(as_text(body$messages), "SIGNED-BY-CLAUDE")
+  expect_match(as_text(body$messages), "Hi there")
+  expect_no_match(as_text(body$messages), "private thought|SIGNED-BY-CLAUDE")
+})
+
+test_that("only a fallback with the same credentials gets earlier reasoning", {
+  withr::local_options(ellmer_max_tries = 1)
+  for (key in c("fixture", "another account")) {
+    server <- local_runtime_server(list(runtime_failure(), claude_reply()))
+    chat <- provider_chat("claude", server)
+    chat$set_turns(provider_history("claude"))
+    backup <- ellmer::chat_anthropic(
+      model = "another-model",
+      base_url = server$url,
+      credentials = function() key,
+      echo = "none"
+    )
+    agent <- Agent$new(
+      chat,
+      fallback_chats = list(backup),
+      context_policy = ContextPolicy(max_tokens = NULL)
+    )
+    agent$set_model("changed-model")
+    agent$run_sync("Again")
+
+    bodies <- streamed_bodies(server)
+    expect_length(bodies, 2L)
+    expect_identical(bodies[[1L]]$model, "changed-model")
+    expect_match(as_text(bodies[[1L]]$messages), "SIGNED-BY-CLAUDE")
+    expect_identical(bodies[[2L]]$model, "another-model")
+    history <- as_text(bodies[[2L]]$messages)
+    expect_match(history, "Hi there")
+    if (key == "fixture") {
+      expect_match(history, "SIGNED-BY-CLAUDE")
+    } else {
+      expect_no_match(history, "private thought|SIGNED-BY-CLAUDE")
+    }
+  }
+})
+
+test_that("unverifiable credentials never establish a match for reasoning", {
+  key <- "fixture"
+  chat <- function() {
+    ellmer::chat_anthropic(
+      base_url = "http://127.0.0.1:1",
+      model = "claude-test",
+      credentials = function() key %||% stop("expired")
+    )
+  }
+  first <- chat()
+  second <- chat()
+  key <- ""
+  expect_false(shares_reasoning(first, second))
+  key <- function(req) req
+  expect_false(shares_reasoning(first, second))
+  key <- NULL
+  expect_false(shares_reasoning(first, second))
 })
 
 test_that("web tools return with a later fallback to the first provider", {
@@ -257,6 +312,7 @@ test_that("web tools return with a later fallback to the first provider", {
     provider_tools(body),
     list(list(name = "web_search", type = "web_search_20250305"))
   )
+  expect_no_match(as_text(body$messages), "private thought|SIGNED-BY-CLAUDE")
   expect_length(runtime_events(agent, "fallback"), 2L)
 })
 

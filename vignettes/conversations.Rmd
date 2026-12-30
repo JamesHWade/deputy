@@ -106,9 +106,13 @@ policy <- ContextPolicy(
 )
 ```
 
-Summary fallbacks never take over the task itself, and they receive only the
-turns to summarize, as text and without tools. [Fallbacks, tracing and
-evaluation](runtime-integration.html) covers fallbacks for the task.
+Summary fallbacks receive the excerpt as text without tools. Whenever Deputy
+quotes turns as text, it leaves out the model's thinking and any tool-result
+references found only there. This also applies to the local copy made with
+`fallback = "text"`. The original turns stay available in `agent$get_turns()`.
+
+The agent's own model continues the task. See [Fallbacks, tracing and
+evaluation](runtime-integration.html) for how to switch models for the task.
 
 ### Watch or control compaction
 

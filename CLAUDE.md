@@ -565,8 +565,9 @@ in its place, also in the turns compaction set aside, and `fork_agent()` keeps
 only files that are in the parent's own conversation (`fork_uploads_kept()`,
 `R/attached-files.R`). The summary request goes on with
 the conversation, with stand-in tools that refuse, and falls back to the turns
-quoted as text (`compaction_steps()`, `compaction_next_step()`). Summary streams
-share the run's budget and cancellation controller. ContextPolicy's explicit summary
+quoted as text (`compaction_steps()`, `compaction_next_step()`). Text excerpts
+and their public reference scan omit thinking (`compaction_public_text()`).
+Summary streams share the run's budget and cancellation controller. Summary
 fallback Chats never select the task provider or inherit executable tools and
 callbacks. Installing a compacted window preserves prior usage and completed
 tool effects. Manual `compact()` remains synchronous. When the provider cannot
@@ -574,10 +575,12 @@ count tokens, `ContextPolicy(estimator = "auto")` estimates locally from the
 latest reported usage plus characters (`R/context-estimation.R`); kept-turn
 subsets and usage reported before a compaction use characters only. Evaluation cases and the
 future history-retrieval comparison are described in `dev/compaction-evaluation.md`.
-`fallback_chats` on another provider get history without reasoning
-(`portable_turns()`) and the new provider's plain web tools; a provider tool
-with settings or no equivalent is dropped with a warning and listed in the
-`"fallback"` event's `tools_left_out` (`fallback_tools()`).
+`fallback_chats` keep reasoning only when the provider API, address and
+credentials match (`shares_reasoning()`, `portable_turns()`). A change of account
+alone leaves web tools in place. When the API changes, Deputy substitutes the
+new provider's plain web tools. Deputy warns about tools with settings or no
+equivalent and lists them in the `"fallback"` event's `tools_left_out`
+(`fallback_tools()`).
 `Agent$get_turns()` and `turns()` expose the complete selected conversation;
 `get_context_turns()` exposes the compacted model input. `get_turns()` returns
 tool errors as plain conditions (message; base, `ellmer_tool_reject` and

@@ -582,6 +582,37 @@ same_provider_api <- function(from, to) {
   identical(from@name, to@name) && identical(class(from), class(to))
 }
 
+# A fallback may use the same API through another gateway or account. Only
+# look up credentials when the history contains reasoning and the URLs match.
+shares_reasoning <- function(from, to) {
+  if (!same_provider_api(from, to)) {
+    return(FALSE)
+  }
+  from <- from$get_provider()
+  to <- to$get_provider()
+  if (
+    !is_nonempty_string(from@base_url) || !identical(from@base_url, to@base_url)
+  ) {
+    return(FALSE)
+  }
+  # A function that signs a request doesn't tell us which account it uses.
+  credentials <- provider_credentials(from)
+  known <- is_nonempty_string(credentials) ||
+    (is.list(credentials) && length(credentials) > 0L)
+  known && identical(credentials, provider_credentials(to))
+}
+
+provider_credentials <- function(provider) {
+  tryCatch(
+    if (is.function(provider@credentials)) {
+      provider@credentials()
+    } else {
+      provider@credentials
+    },
+    error = function(e) NULL
+  )
+}
+
 # The web tools ellmer has for each provider that runs its own, as ellmer makes
 # them when no argument is set.
 default_web_tools <- function() {
@@ -699,11 +730,12 @@ try_chat_fallback <- function(agent, condition, messages) {
     replacement,
     private$.chat$get_system_prompt()
   )
-  # Another provider can't read this one's reasoning. ellmer itself leaves out
-  # the searches another provider ran.
+  # ellmer itself leaves out the searches another provider ran.
   turns <- state$dispatch_turns
   kept <- seq_along(turns)
-  if (!same_provider_api(private$.chat, replacement)) {
+  if (
+    turns_have_thinking(turns) && !shares_reasoning(private$.chat, replacement)
+  ) {
     turns <- portable_turns(turns)
     kept <- attr(turns, "kept")
     attr(turns, "kept") <- NULL

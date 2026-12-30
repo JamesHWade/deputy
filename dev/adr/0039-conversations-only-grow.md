@@ -36,6 +36,26 @@ The exceptions:
 | Fallback Chats and `$set_chat()` | Another model answers |
 | The last request of a wrap-up, when the model has asked for tools twice | See below |
 
+## When another model takes over (#323)
+
+`$set_model()` keeps earlier reasoning in the chat. The new model may ignore
+it. A fallback chat gets it only when the provider API, address and credentials
+match. A different address can lead to another gateway, even under the same
+provider name. If Deputy can't verify a match, the fallback proceeds without
+the reasoning. Losing it costs continuity, but refusing the switch would stop
+the run during an outage. Switching back does not recover discarded blocks.
+
+`$set_chat()` always drops reasoning when replacing the chat, even on the same
+provider. The host can use this to change request settings. A `ContextFork`
+copies only public content. An `AgentDefinition` starts a fresh conversation.
+`adopt_chat(history = "retain")` copies the adopted chat's own turns and keeps
+its provider and model.
+
+The first compaction attempt can use the original conversation (ADR-0040).
+When Deputy quotes turns as text, it omits thinking before formatting them,
+including for a summary fallback. Otherwise the thinking becomes ordinary
+text that a later provider switch can no longer identify.
+
 ## Hook context
 
 `PreToolUse` and `PostToolUse` are the hooks whose results carry
