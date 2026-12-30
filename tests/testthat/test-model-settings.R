@@ -83,6 +83,7 @@ json_reply <- function(x) {
 # then a tool call or text.
 claude_reply <- function(
   thinking = NULL,
+  redacted_thinking = NULL,
   text = NULL,
   call = NULL,
   arguments = "{}",
@@ -124,6 +125,12 @@ claude_reply <- function(
         },
         list(list(type = "signature_delta", signature = "signed"))
       )
+    )
+  }
+  if (!is.null(redacted_thinking)) {
+    add(
+      list(type = "redacted_thinking", data = redacted_thinking),
+      list()
     )
   }
   if (!is.null(call)) {
@@ -525,6 +532,134 @@ test_that("Claude's thinking goes back with the next request, if it was shown", 
       if (nzchar(thinking)) 1L else 0L
     )
   }
+})
+
+test_that("Claude redacted thinking survives tool rounds, sessions, approvals and compaction", {
+  server <- local_provider_server(list(
+    claude_reply(redacted_thinking = "encrypted-1", call = "look"),
+    claude_reply(redacted_thinking = "encrypted-2", text = "First answer."),
+    claude_reply(redacted_thinking = "encrypted-3", call = "look"),
+    claude_reply(text = "Approved."),
+    claude_reply(text = "After compact.")
+  ))
+  dir <- withr::local_tempdir(pattern = "deputy-redacted-thinking-")
+  Sys.chmod(dir, "0700")
+  session_path <- file.path(dir, "session.rds")
+
+  redacted_data_of <- function(turns) {
+    contents <- unlist(lapply(turns, function(turn) turn@contents))
+    found <- Filter(
+      function(content) {
+        inherits(content, "ellmer::ContentThinking") &&
+          !is.null(content@extra$redacted_data)
+      },
+      contents
+    )
+    vapply(found, function(content) content@extra$redacted_data, character(1))
+  }
+
+  require_approval <- FALSE
+  make_agent <- function() {
+    Agent$new(
+      ellmer::chat_anthropic(
+        base_url = server$url,
+        model = "claude-opus-5-6",
+        credentials = function() "fixture",
+        echo = "none"
+      ),
+      tools = list(wire_tool(convert = FALSE)),
+      permissions = Permissions(can_use_tool = function(...) {
+        if (require_approval) {
+          PermissionResultPending("Review call")
+        } else {
+          PermissionResultAllow()
+        }
+      }),
+      approval_dir = dir,
+      working_dir = dir,
+      agent_id = "redacted-agent",
+      session_id = "redacted-session"
+    )
+  }
+
+  # Tool round replays redacted_thinking even though thinking text is empty.
+  agent <- make_agent()
+  first <- agent$run_sync("First question")
+  expect_identical(trimws(first$response), "First answer.")
+  requests <- model_requests(server)
+  expect_match(
+    json_text(requests[[2L]]$messages),
+    '"type":"redacted_thinking","data":"encrypted-1"',
+    fixed = TRUE
+  )
+
+  # Saved session loaded on the same provider and credentials keeps it.
+  suppressMessages(agent$save_session(session_path))
+  reloaded <- make_agent()
+  suppressMessages(reloaded$load_session(session_path))
+  require_approval <- TRUE
+  paused <- reloaded$run_sync("Second question")
+  expect_identical(paused$stop_reason, "approval_pending")
+  pending_path <- reloaded$pending_approval()$source$path
+
+  requests <- model_requests(server)
+  req3 <- json_text(requests[[3L]]$messages)
+  expect_match(req3, '"data":"encrypted-1"', fixed = TRUE)
+  expect_match(req3, '"data":"encrypted-2"', fixed = TRUE)
+
+  # Durable approval resume preserves redacted_thinking from earlier rounds and
+  # the paused tool-request turn.
+  require_approval <- FALSE
+  resumed <- make_agent()
+  approved <- resumed$resume_approval(pending_path, "approve")
+  expect_identical(trimws(approved$response), "Approved.")
+
+  requests <- model_requests(server)
+  req4 <- json_text(requests[[4L]]$messages)
+  expect_match(req4, '"data":"encrypted-1"', fixed = TRUE)
+  expect_match(req4, '"data":"encrypted-2"', fixed = TRUE)
+  expect_match(req4, '"data":"encrypted-3"', fixed = TRUE)
+
+  # Compaction removes redacted_thinking from context turns sent to Claude,
+  # keeps it in $get_turns(), and round-trips through snapshot/restore.
+  resumed$compact(keep_last = 4L, summary = "Summary")
+  expect_identical(redacted_data_of(resumed$get_context_turns()), character())
+  expect_identical(
+    redacted_data_of(resumed$get_turns()),
+    c("encrypted-1", "encrypted-2", "encrypted-3")
+  )
+
+  restored_compact <- make_agent()
+  restored_compact$restore_session(resumed$snapshot_session())
+  expect_identical(
+    redacted_data_of(restored_compact$get_context_turns()),
+    character()
+  )
+  expect_identical(
+    redacted_data_of(restored_compact$get_turns()),
+    c("encrypted-1", "encrypted-2", "encrypted-3")
+  )
+
+  after_compact <- restored_compact$run_sync("Third question")
+  expect_identical(trimws(after_compact$response), "After compact.")
+  requests <- model_requests(server)
+  expect_no_match(
+    json_text(requests[[5L]]$messages),
+    "redacted_thinking",
+    fixed = TRUE
+  )
+
+  # Loading the saved session on another provider strips redacted_thinking.
+  other_provider <- Agent$new(
+    ellmer::chat_openai(
+      base_url = server$url,
+      model = "gpt-6.2-sol",
+      credentials = function() "fixture",
+      echo = "none"
+    )
+  )
+  suppressMessages(other_provider$load_session(session_path))
+  expect_identical(redacted_data_of(other_provider$get_turns()), character())
 })
 
 test_that("account, user and safety settings are in every model request", {

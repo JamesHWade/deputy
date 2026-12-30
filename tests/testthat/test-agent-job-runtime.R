@@ -507,3 +507,105 @@ test_that("runtime callbacks journal effects before calls and after results", {
   expect_false(job_runtime_test_has_executable(completed$result))
   expect_true(length(completed$result) > 0L)
 })
+
+test_that("durable jobs verify and preserve Claude signed thinking across runs and approvals", {
+  model <- local_wire_model(
+    "claude",
+    list(
+      wire_call("look"),
+      "First answer.",
+      wire_call("look"),
+      "Job done."
+    )
+  )
+  dir <- withr::local_tempdir(pattern = "deputy-job-claude-thinking-")
+  approvals_dir <- file.path(dir, "approvals")
+  jobs_dir <- file.path(dir, "jobs")
+  dir.create(approvals_dir)
+  dir.create(jobs_dir)
+  Sys.chmod(dir, "0700")
+  Sys.chmod(approvals_dir, "0700")
+  session_path <- file.path(dir, "session.rds")
+
+  require_approval <- FALSE
+  make_agent <- function() {
+    Agent$new(
+      model$chat(),
+      tools = list(wire_tool(convert = FALSE)),
+      permissions = Permissions(can_use_tool = function(...) {
+        if (require_approval) {
+          PermissionResultPending("Review call")
+        } else {
+          PermissionResultAllow()
+        }
+      }),
+      approval_dir = approvals_dir,
+      working_dir = dir,
+      agent_id = "claude-job-agent",
+      session_id = "claude-job-session",
+      usage_limits = UsageLimits(max_requests = 6L, on_exceed = "stop")
+    )
+  }
+  receipt <- function(job) {
+    list(
+      job_id = job$id,
+      owner_id = job$owner_id,
+      definition_revision = job$definition_revision,
+      context_revision = job$context_revision
+    )
+  }
+
+  agent <- make_agent()
+  first <- agent$run_sync("First question")
+  expect_identical(trimws(first$response), "First answer.")
+  suppressMessages(agent$save_session(session_path))
+
+  job_path <- job_create(
+    jobs_dir,
+    agent,
+    "Follow-up job",
+    "owner-1",
+    "def-1",
+    "ctx-1",
+    UsageLimits(max_requests = 4L, on_exceed = "stop")
+  )
+
+  # The manifest digest commits to signed thinking, so a binder that drops it
+  # is refused.
+  stripped <- make_agent()
+  suppressMessages(stripped$load_session(session_path))
+  stripped$set_turns(portable_turns(stripped$get_turns()))
+  expect_error(
+    job_bind_agent(stripped, job_record_read(job_path)$record),
+    "definition or context changed"
+  )
+
+  require_approval <- TRUE
+  paused <- job_run(
+    job_path,
+    bind = function(job) {
+      restored <- make_agent()
+      suppressMessages(restored$load_session(session_path))
+      restored
+    },
+    authorize = receipt
+  )
+  expect_identical(paused$status, "approval_pending")
+
+  require_approval <- FALSE
+  completed <- job_run(
+    job_path,
+    bind = function(job) make_agent(),
+    authorize = receipt,
+    decision = "approve"
+  )
+  expect_identical(completed$status, "completed")
+  expect_identical(trimws(completed$result$response), "Job done.")
+
+  bodies <- model$bodies()
+  expect_only_grows(bodies, requests = 4L)
+  expect_identical(
+    unname(Filter(Negate(is.na), wire_parts(bodies[[4L]])$signed)),
+    c("signed-1", "signed-2", "signed-3")
+  )
+})
